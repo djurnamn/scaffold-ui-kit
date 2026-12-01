@@ -27,15 +27,15 @@
  */
 export function resolveOverlayLabeling<Props extends object>(
   props: Props,
-  label?: string
+  label?: string,
 ): Props {
-  const named = typeof label === 'string' && label.trim().length > 0;
-  if (!named && !('aria-labelledby' in props)) return props;
-  const { 'aria-labelledby': _unrendered, ...rest } = props as Record<
+  const named = typeof label === "string" && label.trim().length > 0;
+  if (!named && !("aria-labelledby" in props)) return props;
+  const { "aria-labelledby": _unrendered, ...rest } = props as Record<
     string,
     unknown
   >;
-  return (named ? { ...rest, 'aria-label': label } : rest) as Props;
+  return (named ? { ...rest, "aria-label": label } : rest) as Props;
 }
 
 /**
@@ -61,10 +61,10 @@ export function resolveOverlayLabeling<Props extends object>(
  * ```
  */
 export function withoutUnrenderedDescription<Props extends object>(
-  props: Props
+  props: Props,
 ): Props {
-  if (!('aria-describedby' in props)) return props;
-  const { 'aria-describedby': _unrendered, ...rest } = props as Record<
+  if (!("aria-describedby" in props)) return props;
+  const { "aria-describedby": _unrendered, ...rest } = props as Record<
     string,
     unknown
   >;

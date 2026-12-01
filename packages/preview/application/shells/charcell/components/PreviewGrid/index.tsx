@@ -40,7 +40,14 @@
 // split back where it started: the columns at equal widths, the output and
 // code rows at their starting heights, and stacked rows at their stories'
 // heights again, following the stories as before a handle was moved.
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import {
   SplitGridCell,
   SplitGridDriver,
@@ -48,17 +55,21 @@ import {
   SplitGridHandleRow,
   SplitGridVisual,
   type SplitGridScope,
-} from 'charcell/react/unlinked';
-import type { PreviewTarget } from '../../../../../src/shell';
-import { usePreviewState } from '../../controller-context';
-import { withResetGesture } from '../../split-reset';
-import { stackedLeastCells, stackedRowCells, type StackedCodeRow } from '../../stacked-rows';
-import { CodePane } from '../CodePane';
-import { PreviewPane } from '../PreviewPane';
-import { ViewControls } from '../ViewControls';
-import { ViewHeading } from '../ViewHeading';
-import { WrapToggle } from '../WrapToggle';
-import './index.css';
+} from "charcell/react/unlinked";
+import type { PreviewTarget } from "../../../../../src/shell";
+import { usePreviewState } from "../../controller-context";
+import { withResetGesture } from "../../split-reset";
+import {
+  stackedLeastCells,
+  stackedRowCells,
+  type StackedCodeRow,
+} from "../../stacked-rows";
+import { CodePane } from "../CodePane";
+import { PreviewPane } from "../PreviewPane";
+import { ViewControls } from "../ViewControls";
+import { ViewHeading } from "../ViewHeading";
+import { WrapToggle } from "../WrapToggle";
+import "./index.css";
 
 /** The fewest rows the code row keeps, so its copy row and some source still show. */
 const CODE_ROWS = 8;
@@ -83,10 +94,19 @@ const STACKED_CODE_SIZE = 30;
 const STACKED_ROWS = 10;
 
 /** The keys that step a handle. */
-const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+const STEP_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
 
 /** The one column of a stacked grid. */
-const STACK_COLUMN = 'stack';
+const STACK_COLUMN = "stack";
 
 /** The grid's own size, as it changes. */
 function useSize(element: RefObject<HTMLDivElement | null>): {
@@ -111,17 +131,29 @@ function useSize(element: RefObject<HTMLDivElement | null>): {
   return size;
 }
 
-export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[]; output: boolean; code: boolean }) {
+export function PreviewGrid({
+  targets,
+  output,
+  code,
+}: {
+  targets: PreviewTarget[];
+  output: boolean;
+  code: boolean;
+}) {
   const element = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(element);
   const paneWidth = usePreviewState((state) => state.paneWidth);
   // The stories' heights, as one value that changes when any of them does.
   const storyHeights = usePreviewState((state) =>
-    targets.map((target) => state.frameSizes[target]?.height ?? '').join(','),
+    targets.map((target) => state.frameSizes[target]?.height ?? "").join(","),
   );
   // Stacked while the output shows and a picked width is wider than a column would be.
   const stacked =
-    output && targets.length > 1 && paneWidth !== undefined && width > 0 && paneWidth > width / targets.length;
+    output &&
+    targets.length > 1 &&
+    paneWidth !== undefined &&
+    width > 0 &&
+    paneWidth > width / targets.length;
   const columns = useMemo(
     () =>
       stacked
@@ -140,32 +172,42 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
               id: `output:${target}`,
               minimumCells: OUTPUT_ROWS,
             })),
-            ...(code ? [{ id: 'code', minimumCells: CODE_ROWS }] : []),
+            ...(code ? [{ id: "code", minimumCells: CODE_ROWS }] : []),
           ]
         : [
             // Beside the code row, the output row starts at its panes' content.
             ...(output || !code
               ? [
                   {
-                    id: 'output',
+                    id: "output",
                     minimumCells: OUTPUT_ROWS,
-                    ...(code && output ? { defaultCells: 'content' as const } : {}),
+                    ...(code && output
+                      ? { defaultCells: "content" as const }
+                      : {}),
                   },
                 ]
               : []),
-            ...(code ? [{ id: 'code', minimumCells: CODE_ROWS }] : []),
+            ...(code ? [{ id: "code", minimumCells: CODE_ROWS }] : []),
           ],
     [targets, output, code, stacked],
   );
-  const defaultColumnSize = useMemo(() => columns.map(() => 100 / columns.length), [columns]);
+  const defaultColumnSize = useMemo(
+    () => columns.map(() => 100 / columns.length),
+    [columns],
+  );
   const defaultRowSize = useMemo(() => {
     if (!stacked) return rows.length === 2 ? BOTH_ROWS_SIZE : ONE_ROW_SIZE;
     const outputShare = (100 - (code ? STACKED_CODE_SIZE : 0)) / targets.length;
-    return [...targets.map(() => outputShare), ...(code ? [STACKED_CODE_SIZE] : [])];
+    return [
+      ...targets.map(() => outputShare),
+      ...(code ? [STACKED_CODE_SIZE] : []),
+    ];
   }, [stacked, rows, code, targets]);
   // The code row is the last; the handle above it carries its heading.
   const codeRow = rows.length - 1;
-  const codeRowLimits: StackedCodeRow | undefined = code ? { least: CODE_ROWS, share: STACKED_CODE_SIZE } : undefined;
+  const codeRowLimits: StackedCodeRow | undefined = code
+    ? { least: CODE_ROWS, share: STACKED_CODE_SIZE }
+    : undefined;
 
   // The grid's parts as the driver last handed them, for the stacked rows' start.
   const scope = useRef<SplitGridScope | null>(null);
@@ -174,7 +216,7 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
   const moved = useRef(false);
   // A press on a handle, until it ends: a drag while it lasts is the reader's.
   const pressed = useRef(false);
-  const layout = `${stacked}:${code}:${targets.join(',')}`;
+  const layout = `${stacked}:${code}:${targets.join(",")}`;
   useLayoutEffect(() => {
     moved.current = false;
   }, [layout]);
@@ -204,14 +246,17 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
     if (!gridElement) return;
     const cell = parseFloat(getComputedStyle(gridElement).lineHeight);
     if (!(cell > 0)) return;
-    const heights = storyHeights.split(',').map(Number);
+    const heights = storyHeights.split(",").map(Number);
     if (heights.some((story) => !(story > 0))) return;
     const wanted = targets.map((_, index) => {
-      const cellElement = document.getElementById(String(grid.cellProps(0, index).id));
+      const cellElement = document.getElementById(
+        String(grid.cellProps(0, index).id),
+      );
       const viewport = cellElement?.querySelector('[role="region"]');
       if (!cellElement || !viewport) return undefined;
       // The pane around the story: its ring and any scrollbar row.
-      const chrome = cellElement.getBoundingClientRect().height - viewport.clientHeight;
+      const chrome =
+        cellElement.getBoundingClientRect().height - viewport.clientHeight;
       return (heights[index] + chrome) / cell;
     });
     const least = stackedLeastCells(wanted, STACKED_ROWS, codeRowLimits);
@@ -220,24 +265,40 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
       setLeastCells(least);
       return;
     }
-    const total = (gridElement.getBoundingClientRect().height - (grid.rows.length - 1) * cell) / cell;
+    const total =
+      (gridElement.getBoundingClientRect().height -
+        (grid.rows.length - 1) * cell) /
+      cell;
     if (!(total > 0)) return;
-    const cells = stackedRowCells({ wanted, total, least: STACKED_ROWS, code: codeRowLimits });
+    const cells = stackedRowCells({
+      wanted,
+      total,
+      least: STACKED_ROWS,
+      code: codeRowLimits,
+    });
     // A frame later, once the split has taken in a new set of rows.
     const frame = requestAnimationFrame(() =>
-      scope.current?.rowsApi.setSizes(cells.map((length) => (length / total) * 100)),
+      scope.current?.rowsApi.setSizes(
+        cells.map((length) => (length / total) * 100),
+      ),
     );
     return () => cancelAnimationFrame(frame);
     // The layout and stories it follows, the grid's least, the stage's size
     // and a reset of the rows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are set again only for the values listed; `codeRowLimits` and `targets` are read as they are then
   }, [stacked, layout, storyHeights, leastCells, height, width, rowResets]);
-  const onHandle = (target: EventTarget) => (target as Element).closest('[data-part="resize-trigger"]') !== null;
+  const onHandle = (target: EventTarget) =>
+    (target as Element).closest('[data-part="resize-trigger"]') !== null;
   return (
     <div
       ref={element}
       className="PreviewGrid"
       data-stacked={stacked || undefined}
-      style={{ '--preview-grid-least-rows': stacked ? leastCells : 0 } as CSSProperties}
+      style={
+        {
+          "--preview-grid-least-rows": stacked ? leastCells : 0,
+        } as CSSProperties
+      }
       // A drag or a step key on a handle between the rows is the reader's:
       // the rows stay where they leave them. A plain click or a tab to it is not.
       onPointerDownCapture={(event) => {
@@ -250,7 +311,8 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
         pressed.current = false;
       }}
       onKeyDownCapture={(event) => {
-        if (STEP_KEYS.has(event.key) && onHandle(event.target)) moved.current = true;
+        if (STEP_KEYS.has(event.key) && onHandle(event.target))
+          moved.current = true;
       }}
     >
       <div className="PreviewGrid__rows">
@@ -264,11 +326,20 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
           {({ grid }) => {
             scope.current = grid;
             return (
-              <SplitGridVisual fill rowGrips="one" {...grid.rootProps} gridProps={grid.gridProps}>
+              <SplitGridVisual
+                fill
+                rowGrips="one"
+                {...grid.rootProps}
+                gridProps={grid.gridProps}
+              >
                 {targets.map((target, index) => (
                   <SplitGridCell
                     key={`output:${target}`}
-                    {...(!output ? { hidden: true } : stacked ? grid.cellProps(0, index) : grid.cellProps(index, 0))}
+                    {...(!output
+                      ? { hidden: true }
+                      : stacked
+                        ? grid.cellProps(0, index)
+                        : grid.cellProps(index, 0))}
                   >
                     <PreviewPane title={target} target={target} />
                   </SplitGridCell>
@@ -276,12 +347,18 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
                 {code &&
                   !stacked &&
                   targets.map((target, columnIndex) => (
-                    <SplitGridCell key={`code:${target}`} {...grid.cellProps(columnIndex, codeRow)}>
+                    <SplitGridCell
+                      key={`code:${target}`}
+                      {...grid.cellProps(columnIndex, codeRow)}
+                    >
                       <CodePane target={target} />
                     </SplitGridCell>
                   ))}
                 {code && stacked && (
-                  <SplitGridCell key="code:stack" {...grid.cellProps(0, codeRow)}>
+                  <SplitGridCell
+                    key="code:stack"
+                    {...grid.cellProps(0, codeRow)}
+                  >
                     <div className="PreviewGrid__codes">
                       {targets.map((target) => (
                         <CodePane key={target} target={target} />
@@ -295,7 +372,10 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
                     .map((target, index) => (
                       <SplitGridHandle
                         key={`handle:${target}`}
-                        {...withResetGesture(grid.columnHandleProps(index), resetColumns)}
+                        {...withResetGesture(
+                          grid.columnHandleProps(index),
+                          resetColumns,
+                        )}
                         axis="column"
                         crosses={grid.rows}
                         label={`resize ${targets[index]} and ${target}`}
@@ -307,7 +387,10 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
                     .map((target, index) => (
                       <SplitGridHandle
                         key={`row-handle:${target}`}
-                        {...withResetGesture(grid.rowHandleProps(index), resetRows)}
+                        {...withResetGesture(
+                          grid.rowHandleProps(index),
+                          resetRows,
+                        )}
                         axis="row"
                         crosses={grid.columns}
                         label={`resize ${targets[index]} and ${target}`}
@@ -316,7 +399,10 @@ export function PreviewGrid({ targets, output, code }: { targets: PreviewTarget[
                 {code && rows.length > 1 && (
                   <SplitGridHandle
                     key="handle:code"
-                    {...withResetGesture(grid.rowHandleProps(codeRow - 1), resetRows)}
+                    {...withResetGesture(
+                      grid.rowHandleProps(codeRow - 1),
+                      resetRows,
+                    )}
                     axis="row"
                     crosses={grid.columns}
                     label="resize panes and code"

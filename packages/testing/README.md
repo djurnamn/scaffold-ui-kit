@@ -246,7 +246,10 @@ as a page would hold it.
 ### `canonicalMarkup(markup)` and `canonicalNodes(markup)`
 
 The markup of one component in React, Vue and Svelte differs in ways that
-render the same document. `canonicalMarkup` smooths those, and only those:
+render the same document. `canonicalMarkup` smooths those, and only those.
+Parity compares markup, not the stylesheets: a sheet a component imports or
+links, or a Vue or Svelte style block, is not part of the rendered markup, so
+two targets or two stylings whose markup matches can still look different.
 
 - Comments are dropped: Vue's and Svelte's anchors and template comments.
 - React's hoisted `<link rel="preload">` hints are dropped.

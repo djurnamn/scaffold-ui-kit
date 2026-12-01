@@ -3,11 +3,11 @@
  * URLs their stylesheets load, the target's framework, and the kit's own
  * package for the pieces left in it.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
 
-import { scriptedTargets } from './kit.mjs';
-import { findSpecifiers, isRelative } from './specifiers.mjs';
+import { scriptedTargets } from "./kit.mjs";
+import { findSpecifiers, isRelative } from "./specifiers.mjs";
 
 /**
  * Prints the packages the written files import that the consumer's
@@ -32,7 +32,7 @@ export function reportDependencies(
   consumerRoot,
   print,
   warn,
-  aliases = []
+  aliases = [],
 ) {
   const packages = new Map();
   const published = publishedSpecifiers(kit);
@@ -43,7 +43,7 @@ export function reportDependencies(
     if (kit.packageNames.has(packageName)) {
       if (!published.has(specifier) && specifier !== packageName) {
         warn(
-          `warning: the copied files import '${specifier}', which ${packageName} does not publish; the import will not resolve`
+          `warning: the copied files import '${specifier}', which ${packageName} does not publish; the import will not resolve`,
         );
       }
       if (!packages.has(packageName))
@@ -59,14 +59,14 @@ export function reportDependencies(
   if (scriptedTargets.includes(target) && files.length > 0) record(target);
 
   for (const { path, content } of files) {
-    if (typeof content !== 'string') continue;
+    if (typeof content !== "string") continue;
     for (const { specifier, kind } of findSpecifiers(content, path)) {
-      if (kind === 'url') continue;
-      if (kind === 'code') {
+      if (kind === "url") continue;
+      if (kind === "code") {
         if (
           isRelative(specifier) ||
-          specifier.startsWith('/') ||
-          specifier.startsWith('node:')
+          specifier.startsWith("/") ||
+          specifier.startsWith("node:")
         ) {
           continue;
         }
@@ -76,12 +76,12 @@ export function reportDependencies(
       }
       // A stylesheet names a package only through a `pkg:` URL: a bare
       // `@use "styles/color"` is a load-path URL and `sass:` a built-in.
-      if (specifier.startsWith('pkg:')) {
+      if (specifier.startsWith("pkg:")) {
         loadsSassPackages = true;
-        record(specifier.slice('pkg:'.length));
+        record(specifier.slice("pkg:".length));
       }
     }
-    if (extname(path) === '.vue') {
+    if (extname(path) === ".vue") {
       // A `<style src>` naming a package.
       for (const match of content.matchAll(/<style\s+src="([^".][^"]*)"/g))
         record(match[1]);
@@ -93,20 +93,20 @@ export function reportDependencies(
     .filter(([packageName]) => !installed.has(packageName))
     .sort(([first], [second]) => first.localeCompare(second));
   if (missing.length > 0) {
-    print('');
+    print("");
     print(
       installed.size > 0
-        ? 'The copied files import packages not in your package.json:'
-        : 'The copied files import these packages:'
+        ? "The copied files import packages not in your package.json:"
+        : "The copied files import these packages:",
     );
     print(
-      `  npm install ${missing.map(([packageName, range]) => (range === undefined ? packageName : `${packageName}@${range}`)).join(' ')}`
+      `  npm install ${missing.map(([packageName, range]) => (range === undefined ? packageName : `${packageName}@${range}`)).join(" ")}`,
     );
   }
   if (loadsSassPackages) {
-    print('');
+    print("");
     print(
-      "The copied stylesheets load packages through pkg: URLs. Sass resolves them with its NodePackageImporter: pass importers: [new NodePackageImporter()] (from 'sass') beside loadPaths, or set it in your bundler's sass options."
+      "The copied stylesheets load packages through pkg: URLs. Sass resolves them with its NodePackageImporter: pass importers: [new NodePackageImporter()] (from 'sass') beside loadPaths, or set it in your bundler's sass options.",
     );
   }
 }
@@ -125,9 +125,9 @@ function publishedSpecifiers(kit) {
 
 /** The package a bare specifier belongs to: `@scope/name` or `name`. */
 function packageNameOf(specifier) {
-  const segments = specifier.split('/');
-  return specifier.startsWith('@')
-    ? segments.slice(0, 2).join('/')
+  const segments = specifier.split("/");
+  return specifier.startsWith("@")
+    ? segments.slice(0, 2).join("/")
     : segments[0];
 }
 
@@ -139,12 +139,12 @@ function packageNameOf(specifier) {
 function versionRangeOf(kit, packageName) {
   for (const packageJson of kit.packageJsons()) {
     for (const field of [
-      'peerDependencies',
-      'dependencies',
-      'devDependencies',
+      "peerDependencies",
+      "dependencies",
+      "devDependencies",
     ]) {
       const range = packageJson[field]?.[packageName];
-      if (typeof range === 'string' && !range.startsWith('workspace:'))
+      if (typeof range === "string" && !range.startsWith("workspace:"))
         return range;
     }
   }
@@ -153,17 +153,17 @@ function versionRangeOf(kit, packageName) {
 
 /** The packages the consumer's package.json lists, if there is one. */
 function installedPackages(consumerRoot) {
-  const packageJsonPath = join(consumerRoot, 'package.json');
+  const packageJsonPath = join(consumerRoot, "package.json");
   if (!existsSync(packageJsonPath)) return new Set();
   try {
-    const consumer = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
+    const consumer = JSON.parse(readFileSync(packageJsonPath, "utf8"));
     return new Set(
       [
-        'dependencies',
-        'devDependencies',
-        'peerDependencies',
-        'optionalDependencies',
-      ].flatMap((field) => Object.keys(consumer[field] ?? {}))
+        "dependencies",
+        "devDependencies",
+        "peerDependencies",
+        "optionalDependencies",
+      ].flatMap((field) => Object.keys(consumer[field] ?? {})),
     );
   } catch {
     return new Set();

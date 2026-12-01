@@ -2,32 +2,32 @@
 // one component in React, Vue and Svelte compares equal when it renders the
 // same document.
 
-import { decodeCharacterReferences } from './entities.js';
+import { decodeCharacterReferences } from "./entities.js";
 
 /** HTML elements that never have a closing tag. */
 const VOID_ELEMENTS = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
 ]);
 
 /** Elements whose content is raw text, never markup, compared as written. */
-const RAW_TEXT_ELEMENTS = new Set(['script', 'style']);
+const RAW_TEXT_ELEMENTS = new Set(["script", "style"]);
 
 /** Elements whose content is text, never markup, with character references
  *  decoded and its whitespace kept. */
-const ESCAPABLE_RAW_TEXT_ELEMENTS = new Set(['textarea', 'title']);
+const ESCAPABLE_RAW_TEXT_ELEMENTS = new Set(["textarea", "title"]);
 
 /** A run of the whitespace HTML collapses; a no-break space is not one. */
 const ASCII_WHITESPACE = /[ \t\n\r\f]+/g;
@@ -35,18 +35,18 @@ const ASCII_WHITESPACE = /[ \t\n\r\f]+/g;
 /** Text written back with the characters that would read as markup escaped. */
 function escapeText(text: string): string {
   return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 /** An attribute value written back between double quotes. */
 function escapeAttribute(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 
 /** The token every generated identifier becomes. */
-export const GENERATED_IDENTIFIER = 'GENERATED';
+export const GENERATED_IDENTIFIER = "GENERATED";
 
 /**
  * Numeric parts after a generated id, such as a kit's item index (`-0`). Vue's
@@ -54,7 +54,7 @@ export const GENERATED_IDENTIFIER = 'GENERATED';
  * so every target's id takes them in, and `_r_1_-0`, `v-1-0` and `s1-0` read
  * alike.
  */
-const NUMERIC_PARTS = '(?:-\\d+)*';
+const NUMERIC_PARTS = "(?:-\\d+)*";
 
 /**
  * Replace the identifiers a framework's own id generator writes with
@@ -69,55 +69,55 @@ function replaceGeneratedIdentifiers(value: string): string {
     .replace(
       new RegExp(
         `(?:_[rR]_[0-9a-zA-Z]*_|«[0-9a-zA-Z]*»|:[rR][0-9a-zA-Z]*:)${NUMERIC_PARTS}`,
-        'g'
+        "g",
       ),
-      GENERATED_IDENTIFIER
+      GENERATED_IDENTIFIER,
     )
     .replace(
-      new RegExp(`(^|[^0-9a-z])v-\\d+${NUMERIC_PARTS}(?![0-9a-z])`, 'gi'),
-      `$1${GENERATED_IDENTIFIER}`
+      new RegExp(`(^|[^0-9a-z])v-\\d+${NUMERIC_PARTS}(?![0-9a-z])`, "gi"),
+      `$1${GENERATED_IDENTIFIER}`,
     )
     .replace(
-      new RegExp(`(^|[^0-9a-z])[sc]\\d+${NUMERIC_PARTS}(?![0-9a-z])`, 'g'),
-      `$1${GENERATED_IDENTIFIER}`
+      new RegExp(`(^|[^0-9a-z])[sc]\\d+${NUMERIC_PARTS}(?![0-9a-z])`, "g"),
+      `$1${GENERATED_IDENTIFIER}`,
     );
 }
 
 /** Attributes whose value is an id, or a list of ids. */
 const ID_ATTRIBUTES = new Set([
-  'id',
-  'for',
-  'form',
-  'list',
-  'name',
-  'headers',
-  'itemref',
-  'popovertarget',
-  'commandfor',
-  'aria-activedescendant',
-  'aria-controls',
-  'aria-describedby',
-  'aria-details',
-  'aria-errormessage',
-  'aria-flowto',
-  'aria-labelledby',
-  'aria-owns',
+  "id",
+  "for",
+  "form",
+  "list",
+  "name",
+  "headers",
+  "itemref",
+  "popovertarget",
+  "commandfor",
+  "aria-activedescendant",
+  "aria-controls",
+  "aria-describedby",
+  "aria-details",
+  "aria-errormessage",
+  "aria-flowto",
+  "aria-labelledby",
+  "aria-owns",
   // Zag writes a machine's id into these.
-  'data-uid',
-  'data-ownedby',
-  'data-controls',
+  "data-uid",
+  "data-ownedby",
+  "data-controls",
 ]);
 
 /** SVG attributes that point at an element by `url(#id)`. */
 const URL_REFERENCE_ATTRIBUTES = new Set([
-  'clip-path',
-  'fill',
-  'filter',
-  'marker-end',
-  'marker-mid',
-  'marker-start',
-  'mask',
-  'stroke',
+  "clip-path",
+  "fill",
+  "filter",
+  "marker-end",
+  "marker-mid",
+  "marker-start",
+  "mask",
+  "stroke",
 ]);
 
 /**
@@ -127,8 +127,8 @@ const URL_REFERENCE_ATTRIBUTES = new Set([
  */
 function carriesIdentifier(name: string, value: string): boolean {
   if (ID_ATTRIBUTES.has(name)) return true;
-  if (name === 'href' || name === 'xlink:href') return value.startsWith('#');
-  if (URL_REFERENCE_ATTRIBUTES.has(name)) return value.includes('url(#');
+  if (name === "href" || name === "xlink:href") return value.startsWith("#");
+  if (URL_REFERENCE_ATTRIBUTES.has(name)) return value.includes("url(#");
   return false;
 }
 
@@ -141,20 +141,20 @@ function carriesIdentifier(name: string, value: string): boolean {
 function canonicalStyle(declarations: string): string {
   const customProperties = new Map<string, string>();
   const standardProperties: string[] = [];
-  for (const raw of declarations.split(';')) {
+  for (const raw of declarations.split(";")) {
     const declaration = raw.trim();
     if (!declaration) continue;
-    const colon = declaration.indexOf(':');
+    const colon = declaration.indexOf(":");
     if (colon === -1) {
-      standardProperties.push(declaration.replace(ASCII_WHITESPACE, ' '));
+      standardProperties.push(declaration.replace(ASCII_WHITESPACE, " "));
       continue;
     }
     const name = declaration.slice(0, colon).trim();
     const value = declaration
       .slice(colon + 1)
       .trim()
-      .replace(ASCII_WHITESPACE, ' ');
-    if (name.startsWith('--')) customProperties.set(name, value);
+      .replace(ASCII_WHITESPACE, " ");
+    if (name.startsWith("--")) customProperties.set(name, value);
     else standardProperties.push(`${name.toLowerCase()}:${value}`);
   }
   return [
@@ -162,7 +162,7 @@ function canonicalStyle(declarations: string): string {
       .sort()
       .map((name) => `${name}:${customProperties.get(name)}`),
     ...standardProperties,
-  ].join(';');
+  ].join(";");
 }
 
 /** A class list as its sorted tokens, without Svelte's scoping classes. */
@@ -171,7 +171,7 @@ function canonicalClass(value: string): string {
     .split(/\s+/)
     .filter((token) => token && !/^svelte-[0-9a-z]+$/.test(token))
     .sort()
-    .join(' ');
+    .join(" ");
 }
 
 interface Attribute {
@@ -186,8 +186,8 @@ function parseAttributes(attributeText: string): Attribute[] {
   const attributes: Attribute[] = [];
   for (const match of attributeText.matchAll(pattern)) {
     attributes.push({
-      name: (match[1] ?? '').toLowerCase(),
-      value: decodeCharacterReferences(match[2] ?? match[3] ?? match[4] ?? ''),
+      name: (match[1] ?? "").toLowerCase(),
+      value: decodeCharacterReferences(match[2] ?? match[3] ?? match[4] ?? ""),
     });
   }
   return attributes;
@@ -197,47 +197,47 @@ function parseAttributes(attributeText: string): Attribute[] {
  *  dropped (a hoisted preload hint). */
 function canonicalAttributes(
   tag: string,
-  attributeText: string
+  attributeText: string,
 ): Attribute[] | undefined {
   const attributes = parseAttributes(attributeText);
   if (
-    tag === 'link' &&
-    attributes.some(({ name, value }) => name === 'rel' && value === 'preload')
+    tag === "link" &&
+    attributes.some(({ name, value }) => name === "rel" && value === "preload")
   ) {
     return undefined;
   }
   return attributes
     .map(({ name, value }) => {
-      if (name === 'class') return { name, value: canonicalClass(value) };
-      if (name === 'style') return { name, value: canonicalStyle(value) };
+      if (name === "class") return { name, value: canonicalClass(value) };
+      if (name === "style") return { name, value: canonicalStyle(value) };
       return carriesIdentifier(name, value)
         ? { name, value: replaceGeneratedIdentifiers(value) }
         : { name, value };
     })
     .filter(
       ({ name, value }) =>
-        !((name === 'class' || name === 'style') && value === '') &&
+        !((name === "class" || name === "style") && value === "") &&
         !(
-          (name === 'onload' || name === 'onerror') &&
-          value === 'this.__e=event'
-        )
+          (name === "onload" || name === "onerror") &&
+          value === "this.__e=event"
+        ),
     )
     .sort((left, right) =>
-      left.name < right.name ? -1 : left.name > right.name ? 1 : 0
+      left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
     );
 }
 
 /** The index just past the `>` that ends the tag opening at `start`, outside
  *  any quoted value, or -1 when the tag does not end. */
 function endOfTag(markup: string, start: number): number {
-  let quote = '';
+  let quote = "";
   for (let index = start + 1; index < markup.length; index += 1) {
     const character = markup[index];
     if (quote) {
-      if (character === quote) quote = '';
+      if (character === quote) quote = "";
     } else if (character === '"' || character === "'") {
       quote = character;
-    } else if (character === '>') {
+    } else if (character === ">") {
       return index + 1;
     }
   }
@@ -300,7 +300,7 @@ function endOfTag(markup: string, start: number): number {
  * ```
  */
 export function canonicalMarkup(markup: string): string {
-  return canonicalNodes(markup).join('');
+  return canonicalNodes(markup).join("");
 }
 
 /**
@@ -317,38 +317,38 @@ export function canonicalMarkup(markup: string): string {
 export function canonicalNodes(markup: string): string[] {
   const output: string[] = [];
   const openElements: string[] = [];
-  let text = '';
+  let text = "";
   let index = 0;
 
   const flushText = () => {
     const collapsed = decodeCharacterReferences(text).replace(
       ASCII_WHITESPACE,
-      ' '
+      " ",
     );
     if (collapsed) output.push(escapeText(collapsed));
-    text = '';
+    text = "";
   };
 
   while (index < markup.length) {
-    const next = markup.indexOf('<', index);
+    const next = markup.indexOf("<", index);
     if (next === -1) {
       text += markup.slice(index);
       break;
     }
     text += markup.slice(index, next);
 
-    if (markup.startsWith('<!--', next)) {
-      const end = markup.indexOf('-->', next + 4);
+    if (markup.startsWith("<!--", next)) {
+      const end = markup.indexOf("-->", next + 4);
       index = end === -1 ? markup.length : end + 3;
       continue;
     }
-    if (markup.startsWith('<!', next) || markup.startsWith('<?', next)) {
-      const end = markup.indexOf('>', next);
+    if (markup.startsWith("<!", next) || markup.startsWith("<?", next)) {
+      const end = markup.indexOf(">", next);
       index = end === -1 ? markup.length : end + 1;
       continue;
     }
-    if (markup.startsWith('</', next)) {
-      const end = markup.indexOf('>', next);
+    if (markup.startsWith("</", next)) {
+      const end = markup.indexOf(">", next);
       if (end === -1) break;
       flushText();
       const tag = markup
@@ -376,15 +376,15 @@ export function canonicalNodes(markup: string): string[] {
     const tag = (
       nameEnd === -1 ? inner : inner.slice(0, nameEnd)
     ).toLowerCase();
-    let attributeText = nameEnd === -1 ? '' : inner.slice(nameEnd);
+    let attributeText = nameEnd === -1 ? "" : inner.slice(nameEnd);
     const selfClosing = /\/\s*$/.test(attributeText);
-    attributeText = attributeText.replace(/\/\s*$/, '');
+    attributeText = attributeText.replace(/\/\s*$/, "");
 
     const attributes = canonicalAttributes(tag, attributeText);
     if (!attributes) continue;
     flushText();
     output.push(
-      `<${tag}${attributes.map(({ name, value }) => ` ${name}="${escapeAttribute(value)}"`).join('')}>`
+      `<${tag}${attributes.map(({ name, value }) => ` ${name}="${escapeAttribute(value)}"`).join("")}>`,
     );
     if (VOID_ELEMENTS.has(tag)) continue;
     if (selfClosing) {
@@ -393,7 +393,7 @@ export function canonicalNodes(markup: string): string[] {
     }
     if (RAW_TEXT_ELEMENTS.has(tag) || ESCAPABLE_RAW_TEXT_ELEMENTS.has(tag)) {
       // The content runs to the element's own closing tag, whatever it holds.
-      const closing = new RegExp(`</${tag}[\\s>/]`, 'i');
+      const closing = new RegExp(`</${tag}[\\s>/]`, "i");
       const found = closing.exec(markup.slice(index));
       const contentEnd = found ? index + found.index : markup.length;
       const content = markup.slice(index, contentEnd);
@@ -401,11 +401,11 @@ export function canonicalNodes(markup: string): string[] {
         output.push(
           RAW_TEXT_ELEMENTS.has(tag)
             ? content
-            : escapeText(decodeCharacterReferences(content))
+            : escapeText(decodeCharacterReferences(content)),
         );
       }
       output.push(`</${tag}>`);
-      const closeEnd = markup.indexOf('>', contentEnd);
+      const closeEnd = markup.indexOf(">", contentEnd);
       index = found && closeEnd !== -1 ? closeEnd + 1 : markup.length;
       continue;
     }
@@ -416,13 +416,13 @@ export function canonicalNodes(markup: string): string[] {
   while (openElements.length > 0) output.push(`</${openElements.pop()}>`);
   // Whitespace at the edges of the whole markup is not part of any element.
   const first = output[0];
-  if (first !== undefined && !first.startsWith('<')) {
+  if (first !== undefined && !first.startsWith("<")) {
     output[0] = first.trimStart();
   }
   const lastIndex = output.length - 1;
   const last = output[lastIndex];
-  if (last !== undefined && !last.startsWith('<')) {
+  if (last !== undefined && !last.startsWith("<")) {
     output[lastIndex] = last.trimEnd();
   }
-  return output.filter((node) => node !== '');
+  return output.filter((node) => node !== "");
 }

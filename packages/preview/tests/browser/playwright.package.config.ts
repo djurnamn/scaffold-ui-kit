@@ -6,35 +6,35 @@
 // `support/package-server.mjs` for what the server does and the variables
 // that steer it (PREVIEW_PACKAGE_PORT, default 6220; CHARCELL_PATH;
 // PREVIEW_PACKAGE_SMOKE_DIRECTORY).
-import { defineConfig } from '@playwright/test';
+import { defineConfig } from "@playwright/test";
 
-const port = process.env.PREVIEW_PACKAGE_PORT ?? '6220';
+const port = process.env.PREVIEW_PACKAGE_PORT ?? "6220";
 
 export default defineConfig({
-  testDir: '.',
+  testDir: ".",
   testMatch: /package\.spec\.ts$/,
   // Apart from the interaction tests', so a run of this one after them keeps
   // their failures' screenshots and traces.
-  outputDir: './test-results/package',
+  outputDir: "./test-results/package",
   timeout: 60_000,
   expect: { timeout: 10_000 },
   workers: 1,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? 'line' : 'list',
+  reporter: process.env.CI ? "line" : "list",
   use: {
     baseURL: `http://localhost:${port}`,
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
-    command: 'node tests/browser/support/package-server.mjs',
+    command: "node tests/browser/support/package-server.mjs",
     url: `http://localhost:${port}/kit/`,
-    cwd: '../..',
+    cwd: "../..",
     // Every run packs and installs afresh: a server left over would test the last build.
     reuseExistingServer: false,
     timeout: 600_000,
-    stdout: 'pipe',
-    stderr: 'pipe',
+    stdout: "pipe",
+    stderr: "pipe",
   },
 });

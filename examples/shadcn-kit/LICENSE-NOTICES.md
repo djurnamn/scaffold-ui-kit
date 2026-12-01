@@ -4,8 +4,8 @@ This example reuses designs, class strings and design tokens from
 [shadcn/ui](https://github.com/shadcn-ui/ui), which is published under the
 MIT license. The parts that derive from it:
 
-- The Tailwind class strings in every template in `src/components/` and in
-  `buttonVariants` and `badgeVariants` in `src/lib/index.ts`.
+- The Tailwind class strings in every template in `src/components/`, and the
+  stylesheets the `semantic` styling compiles from them.
 - The color and radius tokens in `src/styles/tokens.css`.
 - The component names, part names, `data-slot` values and prop names
   (`variant`, `size`, `defaultValue`, `onValueChange`, `onOpenChange` and the
@@ -16,6 +16,12 @@ MIT license. The parts that derive from it:
 - The story content in `preview/stories/` that mirrors shadcn/ui's own
   examples, such as the "Edit profile" dialog. The names in it are
   placeholders.
+
+The element resets in the `semantic` styling's stylesheets (the rules in the
+`base.reset` cascade layer) are generated at build time from the preflight
+stylesheet of [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss),
+which is published under the MIT license (Copyright (c) Tailwind Labs,
+Inc.).
 
 The template structure, the shared helpers' code and the preview setup are
 this example's own and fall under the scaffold-ui-kit repository's license.

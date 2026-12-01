@@ -6,11 +6,11 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
-} from 'node:fs';
-import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   SLOT_FILL_CLASS,
@@ -18,30 +18,30 @@ import {
   scopedFillAttributes,
   slotFillMarkup,
   type RenderProps,
-} from './slots.js';
+} from "./slots.js";
 import {
   hostPropsWithoutChildren,
   type HostComponent,
   type RenderOptions,
-} from './host.js';
+} from "./host.js";
 
 interface SvelteServer {
   render(
     component: unknown,
-    options: { props: Record<string, unknown> }
+    options: { props: Record<string, unknown> },
   ): { body: string };
 }
 
 interface SvelteRuntime {
   createRawSnippet(
-    create: () => { render: () => string }
+    create: () => { render: () => string },
   ): (...parameters: unknown[]) => unknown;
 }
 
 interface SvelteCompiler {
   compile(
     source: string,
-    options: { generate: 'server'; filename: string }
+    options: { generate: "server"; filename: string },
   ): { js: { code: string } };
 }
 
@@ -58,14 +58,14 @@ function makeHostDirectory(): string {
   try {
     const cache = fileURLToPath(
       new URL(
-        '../../node_modules/.cache/scaffold-ui-kit-testing/',
-        import.meta.url
-      )
+        "../../node_modules/.cache/scaffold-ui-kit-testing/",
+        import.meta.url,
+      ),
     );
     mkdirSync(cache, { recursive: true });
-    return mkdtempSync(join(cache, 'host-'));
+    return mkdtempSync(join(cache, "host-"));
   } catch {
-    return mkdtempSync(join(tmpdir(), 'scaffold-ui-kit-testing-'));
+    return mkdtempSync(join(tmpdir(), "scaffold-ui-kit-testing-"));
   }
 }
 
@@ -81,26 +81,26 @@ export function svelteHost(): Promise<unknown> {
   if (compiledHost) return compiledHost;
   compiledHost = (async () => {
     const compiler = (await import(
-      'svelte/compiler'
+      "svelte/compiler"
     )) as unknown as SvelteCompiler;
     const source = readFileSync(
-      new URL('./svelte-host.svelte', import.meta.url),
-      'utf8'
+      new URL("./svelte-host.svelte", import.meta.url),
+      "utf8",
     );
     const { js } = compiler.compile(source, {
-      generate: 'server',
-      filename: 'svelte-host.svelte',
+      generate: "server",
+      filename: "svelte-host.svelte",
     });
     const require = createRequire(import.meta.url);
     const code = js.code.replace(
       /(from\s*|import\s*\(?\s*)(['"])(svelte(?:\/[^'"]*)?)\2/g,
       (_, keyword: string, quote: string, specifier: string) =>
-        `${keyword}${quote}${pathToFileURL(require.resolve(specifier)).href}${quote}`
+        `${keyword}${quote}${pathToFileURL(require.resolve(specifier)).href}${quote}`,
     );
     // `.mjs`, so Node reads it as a module with no package.json beside it.
     const directory = makeHostDirectory();
     try {
-      const path = join(directory, 'svelte-host.mjs');
+      const path = join(directory, "svelte-host.mjs");
       writeFileSync(path, code);
       const module = (await import(
         /* @vite-ignore */ pathToFileURL(path).href
@@ -119,18 +119,18 @@ export function svelteHost(): Promise<unknown> {
 
 /** The markers the host writes around its own blocks, each in an `{@html}`. */
 const MARKERS = {
-  outerStart: '<!--scaffold-ui-kit-testing:outer-start-->',
-  outerEnd: '<!--scaffold-ui-kit-testing:outer-end-->',
-  hostStart: '<!--scaffold-ui-kit-testing:host-start-->',
-  hostEnd: '<!--scaffold-ui-kit-testing:host-end-->',
-  partStart: '<!--scaffold-ui-kit-testing:part-start-->',
-  partEnd: '<!--scaffold-ui-kit-testing:part-end-->',
+  outerStart: "<!--scaffold-ui-kit-testing:outer-start-->",
+  outerEnd: "<!--scaffold-ui-kit-testing:outer-end-->",
+  hostStart: "<!--scaffold-ui-kit-testing:host-start-->",
+  hostEnd: "<!--scaffold-ui-kit-testing:host-end-->",
+  partStart: "<!--scaffold-ui-kit-testing:part-start-->",
+  partEnd: "<!--scaffold-ui-kit-testing:part-end-->",
 };
 
 /** An `{@html}` block's markup on the server: its opening anchor (a hash of
  *  the content in development builds), the content and a closing anchor. */
 function htmlBlock(content: string): string {
-  return `<!--[0-9a-z]*-->${content.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}<!---->`;
+  return `<!--[0-9a-z]*-->${content.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<!---->`;
 }
 
 /**
@@ -142,19 +142,19 @@ function htmlBlock(content: string): string {
  */
 function withoutHostAnchors(body: string): string {
   const exact: [RegExp, string][] = [
-    [new RegExp(`${htmlBlock(MARKERS.outerStart)}<!--\\[-?\\d+-->`), ''],
-    [new RegExp(`<!--\\]-->${htmlBlock(MARKERS.outerEnd)}`), ''],
-    [new RegExp(`${htmlBlock(MARKERS.hostStart)}<!--\\[-->`), ''],
-    [new RegExp(`<!--\\]-->${htmlBlock(MARKERS.hostEnd)}`), ''],
-    [new RegExp(`${htmlBlock(MARKERS.partStart)}<!--\\[-->`), ''],
-    [new RegExp(`<!--\\]-->${htmlBlock(MARKERS.partEnd)}`), ''],
+    [new RegExp(`${htmlBlock(MARKERS.outerStart)}<!--\\[-?\\d+-->`), ""],
+    [new RegExp(`<!--\\]-->${htmlBlock(MARKERS.outerEnd)}`), ""],
+    [new RegExp(`${htmlBlock(MARKERS.hostStart)}<!--\\[-->`), ""],
+    [new RegExp(`<!--\\]-->${htmlBlock(MARKERS.hostEnd)}`), ""],
+    [new RegExp(`${htmlBlock(MARKERS.partStart)}<!--\\[-->`), ""],
+    [new RegExp(`<!--\\]-->${htmlBlock(MARKERS.partEnd)}`), ""],
   ];
   let result = body;
   for (const [pattern, replacement] of exact) {
     result = result.replace(pattern, replacement);
   }
   for (const marker of Object.values(MARKERS)) {
-    result = result.replace(new RegExp(htmlBlock(marker)), '');
+    result = result.replace(new RegExp(htmlBlock(marker)), "");
   }
   return result;
 }
@@ -182,10 +182,10 @@ function svelteProps(props: RenderProps, runtime: SvelteRuntime): SvelteProps {
     resolved[name] = runtime.createRawSnippet(() => ({
       render: () => slotFillMarkup(fill.slotFillText),
     }));
-    filled[name === 'children' ? 'default' : name] = true;
+    filled[name === "children" ? "default" : name] = true;
   }
   for (const name of Object.keys(scopedSlots)) {
-    filled[name === 'children' ? 'default' : name] = true;
+    filled[name === "children" ? "default" : name] = true;
   }
   if (Object.keys(filled).length > 0) resolved.$$slots = filled;
   const scopedFills = Object.fromEntries(
@@ -196,7 +196,7 @@ function svelteProps(props: RenderProps, runtime: SvelteRuntime): SvelteProps {
         text: fill.scopedSlotText,
         className: SLOT_FILL_CLASS,
       },
-    ])
+    ]),
   );
   return { resolved, scopedFills };
 }
@@ -223,10 +223,10 @@ function svelteProps(props: RenderProps, runtime: SvelteRuntime): SvelteProps {
 export async function renderSvelte(
   component: unknown,
   props: RenderProps = {},
-  { host }: RenderOptions<HostComponent> = {}
+  { host }: RenderOptions<HostComponent> = {},
 ): Promise<string> {
-  const { render } = (await import('svelte/server')) as unknown as SvelteServer;
-  const runtime = (await import('svelte')) as unknown as SvelteRuntime;
+  const { render } = (await import("svelte/server")) as unknown as SvelteServer;
+  const runtime = (await import("svelte")) as unknown as SvelteRuntime;
   const part = svelteProps(props, runtime);
   if (Object.keys(part.scopedFills).length === 0 && !host) {
     return render(component, { props: part.resolved }).body;

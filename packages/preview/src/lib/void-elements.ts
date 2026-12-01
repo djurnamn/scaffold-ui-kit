@@ -2,7 +2,7 @@
 // self-closed and takes no children. The list is the engine core's, so the
 // preview and the templates' own output agree on it.
 
-import { VOID_ELEMENTS } from '@js-template-engine/core';
+import { VOID_ELEMENTS } from "@js-template-engine/core";
 
 /**
  * Whether a tag is an HTML void element.

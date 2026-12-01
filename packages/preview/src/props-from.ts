@@ -18,18 +18,18 @@
 // Whatever stays opaque (a function, an object, a utility type over a native
 // element) becomes a hidden prop the check lists, or contributes nothing.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import ts from 'typescript';
-import { parseType } from './lib/parse-type.js';
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import ts from "typescript";
+import { parseType } from "./lib/parse-type.js";
 import type {
   EnumeratedComponent,
   ManualComponentSpecification,
-} from './lib/types.js';
+} from "./lib/types.js";
 
 /** The props read from one `propsFrom` interface. */
 export interface PropsFromResult {
-  props: EnumeratedComponent['props'];
+  props: EnumeratedComponent["props"];
   /** Whether the interface declares a non-function `children` (the default slot;
    *  a render-function `children` is a scoped slot instead). */
   hasChildren: boolean;
@@ -45,10 +45,10 @@ export interface PropsFromResult {
 
 /** Splits `'<file>#<InterfaceName>'`, failing on any other shape. */
 function parseReference(reference: string): { file: string; name: string } {
-  const [file, name, ...rest] = reference.split('#');
+  const [file, name, ...rest] = reference.split("#");
   if (!file || !name || rest.length > 0) {
     throw new Error(
-      `propsFrom '${reference}' must be '<file relative to the kit root>#<InterfaceName>'`
+      `propsFrom '${reference}' must be '<file relative to the kit root>#<InterfaceName>'`,
     );
   }
   return { file, name };
@@ -56,19 +56,19 @@ function parseReference(reference: string): { file: string; name: string } {
 
 /** A type declaration found by name: an interface or a type alias, in its file. */
 type Declaration =
-  | { kind: 'interface'; node: ts.InterfaceDeclaration; file: ts.SourceFile }
-  | { kind: 'alias'; node: ts.TypeAliasDeclaration; file: ts.SourceFile };
+  | { kind: "interface"; node: ts.InterfaceDeclaration; file: ts.SourceFile }
+  | { kind: "alias"; node: ts.TypeAliasDeclaration; file: ts.SourceFile };
 
 /** A member with the file it was declared in, for reading its type's text; or
  *  a prop a template component declares, already in preview form. */
 type LocatedMember =
-  | { kind: 'member'; member: ts.TypeElement; file: ts.SourceFile }
+  | { kind: "member"; member: ts.TypeElement; file: ts.SourceFile }
   | {
-      kind: 'template';
+      kind: "template";
       name: string;
-      definition: EnumeratedComponent['props'][string];
+      definition: EnumeratedComponent["props"][string];
     }
-  | { kind: 'template-children'; scoped: boolean };
+  | { kind: "template-children"; scoped: boolean };
 
 /** A type argument bound to a generic alias's parameter, with the file and the
  *  bindings it is read in. */
@@ -90,9 +90,9 @@ interface ReadContext {
 
 /** The React utility types that take a component's props from `typeof X`. */
 const COMPONENT_PROPS_TYPES = new Set([
-  'ComponentProps',
-  'ComponentPropsWithRef',
-  'ComponentPropsWithoutRef',
+  "ComponentProps",
+  "ComponentPropsWithRef",
+  "ComponentPropsWithoutRef",
 ]);
 
 /** Finds type declarations by name across a kit's source files, following
@@ -108,7 +108,7 @@ export class DeclarationResolver {
       ? ts.parseJsonConfigFileContent(
           ts.readConfigFile(configurationPath, ts.sys.readFile).config,
           ts.sys,
-          dirname(configurationPath)
+          dirname(configurationPath),
         )
       : undefined;
     this.options = {
@@ -129,7 +129,7 @@ export class DeclarationResolver {
       text,
       ts.ScriptTarget.Latest,
       true,
-      ts.ScriptKind.TS
+      ts.ScriptKind.TS,
     );
   }
 
@@ -138,10 +138,10 @@ export class DeclarationResolver {
     if (!file) {
       file = ts.createSourceFile(
         path,
-        readFileSync(path, 'utf8'),
+        readFileSync(path, "utf8"),
         ts.ScriptTarget.Latest,
         true,
-        ts.ScriptKind.TSX
+        ts.ScriptKind.TSX,
       );
       this.files.set(path, file);
     }
@@ -150,13 +150,13 @@ export class DeclarationResolver {
 
   private resolveModule(
     specifier: string,
-    from: ts.SourceFile
+    from: ts.SourceFile,
   ): ts.SourceFile | undefined {
     const resolved = ts.resolveModuleName(
       specifier,
       from.fileName,
       this.options,
-      ts.sys
+      ts.sys,
     ).resolvedModule;
     return resolved && existsSync(resolved.resolvedFileName)
       ? this.file(resolved.resolvedFileName)
@@ -167,7 +167,7 @@ export class DeclarationResolver {
   find(
     name: string,
     file: ts.SourceFile,
-    seen: Set<string> = new Set()
+    seen: Set<string> = new Set(),
   ): Declaration | undefined {
     const key = `${file.fileName}#${name}`;
     if (seen.has(key)) return undefined;
@@ -177,13 +177,13 @@ export class DeclarationResolver {
         ts.isInterfaceDeclaration(statement) &&
         statement.name.text === name
       ) {
-        return { kind: 'interface', node: statement, file };
+        return { kind: "interface", node: statement, file };
       }
       if (
         ts.isTypeAliasDeclaration(statement) &&
         statement.name.text === name
       ) {
-        return { kind: 'alias', node: statement, file };
+        return { kind: "alias", node: statement, file };
       }
     }
     for (const statement of file.statements) {
@@ -197,13 +197,13 @@ export class DeclarationResolver {
           if (element.name.text !== name) continue;
           const target = this.resolveModule(
             statement.moduleSpecifier.text,
-            file
+            file,
           );
           return target
             ? this.findExport(
                 (element.propertyName ?? element.name).text,
                 target,
-                seen
+                seen,
               )
             : undefined;
         }
@@ -216,7 +216,7 @@ export class DeclarationResolver {
   private findExport(
     name: string,
     file: ts.SourceFile,
-    seen: Set<string>
+    seen: Set<string>,
   ): Declaration | undefined {
     const local = this.find(name, file, seen);
     if (local) return local;
@@ -229,7 +229,7 @@ export class DeclarationResolver {
       if (!clause) exported = name;
       else if (ts.isNamedExports(clause)) {
         const element = clause.elements.find(
-          (candidate) => candidate.name.text === name
+          (candidate) => candidate.name.text === name,
         );
         exported = element
           ? (element.propertyName ?? element.name).text
@@ -259,7 +259,7 @@ export class DeclarationResolver {
 export function readPropsFrom(
   reference: string,
   kitRoot: string,
-  templates: readonly EnumeratedComponent[] = []
+  templates: readonly EnumeratedComponent[] = [],
 ): PropsFromResult {
   const { file, name } = parseReference(reference);
   const path = resolve(kitRoot, file);
@@ -278,7 +278,7 @@ export function readPropsFrom(
     : undefined;
   if (!located) {
     throw new Error(
-      `propsFrom '${reference}': no interface or object type named ${name} in ${file}`
+      `propsFrom '${reference}': no interface or object type named ${name} in ${file}`,
     );
   }
 
@@ -287,12 +287,12 @@ export function readPropsFrom(
   const typeText = (
     node: ts.TypeNode,
     file: ts.SourceFile,
-    seen: Set<string> = new Set()
+    seen: Set<string> = new Set(),
   ): string => {
     if (ts.isUnionTypeNode(node))
       return node.types
         .map((member) => typeText(member, file, seen))
-        .join(' | ');
+        .join(" | ");
     if (ts.isParenthesizedTypeNode(node))
       return typeText(node.type, file, seen);
     if (
@@ -301,8 +301,8 @@ export function readPropsFrom(
       !node.typeArguments
     ) {
       const found = resolver.find(node.typeName.text, file);
-      const key = found ? `${found.file.fileName}#${node.typeName.text}` : '';
-      if (found?.kind === 'alias' && !seen.has(key)) {
+      const key = found ? `${found.file.fileName}#${node.typeName.text}` : "";
+      if (found?.kind === "alias" && !seen.has(key)) {
         return typeText(found.node.type, found.file, new Set([...seen, key]));
       }
     }
@@ -324,16 +324,16 @@ export function readPropsFrom(
     memberNames: [],
   };
   for (const [memberName, entry] of byName) {
-    if (entry.kind === 'template-children') {
-      result.memberNames.push('children');
+    if (entry.kind === "template-children") {
+      result.memberNames.push("children");
       result.hasChildren = true;
       result.childrenScoped = entry.scoped;
       continue;
     }
-    if (entry.kind === 'template') {
+    if (entry.kind === "template") {
       result.memberNames.push(memberName);
       result.props[memberName] = entry.definition;
-      if (parseType(entry.definition.type).kind === 'complex')
+      if (parseType(entry.definition.type).kind === "complex")
         result.hiddenProps.push(memberName);
       continue;
     }
@@ -341,7 +341,7 @@ export function readPropsFrom(
     if (!ts.isPropertySignature(member) && !ts.isMethodSignature(member))
       continue;
     result.memberNames.push(memberName);
-    if (memberName === 'children') {
+    if (memberName === "children") {
       const childrenType =
         ts.isPropertySignature(member) && member.type ? member.type : undefined;
       result.hasChildren =
@@ -353,20 +353,20 @@ export function readPropsFrom(
     const type =
       ts.isPropertySignature(member) && member.type
         ? typeText(member.type, memberFile)
-        : '(...) => unknown';
+        : "(...) => unknown";
     result.props[memberName] = {
       type,
       ...(member.questionToken ? {} : { required: true }),
     };
-    if (parseType(type).kind === 'complex') result.hiddenProps.push(memberName);
+    if (parseType(type).kind === "complex") result.hiddenProps.push(memberName);
   }
   return result;
 }
 
 /** The name a located member declares, when it has a plain one. */
 function locatedName(entry: LocatedMember): string | undefined {
-  if (entry.kind === 'template') return entry.name;
-  if (entry.kind === 'template-children') return 'children';
+  if (entry.kind === "template") return entry.name;
+  if (entry.kind === "template-children") return "children";
   const { name } = entry.member;
   return name && (ts.isIdentifier(name) || ts.isStringLiteral(name))
     ? name.text
@@ -378,14 +378,14 @@ function locatedName(entry: LocatedMember): string | undefined {
  *  declaration holds no object type at all. */
 function membersOf(
   declaration: Declaration,
-  context: ReadContext
+  context: ReadContext,
 ): LocatedMember[] | undefined {
   const key = `${declaration.file.fileName}#${declaration.node.name.text}`;
   if (context.seen.has(key)) return [];
   const inner = { ...context, seen: new Set([...context.seen, key]) };
-  if (declaration.kind === 'interface') {
+  if (declaration.kind === "interface") {
     return declaration.node.members.map((member) => ({
-      kind: 'member' as const,
+      kind: "member" as const,
       member,
       file: declaration.file,
     }));
@@ -403,7 +403,7 @@ function simpleName(name: ts.EntityName): string {
 function literalNames(
   node: ts.TypeNode,
   file: ts.SourceFile,
-  context: ReadContext
+  context: ReadContext,
 ): string[] | undefined {
   if (ts.isParenthesizedTypeNode(node))
     return literalNames(node.type, file, context);
@@ -429,13 +429,13 @@ function literalNames(
 function typeMembers(
   node: ts.TypeNode,
   file: ts.SourceFile,
-  context: ReadContext
+  context: ReadContext,
 ): LocatedMember[] | undefined {
   if (ts.isParenthesizedTypeNode(node))
     return typeMembers(node.type, file, context);
   if (ts.isTypeLiteralNode(node))
     return node.members.map((member) => ({
-      kind: 'member' as const,
+      kind: "member" as const,
       member,
       file,
     }));
@@ -473,19 +473,19 @@ function typeMembers(
     if (ts.isTypeQueryNode(argument)) {
       const component = simpleName(argument.exprName);
       const template = context.templates.find(
-        (candidate) => candidate.name === component
+        (candidate) => candidate.name === component,
       );
       if (!template) return undefined;
       return [
         ...Object.entries(template.props).map(([propName, definition]) => ({
-          kind: 'template' as const,
+          kind: "template" as const,
           name: propName,
           definition,
         })),
         ...(template.hasDefaultSlot
           ? [
               {
-                kind: 'template-children' as const,
+                kind: "template-children" as const,
                 scoped: template.defaultSlotScoped === true,
               },
             ]
@@ -494,7 +494,7 @@ function typeMembers(
     }
   }
 
-  if (name === 'Omit' && typeArguments.length === 2) {
+  if (name === "Omit" && typeArguments.length === 2) {
     const base = typeMembers(typeArguments[0], file, context);
     const omitted = literalNames(typeArguments[1], file, context);
     if (!base || !omitted) return undefined;
@@ -508,7 +508,7 @@ function typeMembers(
   const found = context.resolver.find(name, file);
   if (!found) return undefined;
   const parameters =
-    found.kind === 'alias' ? (found.node.typeParameters ?? []) : [];
+    found.kind === "alias" ? (found.node.typeParameters ?? []) : [];
   if (parameters.length === 0 || typeArguments.length === 0)
     return membersOf(found, { ...context, bindings: new Map() });
   // A generic alias given arguments: its body, each parameter bound to the
@@ -528,20 +528,20 @@ function typeMembers(
 
 /** The keywords a type's text can name that are never a declaration. */
 const TYPE_KEYWORDS = new Set([
-  'string',
-  'number',
-  'boolean',
-  'bigint',
-  'symbol',
-  'object',
-  'unknown',
-  'any',
-  'never',
-  'null',
-  'undefined',
-  'void',
-  'true',
-  'false',
+  "string",
+  "number",
+  "boolean",
+  "bigint",
+  "symbol",
+  "object",
+  "unknown",
+  "any",
+  "never",
+  "null",
+  "undefined",
+  "void",
+  "true",
+  "false",
 ]);
 
 /**
@@ -565,18 +565,18 @@ export function resolveNamedType(
   type: string,
   templatePath: string,
   imports: readonly string[],
-  resolver: DeclarationResolver
+  resolver: DeclarationResolver,
 ): string | undefined {
   const names = type.match(/[A-Za-z_$][\w$]*/g) ?? [];
   if (names.every((name) => TYPE_KEYWORDS.has(name))) return undefined;
-  const marker = '__PreviewPropType';
+  const marker = "__PreviewPropType";
   const source = resolver.virtual(
     templatePath,
-    `${imports.join('\n')}\ntype ${marker} = ${type};\n`
+    `${imports.join("\n")}\ntype ${marker} = ${type};\n`,
   );
   const statement = source.statements.find(
     (candidate): candidate is ts.TypeAliasDeclaration =>
-      ts.isTypeAliasDeclaration(candidate) && candidate.name.text === marker
+      ts.isTypeAliasDeclaration(candidate) && candidate.name.text === marker,
   );
   if (!statement) return undefined;
 
@@ -584,12 +584,12 @@ export function resolveNamedType(
     node: ts.TypeNode,
     file: ts.SourceFile,
     bindings: ReadonlyMap<string, BoundArgument>,
-    seen: ReadonlySet<string>
+    seen: ReadonlySet<string>,
   ): string => {
     if (ts.isUnionTypeNode(node))
       return node.types
         .map((member) => expand(member, file, bindings, seen))
-        .join(' | ');
+        .join(" | ");
     if (ts.isParenthesizedTypeNode(node) && ts.isUnionTypeNode(node.type))
       return expand(node.type, file, bindings, seen);
     if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName)) {
@@ -597,9 +597,9 @@ export function resolveNamedType(
       const bound = bindings.get(name);
       if (bound) return expand(bound.node, bound.file, bound.bindings, seen);
       const found = resolver.find(name, file);
-      const key = found ? `${found.file.fileName}#${name}` : '';
+      const key = found ? `${found.file.fileName}#${name}` : "";
       if (found && !seen.has(key)) {
-        if (found.kind === 'interface') return '{}';
+        if (found.kind === "interface") return "{}";
         const inner = new Map<string, BoundArgument>();
         (found.node.typeParameters ?? []).forEach((parameter, index) => {
           const argument = node.typeArguments?.[index];
@@ -616,7 +616,7 @@ export function resolveNamedType(
           found.node.type,
           found.file,
           inner,
-          new Set([...seen, key])
+          new Set([...seen, key]),
         );
       }
     }
@@ -639,12 +639,12 @@ export function resolveNamedType(
 export function resolveManualComponent(
   specification: ManualComponentSpecification,
   kitRoot: string,
-  templates: readonly EnumeratedComponent[] = []
+  templates: readonly EnumeratedComponent[] = [],
 ): EnumeratedComponent {
   const { propsFrom, ...rest } = specification;
   if (propsFrom !== undefined && specification.props !== undefined) {
     throw new Error(
-      `[preview] manual component ${specification.name}: give props or propsFrom, not both`
+      `[preview] manual component ${specification.name}: give props or propsFrom, not both`,
     );
   }
   if (propsFrom === undefined) {
@@ -661,7 +661,7 @@ export function resolveManualComponent(
   } catch (error) {
     throw new Error(
       `[preview] manual component ${specification.name}: ${(error as Error).message}`,
-      { cause: error }
+      { cause: error },
     );
   }
   return {

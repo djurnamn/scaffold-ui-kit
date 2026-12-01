@@ -12,13 +12,13 @@ export {
   buildCommand,
   diagnoseKit,
   type KitDiagnostics,
-} from './commands/build';
+} from "./commands/build";
 export {
   initCommand,
   initializeCommand,
   type InitCommandOptions,
   type InitializeCommandOptions,
-} from './commands/initialize';
+} from "./commands/initialize";
 export {
   CONFIGURATION_FILE_EXTENSIONS,
   CONFIGURATION_FILE_NAMES,
@@ -38,15 +38,31 @@ export {
   type ConfigurationFile,
   type ConfigurationLookupOptions,
   type KitConfiguration,
+  type KitDefinition,
   type KitPreviewConfiguration,
   type KitStylingLayer,
+  type KitTailwindCompiler,
+  type KitNamingConfiguration,
+  type KitTailwindOptions,
   type ResolvedKitConfiguration,
   type SharedModule,
   type SharedModuleCopy,
   type StylingName,
   type TargetName,
-} from './configuration';
-export { buildExtensions } from './extensions';
+} from "./configuration";
+export {
+  defaultStylingOf,
+  stylingConfigurationOf,
+  stylingDeliveriesOf,
+  stylingNamesOf,
+  type KitStylingConfiguration,
+  type StylingDelivery,
+} from "./stylings";
+export {
+  buildExtensions,
+  loadKitTailwindCompiler,
+  type LoadedExtensionOptions,
+} from "./extensions";
 export {
   defaultConsumerConfiguration,
   KIT_MANIFEST_FORMAT,
@@ -56,21 +72,25 @@ export {
   type KitManifestBem,
   type KitManifestComponent,
   type KitManifestFile,
+  type KitManifestNaming,
+  type KitManifestBaseStylesheet,
   type KitManifestSharedModule,
   type KitManifestStyling,
+  type KitManifestStylingDelivery,
   type KitManifestStylingLayer,
+  type KitManifestSuit,
   type KitManifestSvelte,
   type KitManifestTailwind,
   type KitManifestTargetFiles,
-} from './kit-manifest';
+} from "./kit-manifest";
 export {
   kitPackageImporter,
   kitSassImporters,
   type KitPackageImporter,
   type KitSassImporters,
-} from './package-importer';
-export { validateProjectName } from './project-name';
-export { createProgram, parseStylingList, parseTargetList } from './program';
+} from "./package-importer";
+export { validateProjectName } from "./project-name";
+export { createProgram, parseStylingList, parseTargetList } from "./program";
 export {
   CONSUMER_CLI_PACKAGE,
   PREVIEW_PACKAGE,
@@ -78,9 +98,14 @@ export {
   writeConsumerCli,
   type ConsumerCliOptions,
   type ScaffoldOptions,
-} from './scaffold';
+} from "./scaffold";
+export {
+  attachSiblingStylesheet,
+  siblingStylesheetOf,
+  type SiblingStylesheetOptions,
+} from "./sibling-stylesheet";
 export {
   componentNameFromFilePath,
   listComponentTemplates,
   loadTemplate,
-} from './template-sources';
+} from "./template-sources";

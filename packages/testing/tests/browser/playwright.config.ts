@@ -6,45 +6,45 @@
 // the same kit with a `mount` wrapper under `tests/browser/.kit-wrapped` and
 // serves it on TESTING_E2E_WRAPPED_PORT (default 6231). Chromium comes from
 // the Playwright browsers already installed for this version.
-import { defineConfig } from '@playwright/test';
+import { defineConfig } from "@playwright/test";
 
-const port = process.env.TESTING_E2E_PORT ?? '6230';
-const wrappedPort = process.env.TESTING_E2E_WRAPPED_PORT ?? '6231';
+const port = process.env.TESTING_E2E_PORT ?? "6230";
+const wrappedPort = process.env.TESTING_E2E_WRAPPED_PORT ?? "6231";
 
 export default defineConfig({
-  testDir: '.',
+  testDir: ".",
   testMatch: /\.spec\.ts$/,
-  outputDir: './test-results',
+  outputDir: "./test-results",
   // The dev server compiles the kit on its first load.
   timeout: 120_000,
   expect: { timeout: 10_000 },
   workers: 1,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? 'line' : 'list',
+  reporter: process.env.CI ? "line" : "list",
   use: {
     baseURL: `http://localhost:${port}`,
-    browserName: 'chromium',
-    trace: 'retain-on-failure',
+    browserName: "chromium",
+    trace: "retain-on-failure",
   },
-  projects: [{ name: 'react' }, { name: 'vue' }, { name: 'svelte' }],
+  projects: [{ name: "react" }, { name: "vue" }, { name: "svelte" }],
   webServer: [
     {
-      command: 'node tests/browser/support/preview-server.mjs',
+      command: "node tests/browser/support/preview-server.mjs",
       url: `http://localhost:${port}/`,
-      cwd: '../..',
+      cwd: "../..",
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
-      stdout: 'pipe',
-      stderr: 'pipe',
+      stdout: "pipe",
+      stderr: "pipe",
     },
     {
-      command: 'node tests/browser/support/preview-server.mjs --wrapped',
+      command: "node tests/browser/support/preview-server.mjs --wrapped",
       url: `http://localhost:${wrappedPort}/`,
-      cwd: '../..',
+      cwd: "../..",
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
-      stdout: 'pipe',
-      stderr: 'pipe',
+      stdout: "pipe",
+      stderr: "pipe",
     },
   ],
 });

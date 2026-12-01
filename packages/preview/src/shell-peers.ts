@@ -4,13 +4,13 @@
 // shell without one would otherwise get a bundler error about an import it
 // cannot see, from inside the shell, once Vite runs.
 
-import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import type { PreviewContext } from './context.js';
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import type { PreviewContext } from "./context.js";
 
 /** The packages the charcell shell imports that the kit installs: the
  *  preview's peer dependencies. */
-export const CHARCELL_SHELL_PEERS = ['charcell', '@zag-js/react'] as const;
+export const CHARCELL_SHELL_PEERS = ["charcell", "@zag-js/react"] as const;
 
 /**
  * Whether package `name` resolves from `directory` by Node's lookup: a
@@ -22,7 +22,7 @@ export const CHARCELL_SHELL_PEERS = ['charcell', '@zag-js/react'] as const;
  */
 export function resolvesFrom(name: string, directory: string): boolean {
   for (let current = directory; ; current = dirname(current)) {
-    if (existsSync(resolve(current, 'node_modules', name, 'package.json')))
+    if (existsSync(resolve(current, "node_modules", name, "package.json")))
       return true;
     if (current === dirname(current)) return false;
   }
@@ -40,12 +40,12 @@ export function resolvesFrom(name: string, directory: string): boolean {
  * @returns The missing packages' names, empty when none is missing.
  */
 export function missingShellPeers(
-  context: Pick<PreviewContext, 'charcellShellAbsolute'>
+  context: Pick<PreviewContext, "charcellShellAbsolute">,
 ): string[] {
   if (context.charcellShellAbsolute === undefined) return [];
   const shellDirectory = dirname(context.charcellShellAbsolute);
   return CHARCELL_SHELL_PEERS.filter(
-    (name) => !resolvesFrom(name, shellDirectory)
+    (name) => !resolvesFrom(name, shellDirectory),
   );
 }
 
@@ -62,9 +62,9 @@ export function missingShellPeers(
  * ```
  */
 export function missingShellPeersProblem(
-  missing: readonly string[]
+  missing: readonly string[],
 ): string | undefined {
   if (missing.length === 0) return undefined;
-  const names = missing.join(' and ');
-  return `the charcell shell needs ${names}, which the kit has not installed: add ${missing.length === 1 ? 'it' : 'them'} to the kit's devDependencies, as in \`npm install --save-dev ${missing.join(' ')}\``;
+  const names = missing.join(" and ");
+  return `the charcell shell needs ${names}, which the kit has not installed: add ${missing.length === 1 ? "it" : "them"} to the kit's devDependencies, as in \`npm install --save-dev ${missing.join(" ")}\``;
 }

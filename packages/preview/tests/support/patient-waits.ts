@@ -4,7 +4,7 @@
 // `vi.waitFor` and `vi.waitUntil` that names no limit of its own gets this
 // one.
 
-import { vi } from 'vitest';
+import { vi } from "vitest";
 
 const LIMIT = { timeout: 20_000 };
 

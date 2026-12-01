@@ -1,4 +1,4 @@
-import type { Story } from '@scaffold-ui-kit/preview/types';
+import type { Story } from "@scaffold-ui-kit/preview/types";
 
 // A story for the browser tests alone: its default slot holds the Faulty
 // component, which throws for want of a label.
@@ -7,14 +7,14 @@ const story: Story = {
   generate: false,
   slots: {
     default: {
-      kind: 'part',
-      name: 'FaultyChild',
+      kind: "part",
+      name: "FaultyChild",
       parameters: [],
-      react: '<Faulty />',
-      vue: '<Faulty />',
-      svelte: '<Faulty />',
-      html: [{ type: 'element', tag: 'Faulty' }],
-      imports: ['Faulty'],
+      react: "<Faulty />",
+      vue: "<Faulty />",
+      svelte: "<Faulty />",
+      html: [{ type: "element", tag: "Faulty" }],
+      imports: ["Faulty"],
     },
   },
 };

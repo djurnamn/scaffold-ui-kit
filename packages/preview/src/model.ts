@@ -5,14 +5,14 @@ import {
   isEventType,
   relayedBindingsOf,
   twoWayBindingsOf,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 
-import { propTypeForProp, defaultPropForProp } from './prop-types.js';
-import { isStructurallyOmitted } from './story.js';
-import { collectSlotComponents } from './lib/slot-fill.js';
-import { EMPTY_SCENARIO_ID, sanitize, scenarioStoryId } from './lib/naming.js';
-import { isVoidElement } from './lib/void-elements.js';
-import { ALL_TARGETS } from './lib/types.js';
+import { propTypeForProp, defaultPropForProp } from "./prop-types.js";
+import { isStructurallyOmitted } from "./story.js";
+import { collectSlotComponents } from "./lib/slot-fill.js";
+import { EMPTY_SCENARIO_ID } from "./lib/naming.js";
+import { isVoidElement } from "./lib/void-elements.js";
+import { ALL_TARGETS } from "./lib/types.js";
 import type {
   PropTypeSpecification,
   EnumeratedComponent,
@@ -27,10 +27,10 @@ import type {
   PreviewControlHints,
   PreviewLabels,
   Target,
-} from './lib/types.js';
+} from "./lib/types.js";
 
 /** The category a component without a story file `category` sits in. */
-export const DEFAULT_CATEGORY = 'Components';
+export const DEFAULT_CATEGORY = "Components";
 
 /**
  * The two-way props a component's template declares, in prop order: each
@@ -44,9 +44,9 @@ export const DEFAULT_CATEGORY = 'Components';
 export function bindingsOf(component: EnumeratedComponent): PreviewBinding[] {
   const template = component.template;
   if (!template || Array.isArray(template) || !template.props) return [];
-  const vue: unknown = template.extensions?.['vue'];
+  const vue: unknown = template.extensions?.["vue"];
   const vueModel =
-    typeof vue === 'object' && vue !== null
+    typeof vue === "object" && vue !== null
       ? (vue as { model?: unknown }).model
       : undefined;
   const order = Object.keys(template.props);
@@ -64,7 +64,7 @@ export function bindingsOf(component: EnumeratedComponent): PreviewBinding[] {
     })),
   ]
     .sort(
-      (first, second) => order.indexOf(first.prop) - order.indexOf(second.prop)
+      (first, second) => order.indexOf(first.prop) - order.indexOf(second.prop),
     )
     .map(({ changeProp, ...binding }) => ({
       ...binding,
@@ -82,15 +82,15 @@ export function bindingsOf(component: EnumeratedComponent): PreviewBinding[] {
  */
 export function scenarioValues(
   propTypes: readonly PropTypeSpecification[],
-  defaultProps: Record<string, JsonValue>
+  defaultProps: Record<string, JsonValue>,
 ): Array<{ prop: string; value: string | boolean }> {
   const values: Array<{ prop: string; value: string | boolean }> = [];
   for (const propType of propTypes) {
     if (!propType.include) continue;
     const current = defaultProps[propType.name];
-    if (propType.control === 'boolean') {
+    if (propType.control === "boolean") {
       values.push({ prop: propType.name, value: current !== true });
-    } else if (propType.control === 'select') {
+    } else if (propType.control === "select") {
       for (const option of propType.options ?? []) {
         // As for a toggle, `false` is no departure from a prop left unset.
         if (
@@ -107,8 +107,8 @@ export function scenarioValues(
 
 /** Whether a story file's `generate` lets this prop generate scenarios. */
 export function generatesProp(
-  generate: Story['generate'],
-  prop: string
+  generate: Story["generate"],
+  prop: string,
 ): boolean {
   if (generate === undefined) return true;
   if (generate === false) return false;
@@ -118,36 +118,36 @@ export function generatesProp(
 
 /** The keys a story file sets. */
 const STORY_KEYS = [
-  'omit',
-  'standalone',
-  'unlisted',
-  'category',
-  'label',
-  'defaultProps',
-  'controls',
-  'fixed',
-  'generate',
-  'slots',
-  'around',
-  'scenarios',
-  'options',
+  "omit",
+  "standalone",
+  "unlisted",
+  "category",
+  "label",
+  "defaultProps",
+  "controls",
+  "fixed",
+  "generate",
+  "slots",
+  "around",
+  "scenarios",
+  "options",
 ] as const satisfies readonly (keyof Story)[];
 
 /** What to write for a key a story file does not take, where one thing is meant. */
 const STORY_KEY_REPLACEMENTS: ReadonlyMap<string, string> = new Map([
-  ['partial', 'standalone: false'],
-  ['description', 'description on the template'],
+  ["partial", "standalone: false"],
+  ["description", "description on the template"],
 ]);
 
 /** The keys a curated scenario may set. */
 const CURATED_SCENARIO_KEYS: ReadonlySet<string> = new Set([
-  'id',
-  'label',
-  'description',
-  'props',
-  'slots',
-  'options',
-  'default',
+  "id",
+  "label",
+  "description",
+  "props",
+  "slots",
+  "options",
+  "default",
 ]);
 
 /**
@@ -156,19 +156,19 @@ const CURATED_SCENARIO_KEYS: ReadonlySet<string> = new Set([
  * `children`, or `undefined` when none does.
  */
 function elementFillSettingDefaultSlot(
-  fill: SlotFill | undefined
+  fill: SlotFill | undefined,
 ): string | undefined {
-  if (!fill || typeof fill !== 'object' || Array.isArray(fill))
+  if (!fill || typeof fill !== "object" || Array.isArray(fill))
     return undefined;
-  if (fill.kind === 'element') {
-    if (fill.slots && 'default' in fill.slots) return fill.component;
+  if (fill.kind === "element") {
+    if (fill.slots && "default" in fill.slots) return fill.component;
     for (const nested of [...Object.values(fill.slots ?? {}), fill.children]) {
       const found = elementFillSettingDefaultSlot(nested);
       if (found !== undefined) return found;
     }
-  } else if (fill.kind === 'html') {
+  } else if (fill.kind === "html") {
     return elementFillSettingDefaultSlot(fill.children);
-  } else if (fill.kind === 'fragment') {
+  } else if (fill.kind === "fragment") {
     for (const child of fill.children ?? []) {
       const found = elementFillSettingDefaultSlot(child);
       if (found !== undefined) return found;
@@ -182,20 +182,20 @@ function elementFillSettingDefaultSlot(
  * void element (img, input, br) children, or `undefined` when none does.
  */
 function voidElementWithChildren(
-  fill: SlotFill | undefined
+  fill: SlotFill | undefined,
 ): string | undefined {
-  if (!fill || typeof fill !== 'object' || Array.isArray(fill))
+  if (!fill || typeof fill !== "object" || Array.isArray(fill))
     return undefined;
-  if (fill.kind === 'html') {
+  if (fill.kind === "html") {
     if (fill.children !== undefined && isVoidElement(fill.tag)) return fill.tag;
     return voidElementWithChildren(fill.children);
   }
-  if (fill.kind === 'element') {
+  if (fill.kind === "element") {
     for (const nested of [...Object.values(fill.slots ?? {}), fill.children]) {
       const found = voidElementWithChildren(nested);
       if (found !== undefined) return found;
     }
-  } else if (fill.kind === 'fragment') {
+  } else if (fill.kind === "fragment") {
     for (const child of fill.children ?? []) {
       const found = voidElementWithChildren(child);
       if (found !== undefined) return found;
@@ -210,7 +210,7 @@ function voidElementWithChildren(
  *  with this id replaces it. */
 export function generatedScenarioId(
   prop: string,
-  value: string | boolean
+  value: string | boolean,
 ): string {
   if (value === true) return prop === EMPTY_SCENARIO_ID ? `${prop}-true` : prop;
   return `${prop}-${String(value)}`;
@@ -241,7 +241,7 @@ function generateScenarios(
   propTypes: readonly PropTypeSpecification[],
   defaultProps: Record<string, JsonValue>,
   story: Story | undefined,
-  labels: PreviewLabels
+  labels: PreviewLabels,
 ): Scenario[] {
   const generate = story?.generate;
   if (generate === false) return [];
@@ -284,7 +284,7 @@ export function resolveStory(
   hints: PreviewControlHints = {},
   labels: PreviewLabels = {},
   omitPattern?: RegExp,
-  kitTargets: readonly Target[] = ALL_TARGETS
+  kitTargets: readonly Target[] = ALL_TARGETS,
 ): ResolvedStory {
   const omit =
     (story?.omit ?? false) ||
@@ -359,8 +359,8 @@ export function resolveStory(
     // The preview's own, which a consumer's source leaves out, unless the
     // story file gives the slot text of its own.
     if (
-      !('children' in (story?.defaultProps ?? {})) &&
-      !('children' in (story?.fixed ?? {}))
+      !("children" in (story?.defaultProps ?? {})) &&
+      !("children" in (story?.fixed ?? {}))
     )
       previewDefaults.children = component.name;
   }
@@ -371,7 +371,7 @@ export function resolveStory(
   // emitters read only `default` and `named`. Fail loudly instead. A
   // scenario's own slots are a plan of the same shape.
   const slotPlans: Array<[string, SlotPlan | undefined]> = [
-    ['', story?.slots],
+    ["", story?.slots],
     ...(story?.scenarios ?? [])
       .filter((scenario) => scenario.generated !== true)
       .map((scenario): [string, SlotPlan | undefined] => [
@@ -381,18 +381,18 @@ export function resolveStory(
   ];
   for (const [where, plan] of slotPlans) {
     if (plan === undefined) continue;
-    if (typeof plan !== 'object' || plan === null || Array.isArray(plan)) {
+    if (typeof plan !== "object" || plan === null || Array.isArray(plan)) {
       throw new Error(
-        `${component.name}: ${where}slots must be a slot plan, { default, named }`
+        `${component.name}: ${where}slots must be a slot plan, { default, named }`,
       );
     }
     const unknownSlotKeys = Object.keys(plan).filter(
-      (key) => key !== 'default' && key !== 'named'
+      (key) => key !== "default" && key !== "named",
     );
     if (unknownSlotKeys.length > 0) {
       throw new Error(
-        `${component.name}: ${where}unknown slot-plan key(s) ${unknownSlotKeys.join(', ')} - ` +
-          `named slots go under "named": { slots: { named: { ... } } }.`
+        `${component.name}: ${where}unknown slot-plan key(s) ${unknownSlotKeys.join(", ")} - ` +
+          `named slots go under "named": { slots: { named: { ... } } }.`,
       );
     }
   }
@@ -405,23 +405,23 @@ export function resolveStory(
   // fill has no slot there to give it values.
   const around: unknown = story?.around;
   if (around !== undefined) {
-    if (typeof around !== 'object' || around === null || Array.isArray(around))
+    if (typeof around !== "object" || around === null || Array.isArray(around))
       throw new Error(
-        `${component.name}: around must be { before, after }, each a fill`
+        `${component.name}: around must be { before, after }, each a fill`,
       );
     const unknownAroundKeys = Object.keys(around).filter(
-      (key) => key !== 'before' && key !== 'after'
+      (key) => key !== "before" && key !== "after",
     );
     if (unknownAroundKeys.length > 0)
       throw new Error(
-        `${component.name}: unknown around key(s) ${unknownAroundKeys.join(', ')} - around takes before and after`
+        `${component.name}: unknown around key(s) ${unknownAroundKeys.join(", ")} - around takes before and after`,
       );
     for (const [where, fill] of Object.entries(around) as Array<
       [string, SlotFill | undefined]
     >) {
-      if (fill?.kind === 'scoped')
+      if (fill?.kind === "scoped")
         throw new Error(
-          `${component.name}: around.${where} is a scoped fill, which takes values from a slot; beside the component there is none`
+          `${component.name}: around.${where} is a scoped fill, which takes values from a slot; beside the component there is none`,
         );
     }
   }
@@ -435,7 +435,7 @@ export function resolveStory(
     const filled = elementFillSettingDefaultSlot(fill);
     if (filled !== undefined) {
       throw new Error(
-        `${component.name}: the element fill of '${filled}' sets slots.default - its default slot takes children`
+        `${component.name}: the element fill of '${filled}' sets slots.default - its default slot takes children`,
       );
     }
   }
@@ -446,7 +446,7 @@ export function resolveStory(
     const tag = voidElementWithChildren(fill);
     if (tag !== undefined) {
       throw new Error(
-        `${component.name}: the html fill <${tag}> has children - ${tag} is a void element and takes none`
+        `${component.name}: the html fill <${tag}> has children - ${tag} is a void element and takes none`,
       );
     }
   }
@@ -454,16 +454,16 @@ export function resolveStory(
   // A story file sets only what a story holds; a key the preview does not
   // read would otherwise change nothing without a word.
   const unknownStoryKey = Object.keys(story ?? {}).find(
-    (key) => !(STORY_KEYS as readonly string[]).includes(key)
+    (key) => !(STORY_KEYS as readonly string[]).includes(key),
   );
   if (unknownStoryKey !== undefined) {
     const replacement = STORY_KEY_REPLACEMENTS.get(unknownStoryKey);
     throw new Error(
       `${component.name}: story sets unknown key '${unknownStoryKey}' - ${
         replacement === undefined
-          ? `a story sets ${STORY_KEYS.join(', ')}`
+          ? `a story sets ${STORY_KEYS.join(", ")}`
           : `use ${replacement}`
-      }`
+      }`,
     );
   }
 
@@ -474,14 +474,14 @@ export function resolveStory(
     if (scenario.generated === true) continue;
     if (scenario.id === EMPTY_SCENARIO_ID)
       throw new Error(
-        `${component.name}: scenario id '${EMPTY_SCENARIO_ID}' is the preview's own Empty scenario's; give the scenario another id`
+        `${component.name}: scenario id '${EMPTY_SCENARIO_ID}' is the preview's own Empty scenario's; give the scenario another id`,
       );
     const unknownKey = Object.keys(scenario).find(
-      (key) => !CURATED_SCENARIO_KEYS.has(key)
+      (key) => !CURATED_SCENARIO_KEYS.has(key),
     );
     if (unknownKey !== undefined) {
       throw new Error(
-        `${component.name}: scenario '${scenario.id}' sets unknown key '${unknownKey}' - a scenario sets ${[...CURATED_SCENARIO_KEYS].join(', ')}`
+        `${component.name}: scenario '${scenario.id}' sets unknown key '${unknownKey}' - a scenario sets ${[...CURATED_SCENARIO_KEYS].join(", ")}`,
       );
     }
   }
@@ -493,24 +493,24 @@ export function resolveStory(
   for (const scenario of story?.scenarios ?? []) {
     if (
       scenario.description !== undefined &&
-      typeof scenario.description !== 'string'
+      typeof scenario.description !== "string"
     ) {
       throw new Error(
-        `${component.name}: scenario '${scenario.id}' has a description that is not a string.`
+        `${component.name}: scenario '${scenario.id}' has a description that is not a string.`,
       );
     }
     const options: unknown = scenario.options;
     if (
       options !== undefined &&
-      (typeof options !== 'object' ||
+      (typeof options !== "object" ||
         options === null ||
         Array.isArray(options) ||
         Object.values(options).some(
-          (value) => typeof value !== 'string' && typeof value !== 'boolean'
+          (value) => typeof value !== "string" && typeof value !== "boolean",
         ))
     ) {
       throw new Error(
-        `${component.name}: scenario '${scenario.id}' has options that are not option values by id, each a string or a boolean.`
+        `${component.name}: scenario '${scenario.id}' has options that are not option values by id, each a string or a boolean.`,
       );
     }
   }
@@ -562,7 +562,7 @@ export function resolveStory(
     },
     options: story?.options,
     targets: (component.targets ?? ALL_TARGETS).filter((target) =>
-      kitTargets.includes(target)
+      kitTargets.includes(target),
     ),
   };
 }

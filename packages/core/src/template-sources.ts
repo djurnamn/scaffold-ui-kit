@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, extname, join, relative } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { basename, extname, join, relative } from "node:path";
 
-import type { Template } from '@js-template-engine/types';
-import { createJiti } from 'jiti';
+import type { Template } from "@js-template-engine/types";
+import { createJiti } from "jiti";
 
 /** The file extensions recognized as component template sources. */
-const templateFileExtensions = ['.json', '.ts', '.js', '.mjs', '.cjs'];
+const templateFileExtensions = [".json", ".ts", ".js", ".mjs", ".cjs"];
 
 const jiti = createJiti(__filename, { interopDefault: true });
 
@@ -19,10 +19,10 @@ const jiti = createJiti(__filename, { interopDefault: true });
  * @returns Absolute paths of the kit's template files.
  */
 export function listComponentTemplates(kitDirectory: string): string[] {
-  const componentsDirectory = join(kitDirectory, 'src', 'components');
+  const componentsDirectory = join(kitDirectory, "src", "components");
   if (!existsSync(componentsDirectory)) {
     throw new Error(
-      `No src/components directory found in '${kitDirectory}'. Run this command in a kit created by scaffold-ui-kit.`
+      `No src/components directory found in '${kitDirectory}'. Run this command in a kit created by scaffold-ui-kit.`,
     );
   }
   return readdirSync(componentsDirectory, { withFileTypes: true })
@@ -30,7 +30,7 @@ export function listComponentTemplates(kitDirectory: string): string[] {
       (entry) =>
         entry.isFile() &&
         templateFileExtensions.includes(extname(entry.name)) &&
-        !entry.name.endsWith('.d.ts')
+        !entry.name.endsWith(".d.ts"),
     )
     .map((entry) => join(componentsDirectory, entry.name))
     .sort();
@@ -61,9 +61,9 @@ export interface DriverFile {
  */
 export function listDriverFiles(
   kitDirectory: string,
-  target: string
+  target: string,
 ): DriverFile[] {
-  const driversDirectory = join(kitDirectory, 'src', 'drivers', target);
+  const driversDirectory = join(kitDirectory, "src", "drivers", target);
   if (!existsSync(driversDirectory)) {
     return [];
   }
@@ -95,8 +95,8 @@ export function listDriverFiles(
  * @returns The template the file defines.
  */
 export async function loadTemplate(filePath: string): Promise<Template> {
-  if (extname(filePath) === '.json') {
-    return JSON.parse(readFileSync(filePath, 'utf8')) as Template;
+  if (extname(filePath) === ".json") {
+    return JSON.parse(readFileSync(filePath, "utf8")) as Template;
   }
 
   const template = await jiti.import(filePath, { default: true });
@@ -120,9 +120,9 @@ export function componentNameFromFilePath(filePath: string): string {
     .split(/[^a-zA-Z0-9]+/)
     .filter((segment) => segment.length > 0)
     .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join('');
-  if (name === '') {
-    return 'Component';
+    .join("");
+  if (name === "") {
+    return "Component";
   }
   return /^[0-9]/.test(name) ? `_${name}` : name;
 }
@@ -137,8 +137,8 @@ function isTemplateShaped(value: unknown): boolean {
     return true;
   }
   return (
-    typeof value === 'object' &&
+    typeof value === "object" &&
     value !== null &&
-    typeof (value as { type?: unknown }).type === 'string'
+    typeof (value as { type?: unknown }).type === "string"
   );
 }

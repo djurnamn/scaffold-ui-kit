@@ -3,35 +3,19 @@ import {
   COLOR_TYPE,
   SIZES,
   SIZE_TYPE,
-  modifiersFor,
+  variantFor,
   part,
   stylesApiProps,
   when,
 } from '../template-helpers/kit';
 
-// Both track labels carry the `mk-switch__track-label` class, so a rule on that
-// class would style both labels. Each label's rules are keyed on its own
-// modifier class (`--on`, `--off`) instead, and match that label alone.
-const TRACK_LABEL_ON_STYLE = {
-  '&.mk-switch__track-label--on': {
-    display: 'none',
-    paddingInlineStart: 'calc(var(--switch-height) * 0.3)',
-  },
-  ':checked + .mk-switch__track &.mk-switch__track-label--on': {
-    display: 'block',
-  },
-};
-const TRACK_LABEL_OFF_STYLE = {
-  '&.mk-switch__track-label--off': {
-    marginInlineStart: 'auto',
-    paddingInlineEnd: 'calc(var(--switch-height) * 0.3)',
-  },
-  ':checked + .mk-switch__track &.mk-switch__track-label--off': {
-    display: 'none',
-  },
-};
-
-/** Modeled on Mantine's Switch: a checkbox with role="switch" drawn as a track and thumb; on/off labels by CSS. */
+/**
+ * Modeled on Mantine's Switch: a checkbox with role="switch" drawn as a track and thumb; on/off labels by CSS.
+ *
+ * The styles are in `switch.styles.css`, beside this file. The template names the parts and the
+ * modifiers and keeps the values computed from props; the stylesheet draws the state from the
+ * input's `:checked`, through the track that follows it.
+ */
 export default defineTemplate({
   type: 'component',
   name: 'Switch',
@@ -91,7 +75,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-switch' } },
       attributes: {
         ...part('root', {
           '--switch-height': {
@@ -102,62 +85,34 @@ export default defineTemplate({
             $expression: '`var(--mk-color-${color}-filled)`',
           },
           '--switch-radius': { $expression: '`var(--mk-radius-${radius})`' },
-          '--switch-width': 'calc(var(--switch-height) * 1.9)',
-          '--switch-thumb-size': 'calc(var(--switch-height) - 4px)',
-          fontSize: 'var(--mk-font-size-sm)',
-          '&.mk-switch--with-track-labels': {
-            '--switch-width': 'calc(var(--switch-height) * 2.6)',
-          },
         }),
       },
-      conditionalAttributes: [
-        ...modifiersFor('mk-switch', 'size', SIZES),
-        { condition: 'error', attributes: { class: ['mk-switch--error'] } },
-        {
-          condition: "labelPosition === 'left'",
-          attributes: { class: ['mk-switch--label-left'] },
-        },
-        {
-          condition: 'onLabel || offLabel',
-          attributes: { class: ['mk-switch--with-track-labels'] },
-        },
+      variants: [
+        variantFor('size', SIZES),
+        { condition: 'error', modifier: 'error' },
+        { condition: "labelPosition === 'left'", modifier: 'label-left' },
+        { condition: 'onLabel || offLabel', modifier: 'with-track-labels' },
       ],
       children: [
         {
           type: 'element',
           tag: 'div',
-          extensions: { bem: { element: 'body' } },
+          naming: { part: 'body' },
           attributes: {
-            ...part('body', {
-              display: 'flex',
-              gap: '0.75rem',
-              alignItems: 'flex-start',
-              '.mk-switch--label-left &': {
-                flexDirection: 'row-reverse',
-                justifyContent: 'flex-end',
-              },
-            }),
+            ...part('body'),
           },
           children: [
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'track-wrapper' } },
-              attributes: {
-                style: {
-                  position: 'relative',
-                  width: 'var(--switch-width)',
-                  height: 'var(--switch-height)',
-                  flexShrink: 0,
-                },
-              },
+              naming: { part: 'track-wrapper' },
               children: [
                 {
                   type: 'element',
                   tag: 'input',
                   // Mantine: class, style and data-* stay on the root; every other consumer attribute lands here.
                   passthrough: { attributes: ['*'], handle: 'routed' },
-                  extensions: { bem: { element: 'input' } },
+                  naming: { part: 'input' },
                   attributes: {
                     type: 'checkbox',
                     role: 'switch',
@@ -169,94 +124,42 @@ export default defineTemplate({
                       $expression:
                         "[description ? `${inputId}-description` : '', error ? `${inputId}-error` : ''].filter(Boolean).join(' ') || undefined",
                     },
-                    ...part('input', {
-                      position: 'absolute',
-                      inset: 0,
-                      margin: 0,
-                      opacity: 0,
-                      zIndex: 1,
-                      cursor: 'pointer',
-                      ':disabled': { cursor: 'not-allowed' },
-                    }),
+                    ...part('input'),
                   },
                   events: [{ name: 'change', handler: 'handleChange' }],
                 },
                 {
                   type: 'element',
                   tag: 'span',
-                  extensions: { bem: { element: 'track' } },
+                  naming: { part: 'track' },
                   attributes: {
                     'aria-hidden': 'true',
-                    ...part('track', {
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      borderRadius: 'var(--switch-radius)',
-                      border: '1px solid var(--mk-color-default-border)',
-                      background: 'var(--mk-color-default-border)',
-                      color: 'var(--mk-color-text)',
-                      fontSize: 'calc(var(--switch-height) * 0.45)',
-                      fontWeight: 600,
-                      textTransform: 'uppercase',
-                      transition: 'background 150ms ease',
-                      ':checked + &': {
-                        background: 'var(--switch-color)',
-                        borderColor: 'var(--switch-color)',
-                        color: 'var(--mk-color-white)',
-                      },
-                      ':focus-visible + &': {
-                        outline: '2px solid var(--switch-color)',
-                        outlineOffset: '2px',
-                      },
-                      ':disabled + &': { opacity: 0.6 },
-                      '.mk-switch--error &': {
-                        borderColor: 'var(--mk-color-error)',
-                      },
-                    }),
+                    ...part('track'),
                   },
                   children: [
                     {
                       type: 'element',
                       tag: 'span',
-                      extensions: { bem: { element: 'thumb' } },
+                      naming: { part: 'thumb' },
                       attributes: {
-                        ...part('thumb', {
-                          position: 'absolute',
-                          insetBlockStart: '1px',
-                          insetInlineStart: '1px',
-                          width: 'var(--switch-thumb-size)',
-                          height: 'var(--switch-thumb-size)',
-                          borderRadius: 'var(--switch-radius)',
-                          background: 'var(--mk-color-white)',
-                          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
-                          transition: 'inset-inline-start 150ms ease',
-                          ':checked + .mk-switch__track &': {
-                            insetInlineStart:
-                              'calc(100% - var(--switch-thumb-size) - 1px)',
-                          },
-                        }),
+                        ...part('thumb'),
                       },
                     },
                     when('onLabel', {
                       type: 'element',
                       tag: 'span',
-                      extensions: {
-                        bem: { element: 'track-label', modifiers: ['on'] },
-                      },
+                      naming: { part: 'track-label', modifiers: ['on'] },
                       attributes: {
-                        ...part('trackLabel', TRACK_LABEL_ON_STYLE),
+                        ...part('trackLabel'),
                       },
                       children: [{ type: 'text', expression: 'onLabel' }],
                     }),
                     when('offLabel', {
                       type: 'element',
                       tag: 'span',
-                      extensions: {
-                        bem: { element: 'track-label', modifiers: ['off'] },
-                      },
+                      naming: { part: 'track-label', modifiers: ['off'] },
                       attributes: {
-                        ...part('trackLabel', TRACK_LABEL_OFF_STYLE),
+                        ...part('trackLabel'),
                       },
                       children: [{ type: 'text', expression: 'offLabel' }],
                     }),
@@ -267,53 +170,38 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'label-wrapper' } },
+              naming: { part: 'label-wrapper' },
               attributes: {
-                ...part('labelWrapper', {
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.125rem',
-                }),
+                ...part('labelWrapper'),
               },
               children: [
                 when('label', {
                   type: 'element',
                   tag: 'label',
-                  extensions: { bem: { element: 'label' } },
+                  naming: { part: 'label' },
                   attributes: {
                     for: { $expression: 'inputId' },
-                    ...part('label', {
-                      cursor: 'pointer',
-                      lineHeight: 'var(--switch-height)',
-                    }),
+                    ...part('label'),
                   },
                   children: [{ type: 'text', expression: 'label' }],
                 }),
                 when('description', {
                   type: 'element',
                   tag: 'p',
-                  extensions: { bem: { element: 'description' } },
+                  naming: { part: 'description' },
                   attributes: {
                     id: { $expression: '`${inputId}-description`' },
-                    ...part('description', {
-                      margin: 0,
-                      color: 'var(--mk-color-dimmed)',
-                      fontSize: '0.875em',
-                    }),
+                    ...part('description'),
                   },
                   children: [{ type: 'text', expression: 'description' }],
                 }),
                 when('error', {
                   type: 'element',
                   tag: 'p',
-                  extensions: { bem: { element: 'error' } },
+                  naming: { part: 'error' },
                   attributes: {
                     id: { $expression: '`${inputId}-error`' },
-                    ...part('error', {
-                      margin: 0,
-                      color: 'var(--mk-color-error)',
-                      fontSize: '0.875em',
-                    }),
+                    ...part('error'),
                   },
                   children: [{ type: 'text', expression: 'error' }],
                 }),

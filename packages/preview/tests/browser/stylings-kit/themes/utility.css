@@ -1,0 +1,8 @@
+/* The utility styling's own theme: the stylesheet its utility classes are
+   styled by, standing in for a compiled Tailwind theme. */
+:root {
+  --stylings-theme: utility;
+}
+.p-4 {
+  padding: 8px;
+}

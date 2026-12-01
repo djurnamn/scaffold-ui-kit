@@ -9,21 +9,21 @@
 // fs + the TS emitters compiled on the fly). `writeScratchStubs` is also called at
 // `preview:generate` time so the previews' static scratch imports always resolve.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { emitReactRegistry } from './react.js';
-import { emitVueRegistry } from './vue.js';
-import { emitSvelteRegistry, emitSvelteWrapper } from './svelte.js';
-import { collectSlotComponents } from '../lib/slot-fill.js';
-import { moduleOfSource } from '../lib/module-of-source.js';
-import { ALL_TARGETS } from '../lib/types.js';
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { emitReactRegistry } from "./react.js";
+import { emitVueRegistry } from "./vue.js";
+import { emitSvelteRegistry, emitSvelteWrapper } from "./svelte.js";
+import { collectSlotComponents } from "../lib/slot-fill.js";
+import { moduleOfSource } from "../lib/module-of-source.js";
+import { ALL_TARGETS } from "../lib/types.js";
 import type {
   JsonValue,
   SlotPlan,
   StoryAround,
   ResolvedStory,
   Target,
-} from '../lib/types.js';
+} from "../lib/types.js";
 
 /** The module-resolution data the generator serializes beside the registries
  *  (`<generatedRoot>/modules.json`), so this dev-middleware module needs no kit
@@ -54,7 +54,7 @@ function loadResolvers(generatedRoot: string): {
   declaredAttributes: (name: string) => string[];
 } {
   const data = JSON.parse(
-    readFileSync(resolve(generatedRoot, 'modules.json'), 'utf8')
+    readFileSync(resolve(generatedRoot, "modules.json"), "utf8"),
   ) as ScratchModules;
   return {
     targets: data.targets ?? ALL_TARGETS,
@@ -67,7 +67,7 @@ function loadResolvers(generatedRoot: string): {
 }
 
 /** Reserved story id the editor renders under, in every target registry. */
-export const SCRATCH_ID = 'scratch';
+export const SCRATCH_ID = "scratch";
 
 /** The host posts this shape on every structural edit. */
 export interface ScratchPayload {
@@ -79,6 +79,9 @@ export interface ScratchPayload {
   slots?: SlotPlan;
   /** The content beside the root, carried unchanged from the story. */
   around?: StoryAround;
+  /** For a kit delivered in several stylings, the styling whose scratch
+   *  story to write, when it is not the one the preview opens on. */
+  styling?: string;
 }
 
 function buildScratchModel(payload: ScratchPayload): ResolvedStory {
@@ -110,15 +113,15 @@ function buildScratchModel(payload: ScratchPayload): ResolvedStory {
   };
 }
 
-const EMPTY_REGISTRY = 'export const registry: Record<string, any> = {};\n';
+const EMPTY_REGISTRY = "export const registry: Record<string, any> = {};\n";
 // The React page reads the names each story's root declares beside its
 // registry, so React's placeholder exports them too, none.
 const EMPTY_REACT_REGISTRY =
   EMPTY_REGISTRY +
-  'export const declaredAttributes: Record<string, string[]> = {};\n';
+  "export const declaredAttributes: Record<string, string[]> = {};\n";
 
 function scratchDirectory(generatedRoot: string): string {
-  const directory = resolve(generatedRoot, 'scratch');
+  const directory = resolve(generatedRoot, "scratch");
   mkdirSync(directory, { recursive: true });
   return directory;
 }
@@ -127,9 +130,9 @@ function scratchDirectory(generatedRoot: string): string {
  *  the first edit. Written at `preview:generate` time. */
 export function writeScratchStubs(generatedRoot: string): void {
   const directory = scratchDirectory(generatedRoot);
-  writeFileSync(resolve(directory, 'react.tsx'), EMPTY_REACT_REGISTRY);
-  writeFileSync(resolve(directory, 'vue.ts'), EMPTY_REGISTRY);
-  writeFileSync(resolve(directory, 'registry.ts'), EMPTY_REGISTRY);
+  writeFileSync(resolve(directory, "react.tsx"), EMPTY_REACT_REGISTRY);
+  writeFileSync(resolve(directory, "vue.ts"), EMPTY_REGISTRY);
+  writeFileSync(resolve(directory, "registry.ts"), EMPTY_REGISTRY);
 }
 
 /** Regenerate the scratch registries from an editor payload (one synthetic story
@@ -139,7 +142,7 @@ export function writeScratchStubs(generatedRoot: string): void {
  *  hasn't been processed yet). */
 export function writeScratch(
   payload: ScratchPayload,
-  generatedRoot: string
+  generatedRoot: string,
 ): string[] {
   const model = buildScratchModel(payload);
   const directory = scratchDirectory(generatedRoot);
@@ -149,26 +152,26 @@ export function writeScratch(
   // components have no module to import.
   const files: [string, string][] = [
     [
-      resolve(directory, 'react.tsx'),
-      targets.includes('react')
+      resolve(directory, "react.tsx"),
+      targets.includes("react")
         ? emitReactRegistry([model], moduleFor, exportFor, declaredAttributes)
         : EMPTY_REACT_REGISTRY,
     ],
     [
-      resolve(directory, 'vue.ts'),
-      targets.includes('vue')
+      resolve(directory, "vue.ts"),
+      targets.includes("vue")
         ? emitVueRegistry([model], moduleFor, exportFor)
         : EMPTY_REGISTRY,
     ],
   ];
-  if (targets.includes('svelte')) {
+  if (targets.includes("svelte")) {
     const wrapper = emitSvelteWrapper(model, moduleFor, exportFor);
     files.push(
-      [resolve(directory, 'registry.ts'), emitSvelteRegistry([model])],
-      [resolve(directory, wrapper.fileName), wrapper.source]
+      [resolve(directory, "registry.ts"), emitSvelteRegistry([model])],
+      [resolve(directory, wrapper.fileName), wrapper.source],
     );
   } else {
-    files.push([resolve(directory, 'registry.ts'), EMPTY_REGISTRY]);
+    files.push([resolve(directory, "registry.ts"), EMPTY_REGISTRY]);
   }
   for (const [path, source] of files) writeFileSync(path, source);
   return files.map(([path]) => path);

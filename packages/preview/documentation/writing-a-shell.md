@@ -165,6 +165,20 @@ then the shell's, each with an `origin` of `kit` or `shell`.
 the group, `context` (`CONTEXT_OPTION_GROUP`) when none is set; the kit's own
 settings are `kit` (`KIT_OPTION_GROUP`).
 
+For a kit delivered in several stylings, the first of them is the styling
+option: a choice among the kit's stylings by name, with the id `styling`
+(`STYLING_OPTION_ID`), in the `kit` group, with an `origin` of `kit`. A
+shell that shows a control for every option shows it with no change, and
+`setOption('styling', name)` switches as `actions.selectStyling(name)`
+does. `catalog.stylings` holds the `names`, the kit's `default` one and the
+one the preview opens on, `shown`, each styling's `themes` (themes are a
+styling's own, and an option that picks the theme holds one of the shown
+styling's) and, as `failed`, the stylings that could not be generated; it
+is absent for a kit with one styling, which has no such option. Each
+component's `unavailableIn` names the stylings that leave it out or could
+not be generated, each with the line that says so, for a shell to mark the
+story in its list while `state.styling` is one of them.
+
 `controller.getState()` is the current state, and
 `controller.subscribe(listener)` calls the listener with each new one and
 returns a function that stops it. A state is plain data, replaced on each
@@ -232,6 +246,15 @@ change with its unchanged fields kept by reference:
   `message`.
 - `code` - the code of what the selection's panes show (below), absent
   while a view is selected.
+- `styling` - for a kit delivered in several stylings, the name of the one
+  the panes, the code and the html show; absent for a kit with one.
+- `unavailable` - why the selected story has nothing to show in `styling`,
+  when that styling leaves its component out: the line the kit's build
+  prints. Each of its panes shows the line in the story's place,
+  `code.targets` is empty and `code.html` is `unavailable` with the same
+  reason, so a shell that shows a missing source's reason needs no change;
+  one that prints `code.targets` alone can show `unavailable` in its
+  place. Absent while the story renders.
 
 `controller.actions` change it:
 
@@ -250,6 +273,14 @@ change with its unchanged fields kept by reference:
   and picking another scenario leaves them, apart from those the next one
   sets. A shell option's value never reaches the panes, so setting one posts
   nothing to them.
+- `selectStyling(name)` shows the kit in another of its stylings
+  (`catalog.stylings.names`): every story pane the shell mounted, detached
+  ones among them, loads again with that styling's components and
+  stylesheets, its readiness back to `loading` until it answers, and the
+  code and the html follow. A view's pane and the kit's code block stay
+  loaded and are told the option values, the styling among them. A theme
+  option whose theme the styling lacks moves to the styling's first. A name the kit lacks is ignored, as is every call for a kit
+  with one styling.
 - `setProps(props)` replaces the story's root props, live, with no
   regeneration, whether or not the editor is open; the editor's root takes
   them too. It does not merge: pass `{ ...state.props, tone: 'accent' }` to

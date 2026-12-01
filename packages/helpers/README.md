@@ -132,6 +132,11 @@ into that list and spread the rest.
 <div class="menu {consumerClass(rest) ?? ''}" {...withoutClass(rest)}></div>
 ```
 
+In a template, a node that spreads `withoutClass(rest)` beside a
+`consumerClass(rest)` entry of its class keeps the consumer's style too:
+React, Vue and Svelte merge it after the node's own style, so the
+consumer's wins.
+
 ### `scriptFailureBootstrapScript({ prefix })`
 
 An inline script that stamps `data-<prefix>-scripts="failed"` on `<html>`

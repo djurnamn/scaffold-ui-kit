@@ -63,7 +63,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-text-input' } },
       children: [
         {
           type: 'element',
@@ -83,8 +82,8 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'input',
+              naming: { part: 'input' },
               extensions: {
-                bem: { element: 'input' },
                 react: { events: [{ name: 'change', handler: 'handleInput' }] },
               },
               // Mantine: class, style and data-* go to the root; every other consumer attribute to the <input>.

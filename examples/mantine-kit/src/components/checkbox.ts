@@ -3,7 +3,7 @@ import {
   COLOR_TYPE,
   SIZE_TYPE,
   SIZES,
-  modifiersFor,
+  variantFor,
   part,
   stylesApiProps,
   when,
@@ -85,7 +85,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-checkbox' } },
       attributes: {
         ...part('root', {
           '--checkbox-size': {
@@ -98,35 +97,38 @@ export default defineTemplate({
           fontSize: 'var(--mk-font-size-sm)',
         }),
       },
-      conditionalAttributes: [
-        ...modifiersFor('mk-checkbox', 'size', SIZES),
-        { condition: 'error', attributes: { class: ['mk-checkbox--error'] } },
-        {
-          condition: "labelPosition === 'left'",
-          attributes: { class: ['mk-checkbox--label-left'] },
-        },
+      variants: [
+        variantFor('size', SIZES),
+        { condition: 'error', modifier: 'error' },
+        { condition: "labelPosition === 'left'", modifier: 'label-left' },
       ],
       children: [
         {
           type: 'element',
           tag: 'div',
-          extensions: { bem: { element: 'body' } },
+          naming: { part: 'body' },
           attributes: {
             ...part('body', {
               display: 'flex',
               gap: '0.75rem',
               alignItems: 'flex-start',
-              '.mk-checkbox--label-left &': {
+            }),
+          },
+          variants: [
+            {
+              condition: "labelPosition === 'left'",
+              modifier: 'label-left',
+              style: {
                 flexDirection: 'row-reverse',
                 justifyContent: 'flex-end',
               },
-            }),
-          },
+            },
+          ],
           children: [
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'inner' } },
+              naming: { part: 'inner' },
               attributes: {
                 ...part('inner', {
                   position: 'relative',
@@ -141,7 +143,7 @@ export default defineTemplate({
                   tag: 'input',
                   // Mantine: class, style and data-* stay on the root; every other consumer attribute lands here.
                   passthrough: { attributes: ['*'], handle: 'routed' },
-                  extensions: { bem: { element: 'input' } },
+                  naming: { part: 'input' },
                   attributes: {
                     type: 'checkbox',
                     id: { $expression: 'inputId' },
@@ -170,7 +172,11 @@ export default defineTemplate({
                         background: 'var(--checkbox-color)',
                         borderColor: 'var(--checkbox-color)',
                       },
-                      ':indeterminate, &[data-indeterminate]': {
+                      ':indeterminate': {
+                        background: 'var(--checkbox-color)',
+                        borderColor: 'var(--checkbox-color)',
+                      },
+                      '&[data-indeterminate]': {
                         background: 'var(--checkbox-color)',
                         borderColor: 'var(--checkbox-color)',
                       },
@@ -179,17 +185,18 @@ export default defineTemplate({
                         outlineOffset: '2px',
                       },
                       ':disabled': { cursor: 'not-allowed', opacity: 0.6 },
-                      '.mk-checkbox--error &': {
-                        borderColor: 'var(--mk-color-error)',
-                      },
+                      // A compound of two classes, so the rule outranks
+                      // `:checked` as an error should.
+                      '&.is-error': { borderColor: 'var(--mk-color-error)' },
                     }),
                   },
+                  variants: [{ condition: 'error', class: 'is-error' }],
                   events: [{ name: 'change', handler: 'handleChange' }],
                 },
                 {
                   type: 'element',
                   tag: 'span',
-                  extensions: { bem: { element: 'icon' } },
+                  naming: { part: 'icon' },
                   attributes: {
                     'aria-hidden': 'true',
                     ...part('icon', {
@@ -201,7 +208,15 @@ export default defineTemplate({
                       color: 'var(--mk-color-white)',
                       fontSize: 'calc(var(--checkbox-size) * 0.7)',
                       lineHeight: 1,
-                      opacity: 0,
+                      // The mark shows by the state of the input before it.
+                      // A rule on a neighboring element's state has no
+                      // utility class, so the utility styling keeps these as
+                      // rules of the mark's class. The hidden value is a
+                      // :not() rule too, not part of the mark's own style:
+                      // there it would be a utility, with no order against
+                      // the kept rule, which the build refuses.
+                      ':not(:checked, :indeterminate, [data-indeterminate]) + &':
+                        { opacity: 0 },
                       ':is(:checked, :indeterminate, [data-indeterminate]) + &':
                         { opacity: 1 },
                     }),
@@ -215,7 +230,7 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'label-wrapper' } },
+              naming: { part: 'label-wrapper' },
               attributes: {
                 ...part('labelWrapper', {
                   display: 'flex',
@@ -227,7 +242,7 @@ export default defineTemplate({
                 when('label', {
                   type: 'element',
                   tag: 'label',
-                  extensions: { bem: { element: 'label' } },
+                  naming: { part: 'label' },
                   attributes: {
                     for: { $expression: 'inputId' },
                     ...part('label', { cursor: 'pointer' }),
@@ -237,7 +252,7 @@ export default defineTemplate({
                 when('description', {
                   type: 'element',
                   tag: 'p',
-                  extensions: { bem: { element: 'description' } },
+                  naming: { part: 'description' },
                   attributes: {
                     id: { $expression: '`${inputId}-description`' },
                     ...part('description', {
@@ -251,7 +266,7 @@ export default defineTemplate({
                 when('error', {
                   type: 'element',
                   tag: 'p',
-                  extensions: { bem: { element: 'error' } },
+                  naming: { part: 'error' },
                   attributes: {
                     id: { $expression: '`${inputId}-error`' },
                     ...part('error', {

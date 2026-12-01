@@ -3,15 +3,15 @@
 // parts declares the pattern (`preview.omitPattern`), and a matching
 // component gets no story of its own.
 
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import type { Story } from './lib/types.js';
-import type { ModuleImporter } from './lib/types.js';
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Story } from "./lib/types.js";
+import type { ModuleImporter } from "./lib/types.js";
 
 /** Whether the kit's `omitPattern` leaves this component out by its name. */
 export function isStructurallyOmitted(
   name: string,
-  omitPattern?: RegExp
+  omitPattern?: RegExp,
 ): boolean {
   return omitPattern?.test(name) ?? false;
 }
@@ -19,7 +19,7 @@ export function isStructurallyOmitted(
 export async function loadStory(
   name: string,
   storiesDirectory: string | undefined,
-  importModule: ModuleImporter
+  importModule: ModuleImporter,
 ): Promise<Story | undefined> {
   if (!storiesDirectory) return undefined;
   const file = resolve(storiesDirectory, `${name}.story.ts`);
@@ -30,12 +30,12 @@ export async function loadStory(
   // importer's interop answers `default` even when none is exported, so the
   // export is looked for among the module's own keys.
   if (
-    !Object.keys(mod).includes('default') ||
+    !Object.keys(mod).includes("default") ||
     !mod.default ||
-    typeof mod.default !== 'object'
+    typeof mod.default !== "object"
   ) {
     throw new Error(
-      `[preview] ${file} must default-export the ${name} story object`
+      `[preview] ${file} must default-export the ${name} story object`,
     );
   }
   return mod.default;

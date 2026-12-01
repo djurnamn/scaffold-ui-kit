@@ -3,9 +3,9 @@
 // token list for color-select controls. Custom views own their data outside
 // this manifest, so it privileges no single view.
 
-import { sanitize, scenarioStoryId } from '../lib/naming.js';
-import { scenarioSlotPlan } from '../lib/scenario-story.js';
-import { ALL_TARGETS } from '../lib/types.js';
+import { sanitize, scenarioStoryId } from "../lib/naming.js";
+import { scenarioSlotPlan } from "../lib/scenario-story.js";
+import { ALL_TARGETS } from "../lib/types.js";
 import type {
   ContentSlots,
   JsonValue,
@@ -20,9 +20,9 @@ import type {
   ResolvedStory,
   PreviewPropType,
   Target,
-} from '../lib/types.js';
-import type { PreviewTarget } from '../protocol.js';
-import type { ViewFramework } from '../views.js';
+} from "../lib/types.js";
+import type { PreviewTarget } from "../protocol.js";
+import type { ViewFramework } from "../views.js";
 
 export interface ManifestComponent {
   id: string;
@@ -117,6 +117,32 @@ export interface ManifestImport {
   types?: Partial<Record<Target, string[]>>;
 }
 
+/** The stylings of a kit delivered in more than one, as the host offers them. */
+export interface ManifestStylings {
+  /** Every styling's name, in the kit's order. */
+  names: string[];
+  /** The kit's default styling. */
+  default: string;
+  /** The styling the preview opens on: the one the rest of the manifest
+   *  describes, and the one an address that names none shows. */
+  shown: string;
+  /** What each styling leaves out, by styling and then by component name:
+   *  the line saying so, as the kit's build prints it. A styling that
+   *  leaves nothing out has no entry. */
+  excluded: Record<string, Record<string, string>>;
+  /** The module each component is imported from per target, by styling and
+   *  then by component name, for each styling but the one shown, where it
+   *  differs from that one's (`imports`). */
+  modules: Record<string, Record<string, Partial<Record<Target, string>>>>;
+  /** The themes each styling loads, by styling: each theme's id and label,
+   *  in order. A theme option's value is one of the shown styling's. */
+  themes: Record<string, { id: string; label: string }[]>;
+  /** The stylings that could not be generated, each with the line that
+   *  says why, which its stories show in their place. Absent when every
+   *  styling was. */
+  failed?: Record<string, string>;
+}
+
 export interface Manifest {
   /** The kit's name (the kit configuration's `name`) - the host's kit selector. */
   kitName: string;
@@ -146,7 +172,7 @@ export interface Manifest {
   paneWidths?: PreviewPaneWidth[];
   /** The mode the kit builds its Svelte target in (`svelte.mode`), which a
    *  story's Svelte source follows. Absent means `legacy`. */
-  svelteMode?: 'legacy' | 'runes';
+  svelteMode?: "legacy" | "runes";
   /** The entry the host opens on when its address names none
    *  (`preview.landing`). Absent means the first listed story. */
   landing?: PreviewLandingConfiguration;
@@ -154,6 +180,9 @@ export interface Manifest {
    *  `tabIndex`), by their HTML names, which a story's React source spells
    *  a component's attributes with. */
   reactAttributeNames?: Record<string, string>;
+  /** The kit's stylings, for a kit delivered in more than one: `components`
+   *  then lists every styling's components. Absent for a kit with one. */
+  stylings?: ManifestStylings;
 }
 
 function manifestComponent(model: ResolvedStory): ManifestComponent {
@@ -164,7 +193,7 @@ function manifestComponent(model: ResolvedStory): ManifestComponent {
     ...(model.description !== undefined
       ? { description: model.description }
       : {}),
-    category: model.title.split('/').slice(0, -1).join('/'),
+    category: model.title.split("/").slice(0, -1).join("/"),
     propTypes: model.propTypes,
     ...(model.events?.length ? { events: model.events } : {}),
     ...(model.bindings?.length ? { bindings: model.bindings } : {}),
@@ -193,7 +222,7 @@ function manifestComponent(model: ResolvedStory): ManifestComponent {
           }),
     })),
     slots: model.contentSlots,
-    source: model.source ?? 'core',
+    source: model.source ?? "core",
     targets: model.targets,
     ...(model.slots ? { content: model.slots } : {}),
     ...(model.around ? { around: model.around } : {}),
@@ -207,17 +236,18 @@ export function buildManifest(
   models: ResolvedStory[],
   sources: ManifestSource[],
   colorTokens: (string | null | undefined)[] = [],
-  kitName = 'kit',
+  kitName = "kit",
   labels: PreviewLabels = {},
   kitVersion?: string,
-  persistence: PreviewPersistence = 'url',
+  persistence: PreviewPersistence = "url",
   targets: PreviewTarget[] = ALL_TARGETS,
   imports?: Record<string, ManifestImport>,
   codeBlock?: { framework: ViewFramework },
   paneWidths?: PreviewPaneWidth[],
-  svelteMode?: 'legacy' | 'runes',
+  svelteMode?: "legacy" | "runes",
   reactAttributeNames?: Readonly<Record<string, string>>,
-  landing?: PreviewLandingConfiguration
+  landing?: PreviewLandingConfiguration,
+  stylings?: ManifestStylings,
 ): Manifest {
   return {
     kitName,
@@ -229,7 +259,7 @@ export function buildManifest(
     components: models.map(manifestComponent),
     ...(imports ? { imports } : {}),
     ...(codeBlock ? { codeBlock } : {}),
-    labels: { emptyScenario: labels.emptyScenario ?? 'Empty' },
+    labels: { emptyScenario: labels.emptyScenario ?? "Empty" },
     persistence,
     ...(paneWidths ? { paneWidths } : {}),
     ...(svelteMode ? { svelteMode } : {}),
@@ -237,5 +267,6 @@ export function buildManifest(
       ? { reactAttributeNames: { ...reactAttributeNames } }
       : {}),
     ...(landing ? { landing: { ...landing } } : {}),
+    ...(stylings ? { stylings } : {}),
   };
 }

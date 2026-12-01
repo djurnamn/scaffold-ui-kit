@@ -78,6 +78,7 @@ export default defineTemplate({
         disabled: { $expression: 'disabled' },
       },
       events: [{ name: 'click', handler: 'choose' }],
+      naming: { component: 'Tabs', part: 'trigger' },
       extensions: {
         tailwind: {
           classes: [

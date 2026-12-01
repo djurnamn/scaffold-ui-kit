@@ -13,28 +13,28 @@ import {
   serialize,
   svelteText,
   type DefaultSlot,
-} from './common.js';
-import { storyRegistryId } from '../lib/scenario-story.js';
-import { collectParts } from '../lib/slot-fill.js';
-import { isVoidElement } from '../lib/void-elements.js';
+} from "./common.js";
+import { storyRegistryId } from "../lib/scenario-story.js";
+import { collectParts } from "../lib/slot-fill.js";
+import { isVoidElement } from "../lib/void-elements.js";
 import type {
   JsonValue,
   SlotFill,
   ResolvedStory,
   Target,
-} from '../lib/types.js';
+} from "../lib/types.js";
 
 function svelteProps(props: Record<string, JsonValue> | undefined): string {
   return props
-    ? ' ' +
+    ? " " +
         Object.entries(props)
           .map(([name, value]) =>
-            typeof value === 'boolean' && value
+            typeof value === "boolean" && value
               ? name
-              : `${name}={${serialize(value)}}`
+              : `${name}={${serialize(value)}}`,
           )
-          .join(' ')
-    : '';
+          .join(" ")
+    : "";
 }
 
 // Fill a component's named region: a runes named snippet prop, `{#snippet
@@ -46,46 +46,46 @@ function namedSlotMarkup(slots: Record<string, SlotFill> | undefined): string {
     .map(([slot, fill]) => {
       // A scoped fill becomes a snippet named per target (`fill.slot.svelte`) receiving
       // the destructured scope - Svelte 5's render-prop analog; empty body omits it.
-      if (fill.kind === 'scoped')
+      if (fill.kind === "scoped")
         return fill.svelte
-          ? `{#snippet ${fill.slot.svelte}({ ${fill.parameters.join(', ')} })}${fill.svelte}{/snippet}`
-          : '';
+          ? `{#snippet ${fill.slot.svelte}({ ${fill.parameters.join(", ")} })}${fill.svelte}{/snippet}`
+          : "";
       return `{#snippet ${slot}()}${slotSvelte(fill)}{/snippet}`;
     })
-    .join('');
+    .join("");
 }
 
-function elementSvelte(fill: Extract<SlotFill, { kind: 'element' }>): string {
-  const inner = `${fill.children ? slotSvelte(fill.children) : ''}${namedSlotMarkup(fill.slots)}`;
+function elementSvelte(fill: Extract<SlotFill, { kind: "element" }>): string {
+  const inner = `${fill.children ? slotSvelte(fill.children) : ""}${namedSlotMarkup(fill.slots)}`;
   return `<${fill.component}${svelteProps(fill.props)}>${inner}</${fill.component}>`;
 }
 
-function htmlSvelte(fill: Extract<SlotFill, { kind: 'html' }>): string {
+function htmlSvelte(fill: Extract<SlotFill, { kind: "html" }>): string {
   // A void element (img, input, br) takes no children and no closing tag.
   if (isVoidElement(fill.tag))
     return `<${fill.tag}${svelteProps(fill.props)} />`;
-  const inner = fill.children ? slotSvelte(fill.children) : '';
+  const inner = fill.children ? slotSvelte(fill.children) : "";
   return `<${fill.tag}${svelteProps(fill.props)}>${inner}</${fill.tag}>`;
 }
 
 function slotSvelte(fill: SlotFill): string {
-  if (fill.kind === 'text') return svelteText(fill.value);
-  if (fill.kind === 'raw') return fill.svelte;
+  if (fill.kind === "text") return svelteText(fill.value);
+  if (fill.kind === "raw") return fill.svelte;
   // A call to a part: the snippet the wrapper declares at its top.
-  if (fill.kind === 'part')
+  if (fill.kind === "part")
     return `{@render ${fill.name}(${serialize(fill.props ?? {})})}`;
   // A scoped fill is only valid at a top-level named slot (namedSlotMarkup); ignored nested.
-  if (fill.kind === 'scoped') return '';
-  if (fill.kind === 'fragment') return fill.children.map(slotSvelte).join('');
-  if (fill.kind === 'html') return htmlSvelte(fill);
+  if (fill.kind === "scoped") return "";
+  if (fill.kind === "fragment") return fill.children.map(slotSvelte).join("");
+  if (fill.kind === "html") return htmlSvelte(fill);
   return elementSvelte(fill);
 }
 
 function defaultSvelte(def: DefaultSlot): string {
-  if (!def) return '';
-  if (def.kind === 'propText') return `{props[${JSON.stringify(def.prop)}]}`;
+  if (!def) return "";
+  if (def.kind === "propText") return `{props[${JSON.stringify(def.prop)}]}`;
   // Scoped content for the default slot is the `children` snippet.
-  if (def.kind === 'scoped') return namedSlotMarkup({ default: def });
+  if (def.kind === "scoped") return namedSlotMarkup({ default: def });
   return slotSvelte(def);
 }
 
@@ -94,17 +94,17 @@ function buildWrapper(
   def: DefaultSlot,
   named: Record<string, SlotFill>,
   moduleFor: (name: string, target: Target) => string,
-  exportFor: (name: string) => string
+  exportFor: (name: string) => string,
 ): string {
   const imports = [model.name, ...model.slotComponents].filter(
-    (name, i, names) => names.indexOf(name) === i
+    (name, i, names) => names.indexOf(name) === i,
   );
   // Group imports by source module (insertion-ordered, the core source first) - a
   // wrapper for another package's component imports it from that package's module and a core
   // child from the core one.
   const byModule = new Map<string, string[]>();
   for (const name of imports) {
-    const mod = moduleFor(name, 'svelte');
+    const mod = moduleFor(name, "svelte");
     (byModule.get(mod) ?? byModule.set(mod, []).get(mod)!).push(name);
   }
   // Alias another package's clean export to its unique preview name (`Toast as NoticeToast`).
@@ -113,10 +113,10 @@ function buildWrapper(
   const importLines = [...byModule.entries()]
     .map(
       ([mod, names]) =>
-        `  import { ${names.map(importSpecifier).join(', ')} } from '${mod}';`
+        `  import { ${names.map(importSpecifier).join(", ")} } from '${mod}';`,
     )
-    .join('\n');
-  const stripsChild = def?.kind === 'propText';
+    .join("\n");
+  const stripsChild = def?.kind === "propText";
   // Runes wrapper: `props` is one object whose props are each a signal of
   // their own, so the component reads each prop on its own and a change to
   // one leaves the others as they are (a component's own two-way value
@@ -141,9 +141,9 @@ function buildWrapper(
   // targets' stories equivalent the wrapper self-closes when there is nothing
   // to fill, and emits only non-empty region lines otherwise.
   const regionLines = [defaultMarkup, namedMarkup]
-    .filter((markup) => markup !== '')
+    .filter((markup) => markup !== "")
     .map((markup) => `  ${markup}\n`)
-    .join('');
+    .join("");
   const componentMarkup = regionLines
     ? `<${model.name} {...rest}>\n${regionLines}</${model.name}>\n`
     : `<${model.name} {...rest} />\n`;
@@ -151,9 +151,9 @@ function buildWrapper(
   const before = model.around?.before;
   const after = model.around?.after;
   const mountMarkup =
-    (before ? `${slotSvelte(before)}\n` : '') +
+    (before ? `${slotSvelte(before)}\n` : "") +
     componentMarkup +
-    (after ? `${slotSvelte(after)}\n` : '');
+    (after ? `${slotSvelte(after)}\n` : "");
   // The story's parts, snippets at the top of the markup: inside the
   // component's tags a snippet would be a prop of the component's.
   const partMarkup = [
@@ -166,9 +166,9 @@ function buildWrapper(
   ]
     .map(
       (part) =>
-        `{#snippet ${part.name}({ ${part.parameters.join(', ')} }: Record<string, any>)}${part.svelte}{/snippet}\n`
+        `{#snippet ${part.name}({ ${part.parameters.join(", ")} }: Record<string, any>)}${part.svelte}{/snippet}\n`,
     )
-    .join('');
+    .join("");
 
   return (
     `<script lang="ts">\n` +
@@ -197,7 +197,7 @@ export interface SvelteWrapper {
 export function emitSvelteWrapper(
   model: ResolvedStory,
   moduleFor: (name: string, target: Target) => string,
-  exportFor: (name: string) => string = (name) => name
+  exportFor: (name: string) => string = (name) => name,
 ): SvelteWrapper {
   const def = effectiveDefaultSlot(model);
   const named = namedSlots(model);
@@ -211,15 +211,15 @@ export function emitSvelteRegistry(models: ResolvedStory[]): string {
   const imports = models
     .map(
       (model) =>
-        `import ${renderNameOf(model)}_render from './${renderNameOf(model)}.render.svelte';`
+        `import ${renderNameOf(model)}_render from './${renderNameOf(model)}.render.svelte';`,
     )
-    .join('\n');
+    .join("\n");
   const entries = models
     .map(
       (model) =>
-        `  ${JSON.stringify(storyRegistryId(model))}: ${renderNameOf(model)}_render,`
+        `  ${JSON.stringify(storyRegistryId(model))}: ${renderNameOf(model)}_render,`,
     )
-    .join('\n');
+    .join("\n");
   return (
     `// Generated by scaffold-ui-kit-preview - do not edit.\n` +
     `${imports}\n\n` +

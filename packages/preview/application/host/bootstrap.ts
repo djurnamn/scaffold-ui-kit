@@ -8,9 +8,9 @@
 // what generation printed for each scenario. The iframes load
 // from the URL the preview is served under, so a static build works from a
 // subpath as well as from a domain's root.
-import manifest from '@preview-generated/manifest.json';
-import { options as previewOptions } from '@preview-configuration';
-import { views } from '@preview-views';
+import manifest from "@preview-generated/manifest.json";
+import { options as previewOptions } from "@preview-configuration";
+import { views } from "@preview-views";
 import {
   catalogFromManifest,
   createFetchHtmlSourceTransport,
@@ -18,13 +18,13 @@ import {
   createPreviewController,
   createStaticHtmlSourceLoader,
   type PreviewController,
-} from '../../src/controller';
-import type { PreviewShell } from '../../src/shell';
-import { shellOptionsFor } from '../../src/shell-acceptance';
-import { previewBaseUrl } from '../lib/base-url';
+} from "../../src/controller";
+import type { PreviewShell } from "../../src/shell";
+import { shellOptionsFor } from "../../src/shell-acceptance";
+import { previewBaseUrl } from "../lib/base-url";
 
 export function createHostController(
-  shell: Pick<PreviewShell, 'options'> = {}
+  shell: Pick<PreviewShell, "options"> = {},
 ): PreviewController {
   const catalog = catalogFromManifest(manifest, views);
   return createPreviewController({

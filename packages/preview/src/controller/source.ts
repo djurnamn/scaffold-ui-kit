@@ -10,19 +10,19 @@ import {
   SOURCE_PRINTERS,
   type SourceBinding,
   type SourceStory,
-} from '../emit/source.js';
-import { collectSlotComponents } from '../lib/slot-fill.js';
-import { moduleOfSource } from '../lib/module-of-source.js';
-import type { JsonValue, SlotFill, StoryAround } from '../lib/types.js';
-import type { PreviewScriptedTarget } from '../protocol.js';
+} from "../emit/source.js";
+import { collectSlotComponents } from "../lib/slot-fill.js";
+import { moduleOfSource } from "../lib/module-of-source.js";
+import type { JsonValue, SlotFill, StoryAround } from "../lib/types.js";
+import type { PreviewScriptedTarget } from "../protocol.js";
 import {
   defaultScenarioId,
   type PreviewCatalog,
   type PreviewComponent,
   type PreviewScenario,
   type PreviewStoryReference,
-} from './catalog.js';
-import { cleanRecord, toPayload, type EditorState } from './editor-tree.js';
+} from "./catalog.js";
+import { cleanRecord, toPayload, type EditorState } from "./editor-tree.js";
 
 /** A story's source, by scripted target: what a consumer writes. */
 export type PreviewTargetCode = Partial<Record<PreviewScriptedTarget, string>>;
@@ -49,12 +49,12 @@ export interface ResolvedSourceStory {
 /** The catalog fields the printing reads. */
 export type SourceCatalog = Pick<
   PreviewCatalog,
-  'imports' | 'sources' | 'kitName'
+  "imports" | "sources" | "kitName"
 > &
-  Partial<Pick<PreviewCatalog, 'svelteMode' | 'reactAttributeNames'>>;
+  Partial<Pick<PreviewCatalog, "svelteMode" | "reactAttributeNames">>;
 
 function withoutUndefined(
-  props: Record<string, unknown>
+  props: Record<string, unknown>,
 ): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {};
   for (const [name, value] of Object.entries(props))
@@ -71,11 +71,11 @@ function withoutUndefined(
 export function isPlaceholder(
   component: PreviewComponent,
   text: string,
-  input: { scenario?: PreviewScenario }
+  input: { scenario?: PreviewScenario },
 ): boolean {
   return (
     component.previewDefaults.children === text &&
-    !('children' in (input.scenario?.props ?? {}))
+    !("children" in (input.scenario?.props ?? {}))
   );
 }
 
@@ -93,7 +93,7 @@ export function resolveSourceStory(
     props: Record<string, unknown>;
     scenario?: PreviewScenario;
     tree?: EditorState;
-  }
+  },
 ): ResolvedSourceStory {
   let props: Record<string, JsonValue>;
   let children: SlotFill | undefined;
@@ -111,13 +111,13 @@ export function resolveSourceStory(
     const content = input.scenario?.content ?? component.content;
     children =
       content?.default ??
-      (typeof text === 'string' && !isPlaceholder(component, text, input)
-        ? { kind: 'text', value: text }
+      (typeof text === "string" && !isPlaceholder(component, text, input)
+        ? { kind: "text", value: text }
         : undefined);
     named = content?.named ?? {};
   }
   const declared = new Map(
-    component.propTypes.map((propType) => [propType.name, propType])
+    component.propTypes.map((propType) => [propType.name, propType]),
   );
   const scenarioProps = input.scenario?.props ?? {};
   for (const [name, value] of Object.entries(props)) {
@@ -134,7 +134,7 @@ export function resolveSourceStory(
   }
   props = inDeclarationOrder(
     props,
-    component.propTypes.map((propType) => propType.name)
+    component.propTypes.map((propType) => propType.name),
   );
   // A two-way prop the story gives is controlled: its source binds it.
   const bindings = (component.bindings ?? [])
@@ -172,8 +172,8 @@ export function resolveSourceStory(
 function importsFor(
   catalog: SourceCatalog,
   story: ResolvedSourceStory,
-  target: PreviewScriptedTarget
-): SourceStory['imports'] {
+  target: PreviewScriptedTarget,
+): SourceStory["imports"] {
   const names = new Set<string>();
   collectSlotComponents(story.children, names);
   for (const fill of [
@@ -183,7 +183,7 @@ function importsFor(
   ])
     collectSlotComponents(fill, names);
   const base = catalog.sources[0]?.moduleBase ?? catalog.kitName;
-  const imports: SourceStory['imports'] = new Map();
+  const imports: SourceStory["imports"] = new Map();
   for (const name of [story.component, ...names]) {
     if (imports.has(name)) continue;
     const known = catalog.imports[name];
@@ -205,7 +205,7 @@ function importsFor(
 function exportedTypesFor(
   catalog: SourceCatalog,
   target: PreviewScriptedTarget,
-  component: string
+  component: string,
 ): Map<string, string> {
   const base = catalog.sources[0]?.moduleBase ?? catalog.kitName;
   // A component's own name, or the name it is exported under, is a value.
@@ -213,7 +213,7 @@ function exportedTypesFor(
     Object.entries(catalog.imports).flatMap(([name, known]) => [
       name,
       known.exportName,
-    ])
+    ]),
   );
   const types = new Map<string, string>();
   // The story's own component first, so its type wins a name another
@@ -244,7 +244,7 @@ function exportedTypesFor(
 export function printSourceStory(
   catalog: SourceCatalog,
   story: ResolvedSourceStory,
-  targets: readonly PreviewScriptedTarget[]
+  targets: readonly PreviewScriptedTarget[],
 ): PreviewTargetCode {
   const sources: PreviewTargetCode = {};
   for (const target of targets) {
@@ -288,22 +288,22 @@ export function printSourceStory(
  */
 export function printStorySource(
   catalog: PreviewCatalog,
-  story: PreviewStoryReference
+  story: PreviewStoryReference,
 ): PreviewTargetCode {
   const component = catalog.components.find(
-    (candidate) => candidate.id === story.component
+    (candidate) => candidate.id === story.component,
   );
   if (!component)
     throw new Error(
-      `The catalog has no component "${story.component}" to print.`
+      `The catalog has no component "${story.component}" to print.`,
     );
   const scenarioId = story.scenario ?? defaultScenarioId(component);
   const scenario = component.scenarios.find(
-    (candidate) => candidate.id === scenarioId
+    (candidate) => candidate.id === scenarioId,
   );
-  if (scenarioId !== '' && !scenario)
+  if (scenarioId !== "" && !scenario)
     throw new Error(
-      `The story "${component.id}" has no scenario "${scenarioId}".`
+      `The story "${component.id}" has no scenario "${scenarioId}".`,
     );
   const seeded = { ...component.defaultProps, ...(scenario?.props ?? {}) };
   // The Empty scenario is the story's props with no slot content.
@@ -326,7 +326,7 @@ export function printStorySource(
 }
 
 function withoutChildren(
-  props: Record<string, unknown>
+  props: Record<string, unknown>,
 ): Record<string, unknown> {
   const { children: _children, ...rest } = props;
   return rest;

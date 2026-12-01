@@ -1,4 +1,4 @@
-import { resolveOverlayLabeling } from './labeling.js';
+import { resolveOverlayLabeling } from "./labeling.js";
 
 /**
  * The id of the element showing a Select's chosen value or placeholder,
@@ -63,7 +63,7 @@ export interface TriggerNaming {
 export function mergeTriggerProps(
   machineProps: object,
   consumerProps: object | undefined,
-  naming: TriggerNaming = {}
+  naming: TriggerNaming = {},
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = {
     ...resolveOverlayLabeling(machineProps),
@@ -73,22 +73,22 @@ export function mergeTriggerProps(
     return merged;
   }
   if (
-    typeof merged['aria-label'] === 'string' &&
-    merged['aria-labelledby'] === undefined
+    typeof merged["aria-label"] === "string" &&
+    merged["aria-labelledby"] === undefined
   ) {
     return merged;
   }
   const consumerLabeledBy =
-    typeof merged['aria-labelledby'] === 'string'
-      ? merged['aria-labelledby'].trim()
-      : '';
-  merged['aria-labelledby'] = [
+    typeof merged["aria-labelledby"] === "string"
+      ? merged["aria-labelledby"].trim()
+      : "";
+  merged["aria-labelledby"] = [
     consumerLabeledBy,
     naming.labelId,
     naming.valueId,
   ]
     .filter(Boolean)
-    .join(' ');
+    .join(" ");
   return merged;
 }
 
@@ -107,7 +107,7 @@ export function mergeTriggerProps(
 export function labelListbox(
   contentProps: object,
   triggerProps: object,
-  labelId: string | undefined
+  labelId: string | undefined,
 ): Record<string, unknown> {
   const trigger = triggerProps as Record<string, unknown>;
   const unlabeled = resolveOverlayLabeling(contentProps) as Record<
@@ -115,10 +115,10 @@ export function labelListbox(
     unknown
   >;
   if (labelId !== undefined) {
-    return { ...unlabeled, 'aria-labelledby': labelId };
+    return { ...unlabeled, "aria-labelledby": labelId };
   }
-  if (typeof trigger['aria-label'] === 'string') {
-    return { ...unlabeled, 'aria-label': trigger['aria-label'] };
+  if (typeof trigger["aria-label"] === "string") {
+    return { ...unlabeled, "aria-label": trigger["aria-label"] };
   }
-  return { ...unlabeled, 'aria-labelledby': trigger.id };
+  return { ...unlabeled, "aria-labelledby": trigger.id };
 }

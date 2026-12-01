@@ -1,0 +1,50 @@
+{
+  "name": "stylings-kit",
+  "targets": ["react", "vue", "svelte", "html"],
+  "stylesheetPlacement": "separate-file",
+  "stylingNesting": "native",
+  "stylings": {
+    "semantic": {
+      "styling": ["bem", "tailwind"],
+      "tailwind": {
+        "output": "styles"
+      }
+    },
+    "utility": {
+      "styling": ["tailwind"],
+      "exclude": ["Notice"],
+      "preview": {
+        "themes": [
+          {
+            "id": "plain",
+            "label": "Plain",
+            "css": "themes/utility.css"
+          }
+        ]
+      }
+    }
+  },
+  "preview": {
+    "shell": "@scaffold-ui-kit/preview/shells/charcell",
+    "sources": [
+      {
+        "id": "kit",
+        "label": "Components",
+        "order": 0,
+        "moduleBase": "stylings-kit/{styling}",
+        "templatesDirectory": "src/components"
+      }
+    ],
+    "themes": [
+      {
+        "id": "plain",
+        "label": "Plain",
+        "css": "themes/semantic.css"
+      }
+    ],
+    "canvas": {
+      "namePrefix": "stylings"
+    },
+    "port": 6212
+  }
+}

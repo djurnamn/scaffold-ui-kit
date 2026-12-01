@@ -5,7 +5,7 @@
 // component. A controller with neither reports html as unavailable.
 // Browser-safe.
 
-import type { JsonValue, SlotPlan, StoryAround } from '../lib/types.js';
+import type { JsonValue, SlotPlan, StoryAround } from "../lib/types.js";
 
 /** A story to print as html: the root component, its props and its slot content. */
 export interface HtmlSourceRequest {
@@ -17,6 +17,9 @@ export interface HtmlSourceRequest {
   slots?: SlotPlan;
   /** The content beside the root, as its siblings: `before` and `after` it. */
   around?: StoryAround;
+  /** For a kit delivered in several stylings, the styling to print the
+   *  story in, when it is not the one the preview opens on. */
+  styling?: string;
 }
 
 /**
@@ -35,25 +38,32 @@ export type HtmlSourceResponse =
  */
 export type HtmlSourceTransport = (
   request: HtmlSourceRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
 ) => Promise<HtmlSourceResponse>;
 
 /**
  * Reads the html printed ahead of time for a component's scenarios, by
  * scenario id (`''` for the anonymous default). It rejects when there is
- * none to read.
+ * none to read. For a kit delivered in several stylings, `styling` names
+ * the one to read, when it is not the one the preview opens on.
  */
 export type ScenarioHtmlSourceLoader = (
-  componentId: string
+  componentId: string,
+  styling?: string,
 ) => Promise<Record<string, HtmlSourceResponse>>;
 
 /** The path the preview's development server answers html source requests on. */
-export const HTML_SOURCE_ENDPOINT = '/__preview_html_source';
+export const HTML_SOURCE_ENDPOINT = "/__preview_html_source";
 
 /** The directory, under the URL the preview is served from, that the static
  *  build keeps each component's scenario html in, one `<component id>.json`
  *  each. */
-export const HTML_SOURCE_DIRECTORY = 'html-source';
+export const HTML_SOURCE_DIRECTORY = "html-source";
+
+/** The directory, under the URL the preview is served from, that holds the
+ *  served files of each styling but the one the preview opens on, one
+ *  `<styling>/` each, for a kit delivered in several stylings. */
+export const STYLINGS_DIRECTORY = "stylings";
 
 /**
  * A transport that POSTs the story as JSON to the development server's html
@@ -66,16 +76,16 @@ export const HTML_SOURCE_DIRECTORY = 'html-source';
  */
 export function createFetchHtmlSourceTransport(
   endpoint: string = HTML_SOURCE_ENDPOINT,
-  fetchImplementation: typeof fetch = (...parameters) => fetch(...parameters)
+  fetchImplementation: typeof fetch = (...parameters) => fetch(...parameters),
 ): HtmlSourceTransport {
   return async (request, signal) => {
     const response = await fetchImplementation(endpoint, {
-      method: 'POST',
+      method: "POST",
       body: JSON.stringify(request),
       signal,
     });
     if (!response.ok) {
-      const text = await response.text().catch(() => '');
+      const text = await response.text().catch(() => "");
       throw new Error(text || `HTTP ${response.status}`);
     }
     return (await response.json()) as HtmlSourceResponse;
@@ -85,7 +95,8 @@ export function createFetchHtmlSourceTransport(
 /**
  * A loader that fetches a component's scenario html from the files the
  * static build serves, `<baseUrl>html-source/<component id>.json`, once per
- * component.
+ * component, and for a styling other than the one the preview opens on
+ * `<baseUrl>stylings/<styling>/html-source/<component id>.json`.
  *
  * @param baseUrl - The URL the preview is served under, ending in `/`.
  * @param fetchImplementation - The `fetch` to use; the global one by default.
@@ -93,21 +104,26 @@ export function createFetchHtmlSourceTransport(
  */
 export function createStaticHtmlSourceLoader(
   baseUrl: string,
-  fetchImplementation: typeof fetch = (...parameters) => fetch(...parameters)
+  fetchImplementation: typeof fetch = (...parameters) => fetch(...parameters),
 ): ScenarioHtmlSourceLoader {
   const loaded = new Map<string, Promise<Record<string, HtmlSourceResponse>>>();
-  return (componentId) => {
-    let pending = loaded.get(componentId);
+  return (componentId, styling) => {
+    const directory =
+      styling === undefined
+        ? ""
+        : `${STYLINGS_DIRECTORY}/${encodeURIComponent(styling)}/`;
+    const key = `${directory}${componentId}`;
+    let pending = loaded.get(key);
     if (!pending) {
       pending = fetchImplementation(
-        `${baseUrl}${HTML_SOURCE_DIRECTORY}/${encodeURIComponent(componentId)}.json`
+        `${baseUrl}${directory}${HTML_SOURCE_DIRECTORY}/${encodeURIComponent(componentId)}.json`,
       ).then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return (await response.json()) as Record<string, HtmlSourceResponse>;
       });
       // A failed read is tried again the next time.
-      pending.catch(() => loaded.delete(componentId));
-      loaded.set(componentId, pending);
+      pending.catch(() => loaded.delete(key));
+      loaded.set(key, pending);
     }
     return pending;
   };

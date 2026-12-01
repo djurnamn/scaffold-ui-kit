@@ -2,10 +2,13 @@
 // renders one element and hands it to the fill with the controller; the fill
 // renders whatever it likes inside, in its own framework, and is unmounted
 // with the outlet. A slot with no fill renders nothing.
-import { useEffect, useRef } from 'react';
-import type { CharcellSlotName } from '../../configuration';
-import { usePreviewController, useShellConfiguration } from '../../controller-context';
-import './index.css';
+import { useEffect, useRef } from "react";
+import type { CharcellSlotName } from "../../configuration";
+import {
+  usePreviewController,
+  useShellConfiguration,
+} from "../../controller-context";
+import "./index.css";
 
 export function SlotOutlet({ name }: { name: CharcellSlotName }) {
   const controller = usePreviewController();

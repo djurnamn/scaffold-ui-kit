@@ -8,6 +8,170 @@ this file. The five release together at the same version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-01
+
+A minor release on js-template-engine 2.4.0. A kit can be delivered in
+several stylings from one set of templates, keep its styles in a stylesheet
+beside each template, link a base stylesheet, and import a component from
+static HTML. Every new configuration key has a default that keeps the
+previous output; a kit's components change only as the engine's 2.4.0
+output does (the `data-jte-node` rules matching with `~=` among them). Read
+these before upgrading, each under Changed or Fixed:
+
+- Under `separate-file`, a composing component's html page links the
+  stylesheets of the components it composes ahead of its own (`Field.html`
+  gains `<link rel="stylesheet" href="Hint.css">` before `Field.css`), and
+  `_index.scss` lists composed components ahead of their composers,
+  alphabetical only as the tiebreak. A consumer's `update` shows the new
+  links as a kit change to merge.
+- A `css` build with component stylesheets writes `dist/<target>/_index.css`.
+  A hand-written driver named `_index.css` now collides, and a kit built
+  into `packages` adds the index to its styles package's `exports` to
+  publish it.
+- A shared module whose source `package.json` `files` leaves out is a
+  warning naming the path to add, so a build that fails on warnings fails.
+- A kit with no declared ownership whose components link their own
+  stylesheets is told why its manifest records `"partial"`, and that
+  `stylesheetLink: "both"` or `add.ownership: "full"` settles it.
+- The kit manifest, still at format 1, gains keys: `stylingNesting`,
+  `stylingClassScope`, the `naming` block and the state, casing and
+  namespace options of the `bem` and `suit` blocks; `classScopeLink` under
+  CSS Modules or vanilla-extract; `defaultStyling`, `stylings` and
+  `stylingKeys` for a kit with `stylings`; and an optional per-target
+  `stylesheetDependencies` and per-styling `baseStylesheet`.
+  `stylingLanguage` may read `less` or `vanilla-extract`, and a kit with
+  `tailwind.compiler` lists a shared module named `tailwind-theme`. A
+  reader that rejects unknown keys or switches over `stylingLanguage` needs
+  a look.
+- A kit's next build rewrites its `bin/add.mjs` once, in Prettier's default
+  style, and `initialize` writes double quotes and lines fitted to 80
+  columns. What the build writes into `dist` is unchanged.
+- An `@scaffold-ui-kit/add` before 2.4.0 reads the new manifest without
+  complaint but never rewrites an html page, so a page keeps links into the
+  kit, and the copies of a kit built with `stylesheetLink: "both"` or
+  `"none"` lack the base and dependency stylesheets, silently. Consumers
+  update `add` with the kit; a kit's build keeps its `@scaffold-ui-kit/add`
+  range at its own version.
+- `add` writes a `styling` to the settings of a project using a kit with
+  several, and `update` records the default styling on a copy made before
+  the kit had stylings, the first time it writes it.
+- Moving a kit to `stylings` moves its built files from `dist/<target>/` to
+  `dist/<styling>/<target>/`, and its import paths with them, and changing
+  a kit's default styling changes what a consumer who never chose one gets.
+  Both are breaking releases of the kit.
+
+### Added
+
+- **A kit in several stylings.** `stylings` maps a name to the styling keys
+  that otherwise sit at the top level (`styling`, `stylingLanguage`, the
+  `bem`, `suit` and `tailwind` blocks and the rest), plus `exclude`,
+  `notes`, `shared`, the styling's own shared modules, and `preview`, whose
+  `themes` replace the kit's while the preview shows that styling.
+  `defaultStyling` names the default, the first entry otherwise. The build
+  writes `dist/<styling>/<target>/`, each styling as a kit with that
+  styling alone builds, and the manifest stays one file. A consumer picks
+  the styling when `initialize` asks (`--yes` takes the default), or per
+  run with `add --styling <name>`; every ledger entry records its styling,
+  and `status` and `update` keep each copy in the styling it was made in.
+  scaffold-ui-kit exports `stylingNamesOf`, `defaultStylingOf`,
+  `stylingConfigurationOf` and `stylingDeliveriesOf`.
+- **A styling switch in the preview.** A kit with several stylings gets a
+  `styling` option in the `kit` group, ahead of the kit's own options
+  (`STYLING_OPTION_ID`; the charcell shell shows it in the top bar).
+  Choosing one, or `actions.selectStyling(name)`, loads every story pane
+  again with that styling's components, modules and themes, the html pane
+  included, and the code prints that styling's imports. The address holds
+  it as `option.styling=<name>`, and `scaffold-ui-kit-preview --styling
+  <name>` names the styling the preview opens on. A component a styling
+  leaves out stays listed and shows the reason in its panes. `check`
+  checks every styling, or one with `--styling`. In
+  `@scaffold-ui-kit/testing`, `gotoPreview` and `openStory` take `styling`.
+- **Styles in a stylesheet beside a template.** The build attaches
+  `<name>.styles.css` (`.scss`, `.sass` or `.less`) beside `<name>.ts` to
+  the template's nodes by their classes, through
+  `@js-template-engine/stylesheet-loader`, and the preview reads it too.
+  In a kit with `stylings`, `stylesheetStyling` names the styling the
+  stylesheets are written for (the default styling otherwise), and the
+  other stylings re-spell each stylesheet into their own classes, so a
+  stylesheet written for BEM builds the SUIT CSS styling as well. The
+  build warns of a style class no node carries in the styling being built.
+  scaffold-ui-kit exports `attachSiblingStylesheet` and
+  `siblingStylesheetOf`.
+- **A base stylesheet and stylesheet dependencies.** `baseStylesheet`, at
+  the top level or per styling, names a stylesheet (`.css`, or the kit's
+  `.scss` or `.less`) that every component and page links ahead of its own
+  under every placement, unless `stylesheetLink` is `"none"`. It is a
+  shared module of the kit. Ahead of a component's own stylesheet come the
+  stylesheets of the components its html page composes and of those its
+  template names in `stylesheetDependencies`, dependencies first; an
+  unknown name fails the build. `add` copies what a copy links, rewrites
+  the links as a run of leading links with the component's own last, and
+  brings the base stylesheet with the first copy under the consumer's
+  shared ownership; `--stylesheet-link none` drops them all. The preview's
+  html pane loads the base stylesheet first.
+- **`_index.css` for a css kit.** A `css` build with component stylesheets
+  writes `dist/<target>/_index.css` (`dist/<styling>/<target>/` per
+  styling), an `@import` of the target's stylesheets in the order
+  `_index.scss` takes, the base stylesheet first: one `<link>` for a page
+  with no build step.
+- **New styling keys.** `styling` takes `suit`, with a `suit` block of its
+  casing; `naming: { namespace, root }` sets what every naming convention
+  of the kit receives, once; the `bem` block takes `state`, `casing` and
+  `statePrefix`. `stylingNesting: "native"` writes native CSS nesting,
+  `stylingLanguage` takes `less` and `vanilla-extract`, and
+  `stylingClassScope: "module"` writes CSS Modules. A `less` kit takes
+  neither `stylesheetLink: "both"`, a declared `add.ownership: "partial"`
+  nor `compiledStylesheetDirectory`, and a vanilla-extract kit needs a
+  bundler integration at its consumers.
+- **New Tailwind keys.** The `tailwind` block, at the top level or per
+  styling, takes `compiler` (`true`, or `{ theme, preflightReset }`), which
+  converts utilities through the installed `tailwindcss` 4.1.18 or later
+  and the kit's theme, and writes `tailwind-theme.css` into
+  `compiledStylesheetDirectory`; `output: "apply"` with `reference`;
+  `unconvertible` and `unconvertedStyles`, fallbacks where a conversion has
+  no answer; `plainComposition` and `classSource`; and `classMerge`
+  (`{ importSource, name }`), a function such as `twMerge` the built
+  components pass their utilities through. The manifest records each, and
+  `add` prints the notes a consumer needs.
+- **`scaffold-ui-kit import <file.html>`** writes a component template, and
+  its stylesheet, into `src/components/` from static HTML, in the kit's
+  configured naming convention, through
+  `@js-template-engine/html-importer`. It refuses to overwrite without
+  `--force`.
+- **The example kits in several stylings.** `mantine-kit` names its nodes
+  under `naming`, states its modifiers as `variants`, keeps several
+  components' styles in `.styles.css` files, and is delivered as `semantic`
+  (BEM), `utility` (BEM with its styles converted to Tailwind utilities)
+  and `suit` (SUIT CSS, its BEM stylesheets re-spelled). `shadcn-kit` states each
+  of its variants as a `variants` arm, and is delivered as `utility`
+  (Tailwind classes merged with `twMerge`) and `semantic` (the same utilities
+  compiled to a stylesheet per component on BEM classes, with the generated
+  preflight reset).
+
+### Changed
+
+- **The scaffolded examples use variants and node styles.** Every example
+  set's Button gives each `variant` value an arm under `variants`, and the
+  css and SUIT CSS sets keep their rules as style objects on the nodes in
+  place of a component-level `style` string.
+- **A Tailwind kit's scaffolded `exports` reach its stylesheets.**
+  `initialize --styling tailwind` also writes `"./<target>/*.css":
+  "./dist/<target>/*.css"` per scripted target, so a kit that then
+  converts its utilities to stylesheets is not warned about them or
+  recorded as full ownership for them.
+- **Generated kit code is Prettier-clean.** Everything `initialize` writes
+  passes `prettier --check` with default options, and `bin/add.mjs` uses
+  double quotes.
+- **A composing html page links what it composes, and the stylesheet index
+  orders by dependency.** See the base stylesheet entry under Added.
+
+### Fixed
+
+- **A shared module `package.json` `files` leaves out is reported.** A
+  `stylings.<name>.shared` or `add.shared` source the package would not
+  publish built without a word, and `add` from the packed kit failed with
+  `ENOENT`. The build now warns, naming the path to add to `files`.
+
 ## [2.3.1] - 2026-11-15
 
 A patch release. No component a kit builds changes.

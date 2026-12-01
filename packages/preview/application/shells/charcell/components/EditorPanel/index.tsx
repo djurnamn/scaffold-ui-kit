@@ -13,7 +13,7 @@
 // props starting collapsed and the slots open. The add dialog closes the
 // node. Reordering is charcell's SortableGroup, resolved through the
 // controller's `resolveDrop`. Styled in its index.css.
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   Button,
   Frame,
@@ -21,7 +21,7 @@ import {
   SortableList,
   TextInput,
   type SortableMove,
-} from 'charcell/react/unlinked';
+} from "charcell/react/unlinked";
 import {
   type AroundFill,
   childPath,
@@ -36,20 +36,25 @@ import {
   type PreviewPropType,
   type SortableListAddress,
   type Step,
-} from '../../../../../src/shell';
-import { usePreviewController, usePreviewState } from '../../controller-context';
-import { Control } from '../Control';
-import { EditorAddDialog } from '../EditorAddDialog';
-import { Hint } from '../Hint';
-import { Select } from '../Select';
-import './index.css';
+} from "../../../../../src/shell";
+import {
+  usePreviewController,
+  usePreviewState,
+} from "../../controller-context";
+import { Control } from "../Control";
+import { EditorAddDialog } from "../EditorAddDialog";
+import { Hint } from "../Hint";
+import { Select } from "../Select";
+import "./index.css";
 
 type Json = unknown;
 
 /** A path as a string, for keys and the collapsed sets: `root`, or
  *  `default:0/header:1`. */
 function pathKey(path: NodePath): string {
-  return path.length === 0 ? 'root' : path.map((step) => `${step.slot}:${step.index}`).join('/');
+  return path.length === 0
+    ? "root"
+    : path.map((step) => `${step.slot}:${step.index}`).join("/");
 }
 
 // --- the panel --------------------------------------------------------------
@@ -64,14 +69,16 @@ export function EditorPanel() {
   // locked outside the tree.
   const selection = usePreviewState((state) => state.selection);
   const around =
-    selection.kind === 'component'
+    selection.kind === "component"
       ? components.find((candidate) => candidate.id === selection.id)?.around
       : undefined;
-  const byName = (name: string) => components.find((candidate) => candidate.name === name);
+  const byName = (name: string) =>
+    components.find((candidate) => candidate.name === name);
   // The name to show in the tree/picker: a component's display leaf (its title's last
   // segment), which differs from the preview `name` only for another package's aliased export
   // (`NoticeToast` → "Toast"). Core components' leaf equals their name.
-  const displayName = (name: string) => byName(name)?.title.split('/').pop() ?? name;
+  const displayName = (name: string) =>
+    byName(name)?.title.split("/").pop() ?? name;
 
   // Path-keyed: which nodes have their props panel expanded.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -99,12 +106,15 @@ export function EditorPanel() {
   // and regenerates without simulating a drag.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    (window as unknown as { __previewEditorMove?: (from: Step[], target: DropTarget) => void }).__previewEditorMove = (
-      from,
-      target,
-    ) => controller.editor.move(from, target);
+    (
+      window as unknown as {
+        __previewEditorMove?: (from: Step[], target: DropTarget) => void;
+      }
+    ).__previewEditorMove = (from, target) =>
+      controller.editor.move(from, target);
     return () => {
-      delete (window as unknown as { __previewEditorMove?: unknown }).__previewEditorMove;
+      delete (window as unknown as { __previewEditorMove?: unknown })
+        .__previewEditorMove;
     };
   }, [controller]);
 
@@ -120,9 +130,13 @@ export function EditorPanel() {
 
   // Collapsed slot content, keyed by `${pathKey(path)}#${slot}` - hides a slot's
   // children (a named slot's legend toggle, or a default-only node's header toggle).
-  const [collapsedContent, setCollapsedContent] = useState<Set<string>>(() => new Set());
-  const contentKey = (path: NodePath, slot: string) => `${pathKey(path)}#${slot}`;
-  const isContentCollapsed = (path: NodePath, slot: string) => collapsedContent.has(contentKey(path, slot));
+  const [collapsedContent, setCollapsedContent] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const contentKey = (path: NodePath, slot: string) =>
+    `${pathKey(path)}#${slot}`;
+  const isContentCollapsed = (path: NodePath, slot: string) =>
+    collapsedContent.has(contentKey(path, slot));
   function toggleContent(path: NodePath, slot: string) {
     const key = contentKey(path, slot);
     setCollapsedContent((previous) => {
@@ -139,7 +153,12 @@ export function EditorPanel() {
   // One prop of a node changes: the node's props are set whole, the root's
   // as the story's props (live, no regeneration, its content left as it is),
   // a nested node's baked into the generated template (a regeneration).
-  function updateProp(path: Step[], current: Record<string, Json>, name: string, value: Json) {
+  function updateProp(
+    path: Step[],
+    current: Record<string, Json>,
+    name: string,
+    value: Json,
+  ) {
     const props = { ...current };
     if (value === undefined) delete props[name];
     else props[name] = value;
@@ -152,7 +171,14 @@ export function EditorPanel() {
 
   function swapComponent(path: Step[], name: string) {
     if (!byName(name)) return;
-    controller.editor.replace(path, controller.editor.createNode({ kind: 'component', name, importAs: 'default' }));
+    controller.editor.replace(
+      path,
+      controller.editor.createNode({
+        kind: "component",
+        name,
+        importAs: "default",
+      }),
+    );
   }
 
   // Render one element, or the root's props and content unwrapped, recursing
@@ -180,7 +206,10 @@ export function EditorPanel() {
         {renderSlots(path, options)}
         {addOptions.length > 0 && (
           <div className="EditorPanel__add">
-            <EditorAddDialog slots={addOptions} onAdd={(slot, child) => addChild(path, slot, child)} />
+            <EditorAddDialog
+              slots={addOptions}
+              onAdd={(slot, child) => addChild(path, slot, child)}
+            />
           </div>
         )}
       </>
@@ -207,8 +236,14 @@ export function EditorPanel() {
             onChange={(name) => swapComponent(path, name)}
             options={components
               // An unlisted story is not offered, unless it is the node's own.
-              .filter((candidate) => !candidate.unlisted || candidate.name === component)
-              .map((candidate) => ({ value: candidate.name, label: displayName(candidate.name) }))}
+              .filter(
+                (candidate) =>
+                  !candidate.unlisted || candidate.name === component,
+              )
+              .map((candidate) => ({
+                value: candidate.name,
+                label: displayName(candidate.name),
+              }))}
           />
           {removeButton(path)}
         </div>
@@ -218,7 +253,11 @@ export function EditorPanel() {
   }
 
   // A node's props window: collapsed to its ring until expanded.
-  function renderProps(path: NodePath, propTypes: PreviewPropType[], propValues: Record<string, Json>): React.ReactNode {
+  function renderProps(
+    path: NodePath,
+    propTypes: PreviewPropType[],
+    propValues: Record<string, Json>,
+  ): React.ReactNode {
     const open = expanded.has(pathKey(path));
     return (
       <Frame
@@ -229,8 +268,8 @@ export function EditorPanel() {
           <Button
             variant="dense"
             data-editor-window="props"
-            aria-label={`${open ? 'collapse' : 'expand'} the props`}
-            label={open ? 'collapse' : 'expand'}
+            aria-label={`${open ? "collapse" : "expand"} the props`}
+            label={open ? "collapse" : "expand"}
             onClick={() => toggleExpanded(path)}
           />
         }
@@ -239,7 +278,9 @@ export function EditorPanel() {
           <NodeControls
             propTypes={propTypes}
             values={propValues}
-            onChange={(name, value) => updateProp(path, propValues, name, value)}
+            onChange={(name, value) =>
+              updateProp(path, propValues, name, value)
+            }
           />
         )}
       </Frame>
@@ -250,8 +291,10 @@ export function EditorPanel() {
   // slot with children collapses to its ring.
   function renderSlots(path: NodePath, slotNames: string[]): React.ReactNode {
     const isRoot = path.length === 0;
-    const node = isRoot ? null : (nodeAt(state.slots, path) as ContainerNode | null);
-    const slots = isRoot ? state.slots : node?.slots ?? {};
+    const node = isRoot
+      ? null
+      : (nodeAt(state.slots, path) as ContainerNode | null);
+    const slots = isRoot ? state.slots : (node?.slots ?? {});
     return slotNames.map((slot) => {
       const collapsed = isContentCollapsed(path, slot);
       const hasChildren = (slots[slot] ?? []).length > 0;
@@ -266,8 +309,8 @@ export function EditorPanel() {
               <Button
                 variant="dense"
                 data-editor-window={`slot: ${slot}`}
-                aria-label={`${collapsed ? 'expand' : 'collapse'} the ${slot} slot`}
-                label={collapsed ? 'expand' : 'collapse'}
+                aria-label={`${collapsed ? "expand" : "collapse"} the ${slot} slot`}
+                label={collapsed ? "expand" : "collapse"}
                 onClick={() => toggleContent(path, slot)}
               />
             ) : undefined
@@ -282,7 +325,12 @@ export function EditorPanel() {
   function removeButton(path: Step[]): React.ReactNode {
     return (
       <span className="EditorPanel__remove">
-        <Button variant="dense" data-editor-remove label="remove" onClick={() => controller.editor.remove(path)} />
+        <Button
+          variant="dense"
+          data-editor-remove
+          label="remove"
+          onClick={() => controller.editor.remove(path)}
+        />
       </span>
     );
   }
@@ -292,7 +340,11 @@ export function EditorPanel() {
   // bottom border) while dragged; the hole it leaves is where it lands. An
   // empty slot offers charcell's own place and drop rows while a node is
   // picked up or dragged.
-  function renderNodes(parent: NodePath, slot: string, nodes: EditorNode[]): React.ReactNode {
+  function renderNodes(
+    parent: NodePath,
+    slot: string,
+    nodes: EditorNode[],
+  ): React.ReactNode {
     const listId = `${pathKey(parent)}#${slot}`;
     lists.current.set(listId, { parent, slot });
     return (
@@ -311,11 +363,11 @@ export function EditorPanel() {
           );
           return (
             <LiftContext.Provider value={dragging}>
-              {node.kind === 'text'
+              {node.kind === "text"
                 ? renderText(path, node.value, grip)
-                : node.kind === 'html'
+                : node.kind === "html"
                   ? renderHtmlNode(path, node, grip)
-                  : node.kind === 'opaque'
+                  : node.kind === "opaque"
                     ? renderOpaque(path, node.fill, grip)
                     : renderElement(path, node.component, node.props, grip)}
             </LiftContext.Provider>
@@ -327,7 +379,11 @@ export function EditorPanel() {
 
   // A plain HTML tag (e.g. `<p>`/`<section>` wrappers): a tag picker and no
   // props, its default slot's window, and the add dialog.
-  function renderHtmlNode(path: Step[], node: Extract<EditorNode, { kind: 'html' }>, gripNode?: React.ReactNode): React.ReactNode {
+  function renderHtmlNode(
+    path: Step[],
+    node: Extract<EditorNode, { kind: "html" }>,
+    gripNode?: React.ReactNode,
+  ): React.ReactNode {
     const options = nodeSlots(controller.catalog, node);
     return (
       <NodeFrame>
@@ -336,18 +392,24 @@ export function EditorPanel() {
           <span className="EditorPanel__label">html tag</span>
           <Select
             value={node.tag}
-            onChange={(tag) => controller.editor.replace(path, { ...node, tag })}
+            onChange={(tag) =>
+              controller.editor.replace(path, { ...node, tag })
+            }
             // A story file may author a tag outside the picker's list - keep the
             // select truthful by prepending the node's actual tag.
-            options={(htmlTags.includes(node.tag) ? htmlTags : [node.tag, ...htmlTags]).map(
-              (tag) => ({ value: tag, label: tag }),
-            )}
+            options={(htmlTags.includes(node.tag)
+              ? htmlTags
+              : [node.tag, ...htmlTags]
+            ).map((tag) => ({ value: tag, label: tag }))}
           />
           {removeButton(path)}
         </div>
         {renderSlots(path, options)}
         <div className="EditorPanel__add">
-          <EditorAddDialog slots={options} onAdd={(slot, child) => addChild(path, slot, child)} />
+          <EditorAddDialog
+            slots={options}
+            onAdd={(slot, child) => addChild(path, slot, child)}
+          />
         </div>
       </NodeFrame>
     );
@@ -357,12 +419,16 @@ export function EditorPanel() {
   // source the editor cannot author, so it is locked - labeled with its kind,
   // moved or removed like any node, and saved back verbatim. The React body
   // stands in for all three targets.
-  function renderOpaque(path: Step[], fill: OpaqueFill, gripNode?: React.ReactNode): React.ReactNode {
+  function renderOpaque(
+    path: Step[],
+    fill: OpaqueFill,
+    gripNode?: React.ReactNode,
+  ): React.ReactNode {
     const summary =
-      fill.kind === 'scoped'
-        ? `(${fill.parameters.join(', ')}) => ${fill.react}`
-        : fill.kind === 'part'
-          ? `${fill.name}({ ${fill.parameters.join(', ')} }) => ${fill.react}`
+      fill.kind === "scoped"
+        ? `(${fill.parameters.join(", ")}) => ${fill.react}`
+        : fill.kind === "part"
+          ? `${fill.name}({ ${fill.parameters.join(", ")} }) => ${fill.react}`
           : fill.react;
     return (
       <NodeFrame>
@@ -384,7 +450,10 @@ export function EditorPanel() {
 
   // What the story renders beside the root, before or after it: locked, as
   // the story gives it, outside the root's content, so no edit reaches it.
-  function renderBeside(where: 'before' | 'after', fill: AroundFill): React.ReactNode {
+  function renderBeside(
+    where: "before" | "after",
+    fill: AroundFill,
+  ): React.ReactNode {
     const summary = besideSummary(fill);
     return (
       <NodeFrame>
@@ -402,7 +471,11 @@ export function EditorPanel() {
     );
   }
 
-  function renderText(path: Step[], value: string, gripNode?: React.ReactNode): React.ReactNode {
+  function renderText(
+    path: Step[],
+    value: string,
+    gripNode?: React.ReactNode,
+  ): React.ReactNode {
     return (
       <NodeFrame key={pathKey(path)}>
         <div className="EditorPanel__row">
@@ -413,7 +486,9 @@ export function EditorPanel() {
             type="text"
             aria-label="text"
             value={value}
-            onChange={(event) => controller.editor.setText(path, event.target.value)}
+            onChange={(event) =>
+              controller.editor.setText(path, event.target.value)
+            }
           />
           {removeButton(path)}
         </div>
@@ -424,9 +499,9 @@ export function EditorPanel() {
   return (
     <SortableGroup onMove={onMove}>
       <div className="EditorPanel" data-preview-editor>
-        {around?.before && renderBeside('before', around.before)}
+        {around?.before && renderBeside("before", around.before)}
         {renderElement([], state.root, rootProps)}
-        {around?.after && renderBeside('after', around.after)}
+        {around?.after && renderBeside("after", around.after)}
       </div>
     </SortableGroup>
   );
@@ -436,21 +511,21 @@ export function EditorPanel() {
  *  as `<name>`, and a raw fill's or a part's React body. */
 function besideSummary(fill: AroundFill): string {
   switch (fill.kind) {
-    case 'text':
+    case "text":
       return fill.value;
-    case 'html':
-      return `<${fill.tag}>${fill.children && fill.children.kind !== 'scoped' ? besideSummary(fill.children) : ''}`;
-    case 'element':
-      return `<${fill.component}>${fill.children && fill.children.kind !== 'scoped' ? besideSummary(fill.children) : ''}`;
-    case 'fragment':
+    case "html":
+      return `<${fill.tag}>${fill.children && fill.children.kind !== "scoped" ? besideSummary(fill.children) : ""}`;
+    case "element":
+      return `<${fill.component}>${fill.children && fill.children.kind !== "scoped" ? besideSummary(fill.children) : ""}`;
+    case "fragment":
       return fill.children
-        .filter((child): child is AroundFill => child.kind !== 'scoped')
+        .filter((child): child is AroundFill => child.kind !== "scoped")
         .map(besideSummary)
-        .join(' ');
-    case 'raw':
+        .join(" ");
+    case "raw":
       return fill.react;
-    case 'part':
-      return `${fill.name}({ ${fill.parameters.join(', ')} })`;
+    case "part":
+      return `${fill.name}({ ${fill.parameters.join(", ")} })`;
   }
 }
 
@@ -466,10 +541,12 @@ function NodeFrame(props: { children: React.ReactNode }) {
     <Frame
       as="div"
       quiet
-      borderEnd={lifted ? 'double' : undefined}
-      borderBottom={lifted ? 'double' : undefined}
+      borderEnd={lifted ? "double" : undefined}
+      borderBottom={lifted ? "double" : undefined}
     >
-      <LiftContext.Provider value={false}>{props.children}</LiftContext.Provider>
+      <LiftContext.Provider value={false}>
+        {props.children}
+      </LiftContext.Provider>
     </Frame>
   );
 }

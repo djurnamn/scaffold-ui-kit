@@ -1,13 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, extname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, extname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
-import * as sass from 'sass';
+import * as sass from "sass";
 
-import { resolveExport } from './package-exports';
+import { resolveExport } from "./package-exports";
 
 /** The importers a kit's Sass compiles with. */
-export type KitSassImporters = NonNullable<sass.Options<'sync'>['importers']>;
+export type KitSassImporters = NonNullable<sass.Options<"sync">["importers"]>;
 
 /**
  * The Sass importers every compile of a kit's stylesheets uses: one that
@@ -33,7 +33,7 @@ export type KitSassImporters = NonNullable<sass.Options<'sync'>['importers']>;
  */
 export function kitSassImporters(
   kitDirectory: string,
-  packageDirectories: readonly string[] = []
+  packageDirectories: readonly string[] = [],
 ): KitSassImporters {
   const importers = [kitDirectory, ...packageDirectories]
     .map((directory) => kitPackageImporter(directory))
@@ -56,10 +56,10 @@ export interface KitPackageImporter {
  *   no package.
  */
 export function kitPackageImporter(
-  kitDirectory: string
+  kitDirectory: string,
 ): KitPackageImporter | undefined {
   const kitPackage = readKitPackage(kitDirectory);
-  if (typeof kitPackage.name !== 'string') {
+  if (typeof kitPackage.name !== "string") {
     return undefined;
   }
   const prefix = `pkg:${kitPackage.name}`;
@@ -69,23 +69,23 @@ export function kitPackageImporter(
         return null;
       }
       const rest = url.slice(prefix.length);
-      if (rest !== '' && !rest.startsWith('/')) {
+      if (rest !== "" && !rest.startsWith("/")) {
         return null;
       }
       // The subpath as written, then the variants Dart Sass tries for an
       // extensionless one: the extensions, the partial, the index files.
-      const subpath = rest === '' ? '.' : `.${rest}`;
+      const subpath = rest === "" ? "." : `.${rest}`;
       let fallback: string | undefined;
       for (const candidate of subpathCandidates(subpath)) {
         const [target] = resolveExport(
           kitPackage.exports,
           candidate,
-          SASS_CONDITIONS
+          SASS_CONDITIONS,
         );
         if (target === undefined || !isStylesheetTarget(kitDirectory, target)) {
           continue;
         }
-        if (extname(target) === '' || existsSync(join(kitDirectory, target))) {
+        if (extname(target) === "" || existsSync(join(kitDirectory, target))) {
           return pathToFileURL(join(kitDirectory, target));
         }
         if (candidate === subpath) fallback = target;
@@ -106,10 +106,10 @@ export function kitPackageImporter(
  * each of those also without an extension.
  */
 function subpathCandidates(subpath: string): string[] {
-  if (subpath === '.' || extname(subpath) !== '') {
+  if (subpath === "." || extname(subpath) !== "") {
     return [subpath];
   }
-  const slash = subpath.lastIndexOf('/');
+  const slash = subpath.lastIndexOf("/");
   const directory = subpath.slice(0, slash);
   const name = subpath.slice(slash + 1);
   // Each variant also without an extension, for an export pattern that
@@ -128,10 +128,10 @@ function subpathCandidates(subpath: string): string[] {
 }
 
 /** The export conditions Dart Sass resolves `pkg:` URLs under, in order. */
-const SASS_CONDITIONS = ['sass', 'style', 'default'] as const;
+const SASS_CONDITIONS = ["sass", "style", "default"] as const;
 
 /** The extensions of a stylesheet Sass loads. */
-const STYLESHEET_EXTENSIONS = ['.scss', '.sass', '.css'];
+const STYLESHEET_EXTENSIONS = [".scss", ".sass", ".css"];
 
 /**
  * Whether an export target is a stylesheet Sass can load: a file with a
@@ -145,7 +145,7 @@ function isStylesheetTarget(kitDirectory: string, target: string): boolean {
   if (STYLESHEET_EXTENSIONS.includes(extension)) {
     return true;
   }
-  if (extension !== '') {
+  if (extension !== "") {
     return false;
   }
   const path = join(kitDirectory, target);
@@ -156,7 +156,7 @@ function isStylesheetTarget(kitDirectory: string, target: string): boolean {
       existsSync(`${path}${stylesheetExtension}`) ||
       existsSync(join(directory, `_${name}${stylesheetExtension}`)) ||
       existsSync(join(path, `index${stylesheetExtension}`)) ||
-      existsSync(join(path, `_index${stylesheetExtension}`))
+      existsSync(join(path, `_index${stylesheetExtension}`)),
   );
 }
 
@@ -164,12 +164,12 @@ function readKitPackage(kitDirectory: string): {
   name?: unknown;
   exports?: unknown;
 } {
-  const packagePath = join(kitDirectory, 'package.json');
+  const packagePath = join(kitDirectory, "package.json");
   if (!existsSync(packagePath)) {
     return {};
   }
   try {
-    return JSON.parse(readFileSync(packagePath, 'utf8'));
+    return JSON.parse(readFileSync(packagePath, "utf8"));
   } catch {
     return {};
   }

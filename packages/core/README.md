@@ -3,8 +3,8 @@
 Scaffold framework-agnostic UI kits powered by
 [js-template-engine](https://www.npmjs.com/package/js-template-engine):
 define components once as typed data templates and build them for React,
-Vue, Svelte, and annotated reference HTML - with BEM and Tailwind styling as
-configurable extensions.
+Vue, Svelte, and annotated reference HTML - with BEM, SUIT CSS and Tailwind
+styling as configurable extensions.
 
 A kit created by scaffold-ui-kit is an npm package with a single source of
 truth in `src/components/`, built output per target in `dist/<target>/`,
@@ -21,9 +21,16 @@ npm run preview   # builds the kit and serves it; npm run build without the prev
 ```
 
 The first command runs `initialize`, the default command. It asks for the
-targets (`react`, `vue`, `svelte`, `html`), the styling extensions (`bem`, `tailwind`, or none), whether to include the
-example components, and whether to set up the preview. Every choice can also
-be passed as a flag for non-interactive use:
+targets (`react`, `vue`, `svelte`, `html`), the styling extensions (`bem`, `suit`, `tailwind`, or none), whether to include the
+example components, and whether to set up the preview. Every example names
+its nodes under `naming`, which each convention writes as its own classes,
+keeps its rules as style objects on its nodes, and gives each value of the
+Button's `variant` prop an arm under `variants` with the modifier's rule. The
+examples also carry the literal BEM classes, so a kit with no naming
+convention renders the same classes; a kit styled with `suit` and not `bem`
+gets examples without them, named by SUIT CSS alone (`Button`,
+`Button--secondary`, `Card-header`). Every choice can also be passed as a
+flag for non-interactive use:
 
 ```bash
 npx scaffold-ui-kit initialize my-ui-kit --targets react,vue --styling bem --no-examples
@@ -85,7 +92,11 @@ A kit with the `svelte` target builds in Svelte's legacy mode (`export let`,
 A kit styled with Tailwind also gets an `add.notes` line, which tells a
 consumer to make sure their Tailwind build scans the directory `add` copies
 components into, and example components styled with utilities alone, with no
-style block.
+style block: the ones every button has on its node, and each `variant`
+value's on its arm. Converted to CSS (`tailwind: { output: 'styles' }`),
+each arm's utilities become the rule of the modifier class a naming
+convention writes for it, or, in a kit without one, of a generated
+attribute the arm sets while it holds.
 
 Each scripted target's framework goes under `peerDependencies`, at the range
 its generated components need: `"react": "^19.0.0"`, `"vue": "^3.5.0"`,
@@ -128,8 +139,11 @@ framework yet.
 
    For `react` the unlinked component files are
    `"./react/unlinked/*": "./dist/react/*.tsx"`. A kit styled with Tailwind
-   classes has no stylesheets to link, and writes only the barrel and
-   `"./vue/*": "./dist/vue/*"`, or `"./react/*": "./dist/react/*.tsx"`.
+   classes has no stylesheets to link, and writes the barrel,
+   `"./vue/*": "./dist/vue/*"` (or `"./react/*": "./dist/react/*.tsx"`) and
+   `"./vue/*.css": "./dist/vue/*.css"`, which reaches the stylesheet each
+   component gets once its utilities convert to CSS (`tailwind.output:
+   'styles'` with `stylesheetPlacement: 'separate-file'`).
    Under the `partial`
    ownership `initialize` writes, where a consumer can leave a piece such as
    a stylesheet in the package and import it from there, a built piece no export reaches fails the
@@ -142,7 +156,7 @@ framework yet.
 4. Run `npm run build`, which writes `dist/<target>/`.
 
 Dropping a target is step 1 alone: the next build removes its output. In a
-kit built into [one package per target](#one-package-per-target), drop the
+kit built into [one package per target](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/one-package-per-target.md), drop the
 target from `packages` too; the build then leaves that package's files in
 place, with a warning, since the package may be published on its own.
 
@@ -202,6 +216,96 @@ imports: [
 ],
 ```
 
+### Styles in a stylesheet
+
+A component can keep its styles in a stylesheet beside its template in
+place of style objects on the nodes: `card.styles.css`, `card.styles.scss`,
+`card.styles.sass` or `card.styles.less` beside `card.ts`.
+
+```
+src/components/
+├── card.ts
+└── card.styles.css
+```
+
+```css
+.card {
+  padding: 1rem;
+}
+.card--large {
+  padding: 2rem;
+}
+.card__title {
+  margin: 0;
+}
+```
+
+`build` attaches each rule to the node its selector names before it renders
+the template, by the classes the kit's styling gives the nodes (a `naming`
+written by `bem`, or literal classes), so the component builds the same in
+every target, stylesheet placement and stylesheet language. `.card--large`
+goes to the variant arm or conditional class that adds `card--large`,
+`.card:hover` and `@media` blocks nest on the node, and rules for no node
+(`@keyframes`, `:root`) become the component's own CSS. An SCSS or Less
+file is compiled first, against the kit's `loadPaths`, and a Sass file
+resolves the kit's own `pkg:` URLs as a template's styles do; Less needs
+the `less` package installed in the kit.
+
+A template has one such file, and a node takes its styles from one source:
+a node styled both in the template and in the stylesheet is an error of
+the template, as is a rule naming a class no node carries, and a pair of
+rules the build would write in an order that could change which one wins.
+A kit with a `stylingLayer` takes a stylesheet with at most one cascade
+layer of its own. The build reports all of these with the template's other
+errors. The
+[stylesheet loader](https://github.com/djurnamn/js-template-engine/tree/main/packages/stylesheet-loader)
+documents how a rule finds its node.
+
+### Start from existing HTML
+
+A component that exists as static HTML and a stylesheet can be imported
+into the kit as a template to finish:
+
+```bash
+npx scaffold-ui-kit import card.html --stylesheet card.css
+```
+
+The command writes `src/components/card.ts` and, beside it,
+`card.styles.css`, the stylesheet exactly as given, which the build
+attaches as above. Where a rule of it cannot be attached to a node, such as
+a rule for a class no element carries, nothing is attached: the whole
+stylesheet is kept in the template's `style` as written, no stylesheet file
+is written, and the report gives each reason. The classes are read
+back as names with the kit's own naming convention and its options (the
+`bem` or `suit` block and `naming`), so the template builds to the classes
+the HTML has; a class the convention does not write stays a class. A kit
+without a naming convention keeps every class as written. `--styles inline`
+writes the rules into the template as style objects, and `--name` names the
+component, which is otherwise named after the file.
+
+Static HTML holds no props, events, conditions, iteration or slots, so the
+template has none. The command prints what it guessed and what is left,
+each with the path of its node, and `--report` writes that as
+`card.import.md` beside the template. A modifier with a rule in the
+stylesheet and no element carrying it is written as a variant with an empty
+condition, and the build fails at it until the condition is written. An
+existing template or stylesheet of the component is not overwritten without
+`--force`.
+
+The import checks its result as the kit builds it, in the kit's
+`stylingLayer`. A stylesheet whose rules sit in one `@layer` block of that
+layer is read without the block, which the build writes again; one with
+other layers of its own is refused. A `style` attribute becomes the node's
+style where that renders the same, and is otherwise left out and listed.
+An SCSS, Sass or Less stylesheet is compiled with the kit's load paths and
+its `pkg:` URLs, also when the file lies outside the kit.
+
+Comments and `{{ }}` text in the HTML stay comments and text. To import the
+html output of a build, the engine's own annotated HTML, pass
+`--engine-annotations`: its marker comments and placeholders are then read
+as the conditions, loops, slots, events and expressions they stand for,
+each listed in the report.
+
 ## Build
 
 ```bash
@@ -231,7 +335,7 @@ dist/
 ```
 
 The manifest describes the build for the kit's consumer command (see
-[The kit manifest](#the-kit-manifest)).
+[The kit manifest](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/kit-manifest.md)).
 
 Each template is validated once, before any target renders it: a template
 that breaks the format's rules is reported once, every violation on its own
@@ -265,10 +369,11 @@ warning. It tells its own files by a record it keeps in
 `node_modules/.cache/scaffold-ui-kit/build-record.json`, so files a kit puts in `dist/` itself are
 left alone, and so is a built file edited since. A build that fails removes
 nothing, so a component that failed keeps its last good files, and the
-`index.ts` barrels and `_index.scss` keep naming them beside every component
+`index.ts` barrels and the `_index.scss` or `_index.css` stylesheet index
+keep naming them beside every component
 this build made, with a warning, as long as those files are there.
 
-Configured styling extensions (BEM, Tailwind) contribute their classes to
+Configured styling extensions (BEM, SUIT CSS, Tailwind) contribute their classes to
 every target's output. Targets, styling and the stylesheet placement live in
 the kit configuration, `scaffold-ui-kit.ts`, which `initialize` writes:
 
@@ -295,130 +400,16 @@ can be any module type the build loads, `.ts`, `.mts`, `.cts`, `.js`, `.mjs`
 or `.cjs`, or `.json`. A kit configured in `scaffold-ui-kit.config.json` is
 still read, with a warning naming the file to move to, until 3.0.0.
 
-Optional keys are listed below. A key the configuration does not take, at
-the top level or inside `add`, `stylingLayer` or an extension's block, fails
-the build with its path and the keys allowed there, so a misspelled key
-cannot be ignored silently. In `scaffold-ui-kit.config.json` a top-level key it does not
-take is a warning instead, and ignored. `$schema`, for an editor that
-checks a JSON configuration against a schema, is taken anywhere. `preview` holds the settings of
-[@scaffold-ui-kit/preview](https://www.npmjs.com/package/@scaffold-ui-kit/preview),
-which checks them.
-
-- `stylesheetPlacement` (`inline` | `in-file` | `separate-file`, default
-  `in-file`) - where each component's stylesheet goes: `style` attributes,
-  the component's own file (a `<style>` element or an SFC style block), or
-  a stylesheet beside the component. `separate-file` suits a kit best:
-  under `in-file`, a React component renders its `<style>` element with
-  every instance.
-- `stylingLanguage` (`css` | `scss`, default `css`) - `scss` emits nested
-  SCSS; the `react` and `html` targets need
-  `stylesheetPlacement: 'separate-file'` under it.
-  A build that emits SCSS sheets (`separate-file`) also writes
-  `dist/<target>/_index.scss`, a sorted `@use` of every component sheet of
-  that target, so a kit stylesheet that takes them all (an aggregate, a
-  per-theme bundle) writes `@use "<path to dist>/react";` and the list
-  follows the components. Under a `stylingLayer` with an `order` it writes
-  `dist/<target>/_layer-order.scss` beside them too, the module every sheet
-  loads first (see `stylingLayer`).
-- `loadPaths` (an array of directories relative to the kit root) - sass load
-  paths for resolving `@use`/`@include` in component styles: under
-  `stylingLanguage: 'css'` the kit can author SCSS helpers (mixins,
-  functions, `$variables`) and still emit any stylesheet placement, the
-  engine expanding them to plain CSS at build.
-- `stylesheetLink` (`component` | `none` | `both`, default `component`) -
-  `none` emits each `<Name>.css` and links it from nowhere, so a consumer of
-  the kit decides how the styles are loaded: one aggregate stylesheet,
-  per-component imports, or a build of its own. `both` publishes each
-  component linked and unlinked from one build (see
-  [Linked and unlinked components](#linked-and-unlinked-components)).
-  `none` and `both` need `stylesheetPlacement: 'separate-file'`.
-- `compiledStylesheetDirectory` (a directory relative to the kit root,
-  default `dist/stylesheets`) - where the build writes each component's
-  stylesheet compiled to CSS when it is the same on every target: the sheet
-  a linked module imports, and the one a consumer who owns a component but
-  not its stylesheet imports from the package. The build compiles the
-  sheets under `stylesheetLink: 'both'` or a declared partial ownership (see
-  [The kit manifest](#the-kit-manifest)). A sheet that differs between
-  targets is written per target instead: into `linked/` under
-  `stylesheetLink: 'both'`, beside its source otherwise. Needs
-  `stylesheetPlacement: 'separate-file'` and `stylingLanguage: 'scss'`: only
-  SCSS sheets are compiled, and a `css` kit's sheets are already CSS, so the
-  build refuses the key there rather than ignore it. In a kit built into
-  packages it is relative to the styles package.
-- `packages` - builds each scripted target into a package of its own,
-  beside a package of stylesheets (see
-  [One package per target](#one-package-per-target)).
-- `stylingLayer` (a layer name, or `{ "name": "...", "order": ["..."],
-"owned": "..." }`) - wraps each emitted stylesheet's rules in that cascade
-  layer, so a component holds the same cascade position however a consumer
-  takes its styles. `order` declares the full layer order ahead of the
-  wrapper, which a kit shipping one stylesheet per component has nowhere
-  else to state. In an `scss` kit the order is a generated module,
-  `_layer-order.scss`, holding only the `@layer` order statement, written
-  into every directory the build writes component sheets into, or under
-  `in-file` and `inline` beside the Vue and Svelte components whose style
-  blocks load it; each loads it ahead of its other loads
-  (`@use './layer-order' as *;`), so the
-  statement compiles first whatever those modules emit - a mixins module
-  that emits rules inside one of the layers would otherwise declare that
-  layer first and reverse the order. A consumer who copies a sheet gets the
-  module beside it (see the `add` package), and a stylesheet of the kit's
-  own that `@use`s a target's `_index.scss` gets the statement first through
-  the sheets. Every stylesheet the build compiles to CSS states the order
-  first as well, once. `owned` names the layer a stylesheet a consumer copies
-  moves its rules to, so their edited copy wins over the kit's own rules; it
-  needs `order`, which has to list it after `name`.
-- `bem` - the BEM extension's options, taken when `styling` lists `bem`:
-  `elementSeparator` (default `__`) and `modifierSeparator` (default `--`);
-  `mode` (`literal` | `runtime`, default `literal`), where `runtime` renders
-  BEM classes as [`use-bem`](https://www.npmjs.com/package/use-bem)
-  `bem(...)` calls for the scripted targets instead of literal strings; and
-  `importSource` (default `use-bem`), the package providing `bem(...)` -
-  add `use-bem` to the kit's dependencies when you use `mode: 'runtime'`.
-- `tailwind` - the Tailwind extension's options, taken when `styling` lists
-  `tailwind`: `output` (`classes` | `styles`, default `classes`), set to
-  `styles` to convert the Tailwind utilities to plain CSS at build time, so
-  the output needs no Tailwind build of its own; `darkSelector` (a
-  selector), which with `output: 'styles'` writes `dark:` utilities under
-  this selector instead of `@media (prefers-color-scheme: dark)` - a
-  selector without `&` names a state of the page's root element,
-  `'[data-mode="dark"]'` becoming `:where(:root:is([data-mode="dark"])) &`,
-  which adds no specificity and which a preview option with
-  `apply: { type: 'root-attribute', attribute: 'data-mode' }` turns on, so
-  the preview shows the kit's dark styles, while a selector with `&` is
-  used as written, with the specificity it spells, and a list has `&` in
-  every member or in none (the Tailwind extension's README has the
-  details); and `convertStyles` (`true` | `false`, default `false`), the
-  inverse of `output: 'styles'`, converting each component's authored
-  `style` into Tailwind utility classes.
-- `svelte` - the Svelte extension's options, taken when `targets` lists
-  `svelte`: `mode` (`legacy` | `runes`, default `legacy`), where `runes`
-  builds the `svelte` target as Svelte 5 runes components (`$props()`,
-  snippets and `{@render}`, `onevent` attributes) in place of the classic
-  `export let`, `<slot>`, and `on:event` shape. Svelte 5 is the floor for
-  both modes: legacy output can hold TypeScript in markup, which Svelte 4
-  does not compile.
-- `add` - the shared modules the components import, what the kit's consumer
-  command says after a copy, the name of a consumer's settings file, and how
-  consumers may own the components; see
-  [Publish and consume](#publish-and-consume).
-- `parts` (an object of component names to lists of part names) - the
-  parts of each compound whose root has no template, such as a
-  [hand-written driver](#hand-written-drivers), by root name:
-  `"parts": { "DashboardShell": ["DashboardShellHeader"] }`. A root with a
-  template lists its parts in the template instead, and naming one here
-  fails the build, as does naming a root that is not a component of the kit.
-
-A block for an extension the kit does not apply is an error, as is an
-option set under both a block and its deprecated flat key.
-
-Deprecated keys, still read with a build warning and removed in 3.0.0:
-`stylingStrategy` is read as `stylesheetPlacement`; `bemElementSeparator`,
-`bemModifierSeparator`, `bemMode` and `bemImportSource` as the `bem` block's
-options; `tailwindOutput`, `tailwindDarkSelector` and `tailwindConvertStyles`
-as the `tailwind` block's; and `svelteMode` as `svelte.mode`.
-`scriptingStrategy` and `scriptingLanguage` have no effect: no target's
-output contains a script.
+Optional keys set where the stylesheets go and how they are written
+(`stylesheetPlacement`, `stylingLanguage`, `stylingNesting`,
+`stylingClassScope`, `loadPaths`, `stylesheetLink`,
+`compiledStylesheetDirectory`, `stylingLayer`, `baseStylesheet`), how the
+kit is delivered (`packages`, `stylings`, `defaultStyling`,
+`stylesheetStyling`, `add`, `parts`), and each extension's options (`bem`,
+`suit`, `naming`, `tailwind`, `svelte`). A key the configuration does not
+take fails the build with its path and the keys allowed there.
+[Kit configuration](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/kit-configuration.md) describes every key and its
+default.
 
 ## Hand-written drivers
 
@@ -442,14 +433,15 @@ all, and the target's barrel re-exports it beside the generated components - so 
 consumer imports both `Toast` and `ToastVisual` from the one target entry.
 Drivers belong to the scripted targets; `src/drivers/html/` is ignored. A driver whose file
 name collides with a generated component, or with a file the build writes
-itself - `index.ts`, `_index.scss` for a target with SCSS sheets (except
-under `packages`, where the index goes to the styles package), and under
+itself - `index.ts`, `_index.scss` for a target with SCSS sheets and
+`_index.css` for one with CSS sheets (except under `packages`, where the
+index goes to the styles package), and under
 `stylesheetLink: 'both'` `unlinked/index.ts` and anything in `linked/` -
 fails the build rather than overwriting it.
 
 A driver that is a compound's root, with parts of its own, has no template to
 list them in; the kit configuration's `parts` lists them instead (see
-[The kit manifest](#the-kit-manifest)).
+[The kit manifest](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/kit-manifest.md)).
 
 The kit's `tsconfig.json` checks everything under `src/`, so a kit that
 adds a `.tsx` driver adds `@types/react` to its `devDependencies` for its
@@ -526,7 +518,10 @@ add: {
 ```
 
 Each `shared` entry names a file or directory in the kit (`source`, which
-has to be in the package's `files`; one that does not exist is a warning,
+has to be in the package's `files`, since the consumer command copies it
+from the published package: the build warns about one `files` leaves out,
+of the kit or of one styling, naming the entry to add, such as
+`"src/styles/theme.css"`; one that does not exist is a warning,
 and the build leaves it out), the name a consumer's settings place and own
 it by (`name`, default: the source's base name without its extension; a
 default another module's name already takes is derived from the whole source
@@ -562,127 +557,11 @@ declares.
 ### The kit manifest
 
 `build` writes `dist/scaffold-ui-kit-manifest.json`, which is all the kit's
-consumer command reads of the kit besides its `package.json`. It names the
-version of `scaffold-ui-kit` that wrote it, the kit and its targets, the
-stylings the components are built with (each styling extension's name and
-its `classKind`, `semantic` for BEM and `utility` for Tailwind), the `bem`,
-`tailwind` and `svelte` blocks of the extensions in use with every default
-filled in, the kit's `stylesheetLink`, `stylingLanguage`,
-`stylesheetPlacement` and `loadPaths`, and per component its kebab-case
-name, its compound membership, and its built files per target: the
-component module (or the html page), the stylesheet the build emitted, that
-stylesheet compiled to CSS, under `stylesheetLink: 'both'` its linked
-module, and the helper modules it reaches through relative imports (a
-hand-written driver's), each with the imports it makes and the specifier
-the kit's `exports` publish it under. It also lists the shared modules with
-their files, the excluded ones left out. A
-specifier is bare, such as `my-ui-kit/styles`: a consumer tool writing a
-stylesheet's `@use` of it adds `pkg:`, and a copied stylesheet that keeps
-a `pkg:` URL compiles only in a project whose Sass build has a package
-importer, such as Dart Sass's `NodePackageImporter`. `scaffold-ui-kit`
-exports the manifest's type, `KitManifest`, beside `KIT_MANIFEST_FORMAT`
-(the format this release writes, `1`) and `KIT_MANIFEST_PATH`. The manifest
-has to be in the package's `files`; a `files` list that leaves it out fails
-the build of a kit that declares its ownership, and is a warning otherwise.
-
-A consumer can own part of a component: the component without its
-stylesheet, importing the kit's compiled CSS for it, or the stylesheet
-without the component, importing the component from the package. So every
-piece a consumer can leave in the package has to be reachable through
-`exports`: each scripted target's component modules and compiled
-stylesheets, and each shared module's modules and stylesheets. A shared
-module's other files, such as fonts and images, need no export: nobody
-imports them on their own, so they travel with the stylesheets that
-reference them through `url(...)`, copied with a copied stylesheet and left
-in the package with one that stays there. Where several exports reach a
-file, the most specific wins: an exact path, then the pattern with the
-longer part before its `*`. The manifest records `"partial"` only when
-every such piece has a specifier, and a piece without one is always copied
-with its owner.
-
-`add.ownership` says how a kit's consumers may own its components:
-
-- `"partial"` - a consumer may own part of a component, and a piece no
-  export reaches fails the build, with an export that would reach it:
-
-  ```
-  package.json: error: no export reaches dist/react/Button.tsx, dist/react/Card.tsx; for example, add "./react/*": "./dist/react/*.tsx" to "exports"
-  ```
-
-  Under `stylesheetLink: 'both'` the example puts the unlinked component
-  under `/unlinked/` (`"./react/unlinked/*": "./dist/react/*.tsx"`), beside
-  the linked module the target's barrel exports; the names are the kit's to
-  choose. A separate-file kit that links each component to its own
-  stylesheet (`stylesheetLink: "component"`) is warned: a consumer who owns
-  only a stylesheet imports the package's component, which loads the kit's
-  sheet beside their copy. `"both"` lets them import the component
-  unlinked.
-
-- `"full"` - its consumers copy every piece of a component, and the build
-  requires no export per piece, as for a kit that exports only its barrels.
-- Left out, the build records `"partial"` when every piece has a
-  specifier, and `"full"` otherwise, warning of each piece no export
-  reaches and going on; declaring `"partial"` turns those warnings into
-  errors. An `scss` kit's sheets are compiled for consumers only under
-  `stylesheetLink: 'both'` or a declared `"partial"`, so a kit that
-  declares neither is recorded as `"full"`, with a warning saying so.
-
-A kit scaffolded by `initialize` declares `"ownership": "partial"` and
-exports its components and stylesheets this way:
-
-```json
-{
-  "exports": {
-    "./react": "./dist/react/index.ts",
-    "./react/unlinked": "./dist/react/unlinked/index.ts",
-    "./react/unlinked/*": "./dist/react/*.tsx",
-    "./react/*": "./dist/react/linked/*.ts",
-    "./react/*.css": "./dist/react/*.css",
-    "./vue": "./dist/vue/index.ts",
-    "./vue/unlinked": "./dist/vue/unlinked/index.ts",
-    "./vue/unlinked/*": "./dist/vue/*",
-    "./vue/*": "./dist/vue/linked/*.ts",
-    "./vue/*.css": "./dist/vue/*.css"
-  }
-}
-```
-
-`./<target>/<Name>` brings the component's stylesheet with it and
-`./<target>/unlinked/<Name>` leaves it to the consumer. A kit that later
-moves to `stylingLanguage: 'scss'` also exports what the build compiles, as
-the build's error names.
-
-The html target always copies whole, as a page has no module to import.
-
-A template's style preamble can load a stylesheet the kit itself publishes
-by its `pkg:` URL, the URL a consumer's copy of the stylesheet loads it by
-while the styles stay in the package:
-
-```ts
-style: '@use "pkg:my-ui-kit/styles/tokens" as *;',
-```
-
-Every Sass compile the build runs - the engine's under
-`stylingLanguage: 'css'` and the build's own compiled stylesheets - resolves
-the kit's own `pkg:my-ui-kit/...` URLs through its `package.json`
-`exports` (`"./styles/*": "./src/styles/*.scss"` here), under the `sass`,
-`style` and `default` conditions as Sass reads them and only to a
-stylesheet, trying the variants Dart Sass tries for a URL without an
-extension (the stylesheet extensions, the `_` partial, and `index` and
-`_index`), and every other `pkg:` URL with Sass's package importer, from
-the kit's `node_modules`. A consumer who copies such a stylesheet and leaves
-the styles in the package needs that package importer in their own Sass
-build.
-Under `stylingLanguage: 'scss'` the emitted sheet keeps the URL as written.
-`scaffold-ui-kit` exports the importers as `kitSassImporters(kitDirectory)`
-for a tool that compiles the kit's Sass itself.
-
-A compound's root lists its parts in its template's `parts`, such as
-`parts: ['DialogTrigger', 'DialogContent']`; a root with no template, such
-as a hand-written driver, lists them in the kit configuration's `parts`
-instead. The manifest records `parts` on the root and `partOf` on each
-part, a hand-written driver included. A part has to be one of the kit's
-components and belongs to one compound, and the build fails otherwise.
+consumer command reads of the kit besides its `package.json`.
+[The kit manifest](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/kit-manifest.md) describes what it records, how
+`add.ownership` and the package's `exports` let a consumer own part of a
+component, `pkg:` URLs in a style preamble, compound parts and
+`stylesheetDependencies`.
 
 ### Linked and unlinked components
 
@@ -711,7 +590,8 @@ dist/stylesheets/
 
 A linked module links the stylesheet of every component it renders, the
 ones it composes first, so a `Button` that renders an `IconLabel` brings
-both. Under `stylingLanguage: 'scss'` the build compiles each sheet with
+both. The `baseStylesheet` comes first, and each component's
+`stylesheetDependencies` ahead of its own sheet. Under `stylingLanguage: 'scss'` the build compiles each sheet with
 sass against `loadPaths`, so neither export needs sass on the consumer's
 side. A sheet that compiles to the same CSS on every scripted target is
 written once, minified, to `dist/stylesheets` or the directory
@@ -747,111 +627,28 @@ warns about it.
 
 The `html` target has no modules to import: each page links its compiled
 stylesheet, the shared copy when the sheet is the same as the scripted
-targets', so a browser can open it. `add` copies from the components either
+targets', after the base stylesheet and the sheets of what it depends on,
+so a browser can open it. `add` copies from the components either
 way and links each copy to the stylesheet copied beside it, unless asked not
 to.
 
+### Several stylings
+
+A kit can deliver its components in more than one styling, such as BEM
+classes with a stylesheet and Tailwind utility classes, built from the same
+templates, and its consumers choose the styling they copy.
+[Several stylings](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/several-stylings.md) covers the `stylings`
+configuration, the build's `dist/<styling>/<target>/` layout and its
+exports, the manifest, and adding a second styling to a kit that has one.
+
 ### One package per target
 
-A kit is one package by default, with every target under a subpath
-(`my-ui-kit/react`, `my-ui-kit/vue`). Its `package.json` cannot say what a
-consumer of one framework needs, so it can list each framework only as an
-optional peer. `packages` builds each scripted target into a package of
-its own instead, beside a package that holds the stylesheets:
-
-<!-- example: scaffold-packages-configuration -->
-```ts
-import { defineKit } from 'scaffold-ui-kit';
-
-export default defineKit({
-  name: 'acme',
-  targets: ['react', 'vue', 'svelte'],
-  styling: ['bem'],
-  stylesheetPlacement: 'separate-file',
-  stylingLanguage: 'scss',
-  stylesheetLink: 'both',
-  loadPaths: ['../styles/src'],
-  packages: {
-    react: { name: '@acme/react', directory: '../react' },
-    vue: { name: '@acme/vue', directory: '../vue' },
-    svelte: { name: '@acme/svelte', directory: '../svelte' },
-    styles: { name: '@acme/styles', directory: '../styles' },
-  },
-  add: {
-    shared: [
-      { name: 'scripts', source: 'src/scripts' },
-      { name: 'styles', source: '../styles/src/styles' },
-    ],
-  },
-});
-```
-
-The package names are any names: `@acme/react`, `acme-react` and
-`acme-ui-react` all work. Each directory is relative to the kit root, and no
-two may overlap. The kit root, where the configuration and the templates
-live, stays a package of its own (`@acme/core`, say): the framework-free
-modules the components import, such as scripts and configuration. `name` is
-the kit's name, which its consumers' settings file and commands take.
-
-The build then:
-
-- writes each target's components, barrels and linked modules into its
-  package's `dist/`, and nothing into the kit root's `dist/`;
-- writes every component stylesheet into the styles package: once, into
-  `compiledStylesheetDirectory` beside its compiled CSS, when every target
-  emits it the same, else into `dist/<target>/` there, where each target's
-  `_index.scss` goes too, with a `_layer-order.scss` in each directory that
-  gets a sheet under a `stylingLayer` with an `order`;
-- links each linked module to its compiled stylesheet by the specifier the
-  styles package's `exports` publish it under
-  (`import '@acme/styles/stylesheets/Button.css'`), and fails, suggesting
-  the export, when none reaches it;
-- writes the fields of each target package's `package.json` it owns:
-  `exports` (the barrel and each component under `./<Name>`; under
-  `stylesheetLink: 'both'`, `./<Name>` is the linked module and the unlinked
-  barrel and components sit under `./unlinked`), `files`, `type`,
-  `sideEffects`, `bin`,
-  `dependencies`, `peerDependencies`, and the version, which is the kit
-  root's. Every other field is the kit author's and kept, and a missing
-  `package.json` is created;
-- writes a manifest and the consumer command into each target package, so a
-  consumer runs `npx @acme/react add button` with no target to choose. The
-  command is named `<kit>-<target>` (`acme-react`), so two installed
-  targets never take each other's.
-
-A target package depends on the kit root's package at its exact version and
-on every other package its components import, at the range the kit root's
-`package.json` lists for it (in `dependencies`, `devDependencies` or
-`peerDependencies`); an import it does not list fails the build. Its peers
-are its framework, at the range the generated components need (React 19,
-Vue 3.5, Svelte 5, or Svelte 5.20 in runes mode), and the styles package at
-the exact version, so one copy of the stylesheets is installed beside every
-target. A target's own `dependencies` and `peerDependencies` take
-precedence:
-
-<!-- example: scaffold-packages-target -->
-```ts
-react: {
-  name: '@acme/react',
-  directory: '../react',
-  dependencies: { '@zag-js/react': '1.44.0' },
-},
-```
-
-A `workspace:` range already written for another package of the kit is
-kept, for a workspace whose package manager links them that way. The styles
-package's own `sideEffects` has to keep its stylesheets, or a bundler drops
-the linked modules' stylesheet imports; the build fails on one that leaves
-them out.
-
-The kit root's and the styles package's `package.json` are written by hand:
-their `exports` publish the shared modules and stylesheets, and the build
-checks that every piece a consumer can leave in a package is reached, as it
-does for a single package, and that each package's `files` publishes what
-the target packages point at. A shared module's `source` and a load path
-may lie in any of the packages. `packages` covers the scripted targets: it
-needs `stylesheetLink` of `both` or `none`, and a kit with the `html` target
-stays one package.
+`packages` builds each scripted target into a package of its own, beside a
+package that holds the stylesheets, so each package's `package.json` says
+what a consumer of one framework needs.
+[One package per target](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/one-package-per-target.md) covers the
+configuration, what the build writes into each package, and the
+dependencies and peers it gives them.
 
 ## Testing and helpers
 
@@ -871,8 +668,12 @@ included. A kit that does neither does not need it.
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `scaffold-ui-kit initialize [project-name]` | Scaffold a kit project (default command; `init` is a deprecated alias)                                                 |
 | `scaffold-ui-kit build`                     | Render every template into `dist/<target>/`, and keep `bin/add.mjs` and the kit's `@scaffold-ui-kit/add` range current |
+| `scaffold-ui-kit import <file.html>`        | Write a component template into `src/components/` from static HTML and its stylesheet, for a person to finish          |
 
 `initialize` flags: `--targets <names>`, `--styling <names|none>`,
+`--styling-class-scope <global|module>` (`module` scaffolds a CSS Modules
+kit: `stylingClassScope: 'module'`, each stylesheet linked by its own
+component, and full ownership for `add`),
 `--examples` / `--no-examples`, `--preview` / `--no-preview`,
 `--configuration <path>`, `-d, --directory <path>`. `--configuration` writes
 the kit configuration to that path in the kit, a `.ts`, `.mts`, `.cts`,
@@ -885,6 +686,10 @@ the kit configuration to that path in the kit, a `.ts`, `.mts`, `.cts`,
 in place of the one the kit gives, relative to the directory the command
 runs in. `initialize --configuration` takes a path relative to the new kit's
 root instead, and refuses the name `scaffold-ui-kit.config.json`.
+
+`import` flags: `--stylesheet <path>`, `--name <name>`,
+`--styles <sibling|inline>`, `--select <selector>`, `--report`, `--force`,
+`--engine-annotations`, `--configuration <path>`. See [Start from existing HTML](#start-from-existing-html).
 
 ## License
 

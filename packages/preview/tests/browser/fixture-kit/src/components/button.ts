@@ -4,27 +4,27 @@
 // framework pane shows and the html pane, running no behavior, never does,
 // and calls its `onPress` event with its text and `onActivate` with the click.
 export default {
-  type: 'component',
-  name: 'Button',
+  type: "component",
+  name: "Button",
   props: {
     // Events: the preview's events view records each call, one with the
     // button's text and one with the click itself.
-    onPress: { type: '(label: string) => void' },
-    onActivate: { type: '(event: MouseEvent) => void' },
+    onPress: { type: "(label: string) => void" },
+    onActivate: { type: "(event: MouseEvent) => void" },
   },
   children: [
     {
-      type: 'element',
-      tag: 'button',
-      attributes: { class: ['FixtureButton'], type: 'button' },
+      type: "element",
+      tag: "button",
+      attributes: { class: ["FixtureButton"], type: "button" },
       events: [
         {
-          name: 'click',
+          name: "click",
           handler:
             "(event) => (event.currentTarget.setAttribute('data-pressed', ''), onPress?.(event.currentTarget.textContent), onActivate?.(event))",
         },
       ],
-      children: [{ type: 'slot' }],
+      children: [{ type: "slot" }],
     },
   ],
 };

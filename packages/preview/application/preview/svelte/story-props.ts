@@ -9,14 +9,14 @@
 // same content, as each message from the host does, is the same value: the
 // host compares values the same way.
 
-import { stableStringify } from '../../../src/controller/editor-tree';
+import { stableStringify } from "../../../src/controller/editor-tree";
 import {
   isPlainData,
   PendingWriteBacks,
   withEventRecorders,
   withWriteBacks,
   type PreviewWriteBack,
-} from '../../../src/protocol';
+} from "../../../src/protocol";
 
 /** A prop's value in a box, so it stays the value it is: a `$state` record
  *  wraps an array or plain object in a proxy of its own, a class instance not. */
@@ -46,11 +46,11 @@ export function storyProps(given: GivenProps): Record<string, unknown> {
     {},
     {
       get: (_, key) =>
-        typeof key === 'string' ? given[key]?.value : undefined,
-      has: (_, key) => typeof key === 'string' && key in given,
+        typeof key === "string" ? given[key]?.value : undefined,
+      has: (_, key) => typeof key === "string" && key in given,
       ownKeys: () => Reflect.ownKeys(given),
       getOwnPropertyDescriptor: (_, key) =>
-        typeof key === 'string' && key in given
+        typeof key === "string" && key in given
           ? {
               value: given[key].value,
               enumerable: true,
@@ -58,7 +58,7 @@ export function storyProps(given: GivenProps): Record<string, unknown> {
               writable: true,
             }
           : undefined,
-    }
+    },
   );
 }
 
@@ -73,9 +73,9 @@ export function storyProps(given: GivenProps): Record<string, unknown> {
 export function sameValue(previous: unknown, next: unknown): boolean {
   if (Object.is(previous, next)) return true;
   return (
-    typeof previous === 'object' &&
+    typeof previous === "object" &&
     previous !== null &&
-    typeof next === 'object' &&
+    typeof next === "object" &&
     next !== null &&
     isPlainData(previous) &&
     isPlainData(next) &&
@@ -93,7 +93,7 @@ export function sameValue(previous: unknown, next: unknown): boolean {
  */
 export function setStoryProps(
   given: GivenProps,
-  next: Record<string, unknown>
+  next: Record<string, unknown>,
 ): void {
   for (const key of Object.keys(given)) if (!(key in next)) delete given[key];
   for (const [key, value] of Object.entries(next))
@@ -132,7 +132,7 @@ export interface StorySettings {
  */
 export function paneProps(
   given: GivenProps,
-  target: Window = window
+  target: Window = window,
 ): {
   setStory: (props: Record<string, unknown>, settings?: StorySettings) => void;
   setProps: (props: Record<string, unknown>, answers?: number) => void;
@@ -148,15 +148,15 @@ export function paneProps(
           settings.events,
           target,
           settings.mount,
-          pending
+          pending,
         ),
         settings.bindings,
         (prop, value) => {
           pending.wrote(prop, value);
           if (prop in given && !sameValue(given[prop].value, value))
             given[prop] = new GivenProp(value);
-        }
-      )
+        },
+      ),
     );
   }
   return {

@@ -3,16 +3,16 @@
 // they reference are given addresses the development server or the static
 // build serves.
 
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import type { PreviewContext } from './context.js';
-import type { ShellPage, ShellPageMarkup } from './shell.js';
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { PreviewContext } from "./context.js";
+import type { ShellPage, ShellPageMarkup } from "./shell.js";
 
 /** The host page shipped with the preview, which a shell's page is written
  *  into. */
 export const HOST_PAGE = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  '../application/index.html'
+  "../application/index.html",
 );
 
 /** A shell's page, worked out: what goes where in the host page. */
@@ -49,8 +49,8 @@ export interface ShellPageTarget {
  *   cannot be loaded.
  */
 export async function loadShellPage(
-  context: Pick<PreviewContext, 'shellPageAbsolute' | 'importModule'>,
-  target: ShellPageTarget
+  context: Pick<PreviewContext, "shellPageAbsolute" | "importModule">,
+  target: ShellPageTarget,
 ): Promise<ResolvedShellPage | undefined> {
   const modulePath = context.shellPageAbsolute;
   if (modulePath === undefined) return undefined;
@@ -64,24 +64,24 @@ export async function loadShellPage(
     return fail(`could not be loaded: ${(error as Error).message}`);
   }
   const page = loaded?.default as ShellPage | undefined;
-  if (typeof page !== 'object' || page === null || Array.isArray(page)) {
+  if (typeof page !== "object" || page === null || Array.isArray(page)) {
     return fail(
-      'must default-export a shell page, as defineShellPage({ head, root }) gives.'
+      "must default-export a shell page, as defineShellPage({ head, root }) gives.",
     );
   }
   const unknown = Object.keys(page).filter(
-    (key) => key !== 'head' && key !== 'root'
+    (key) => key !== "head" && key !== "root",
   );
   if (unknown.length > 0) {
     return fail(
-      `has the unknown key '${unknown[0]}'; a shell page takes head and root.`
+      `has the unknown key '${unknown[0]}'; a shell page takes head and root.`,
     );
   }
   const assetDirectories = new Set<string>();
   const asset = (file: string): string => {
-    if (typeof file !== 'string' || !isAbsolute(file)) {
+    if (typeof file !== "string" || !isAbsolute(file)) {
       return fail(
-        `called asset(${JSON.stringify(file)}); asset takes a file's absolute path.`
+        `called asset(${JSON.stringify(file)}); asset takes a file's absolute path.`,
       );
     }
     assetDirectories.add(dirname(file));
@@ -97,37 +97,37 @@ export async function loadShellPage(
         .map((segment, index) =>
           index === 0 && /^[A-Za-z]:$/.test(segment)
             ? segment
-            : encodeURI(segment).replace(/#/g, '%23').replace(/\?/g, '%3F')
+            : encodeURI(segment).replace(/#/g, "%23").replace(/\?/g, "%3F"),
         );
-      const path = segments.join('/');
-      return `/@fs${path.startsWith('/') ? '' : '/'}${path}`;
+      const path = segments.join("/");
+      return `/@fs${path.startsWith("/") ? "" : "/"}${path}`;
     }
     // The build takes the file relative to the page.
     const fromPage = relative(dirname(target.hostPage), file);
     if (isAbsolute(fromPage)) {
       return fail(
-        `called asset(${JSON.stringify(file)}), a file on another drive than the preview, which the static build cannot reach.`
+        `called asset(${JSON.stringify(file)}), a file on another drive than the preview, which the static build cannot reach.`,
       );
     }
-    return fromPage.split(sep).join('/');
+    return fromPage.split(sep).join("/");
   };
   const markup = async (
-    name: 'head' | 'root',
-    part: ShellPageMarkup | undefined
+    name: "head" | "root",
+    part: ShellPageMarkup | undefined,
   ): Promise<string> => {
-    if (part === undefined) return '';
-    if (typeof part !== 'string' && typeof part !== 'function') {
+    if (part === undefined) return "";
+    if (typeof part !== "string" && typeof part !== "function") {
       return fail(`has a '${name}' that is neither markup nor a function.`);
     }
-    const given = typeof part === 'function' ? await part({ asset }) : part;
-    if (typeof given !== 'string') {
+    const given = typeof part === "function" ? await part({ asset }) : part;
+    if (typeof given !== "string") {
       return fail(`has a '${name}' function that gave no markup.`);
     }
     return given.trim();
   };
   return {
-    head: await markup('head', page.head),
-    root: await markup('root', page.root),
+    head: await markup("head", page.head),
+    root: await markup("root", page.root),
     assetDirectories: [...assetDirectories],
   };
 }

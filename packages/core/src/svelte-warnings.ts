@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 
-import type { SvelteMode } from './configuration';
-import type { DiagnosticSeverity } from './diagnostics';
+import type { SvelteMode } from "./configuration";
+import type { DiagnosticSeverity } from "./diagnostics";
 
 /** What the Svelte compiler says of one emitted component, one line. */
 export interface SvelteWarning {
@@ -25,7 +25,7 @@ export interface SvelteWarning {
  */
 export type SvelteWarningCheck = (
   source: string,
-  filename: string
+  filename: string,
 ) => SvelteWarning[];
 
 /** The part of `svelte/compiler` the check uses. */
@@ -33,7 +33,7 @@ interface SvelteCompiler {
   VERSION?: string;
   compile(
     source: string,
-    options: Record<string, unknown>
+    options: Record<string, unknown>,
   ): {
     warnings: Array<{
       code: string;
@@ -63,7 +63,7 @@ interface SvelteCompiler {
  */
 export function createSvelteWarningCheck(
   kitDirectory: string,
-  mode: SvelteMode = 'legacy'
+  mode: SvelteMode = "legacy",
 ): SvelteWarningCheck | undefined {
   const manifest = svelteManifestOf(resolve(kitDirectory));
   if (manifest === undefined) {
@@ -72,12 +72,12 @@ export function createSvelteWarningCheck(
   let compiler: SvelteCompiler;
   try {
     // Through the package's own name, so its exports pick the entry.
-    compiler = createRequire(manifest)('svelte/compiler') as SvelteCompiler;
+    compiler = createRequire(manifest)("svelte/compiler") as SvelteCompiler;
   } catch {
     return undefined;
   }
-  const major = Number.parseInt(compiler.VERSION ?? '', 10);
-  if (!(major >= 5) || typeof compiler.compile !== 'function') {
+  const major = Number.parseInt(compiler.VERSION ?? "", 10);
+  if (!(major >= 5) || typeof compiler.compile !== "function") {
     return undefined;
   }
   return (source, filename) => {
@@ -85,10 +85,10 @@ export function createSvelteWarningCheck(
       const { warnings } = compiler.compile(withoutPreprocessedStyles(source), {
         filename,
         generate: false,
-        runes: mode === 'runes',
+        runes: mode === "runes",
       });
       return warnings.map((warning) => ({
-        severity: 'warning',
+        severity: "warning",
         code: warning.code,
         message: firstLine(warning.message),
         line: warning.start?.line,
@@ -104,8 +104,8 @@ export function createSvelteWarningCheck(
       };
       return [
         {
-          severity: 'error',
-          code: failure.code ?? 'compile_error',
+          severity: "error",
+          code: failure.code ?? "compile_error",
           message: `the Svelte compiler could not compile the component: ${firstLine(failure.message ?? String(error))}`,
           line: failure.start?.line,
           column:
@@ -124,7 +124,7 @@ export function createSvelteWarningCheck(
 function svelteManifestOf(kitDirectory: string): string | undefined {
   let directory = kitDirectory;
   for (;;) {
-    const manifest = join(directory, 'node_modules', 'svelte', 'package.json');
+    const manifest = join(directory, "node_modules", "svelte", "package.json");
     if (existsSync(manifest)) {
       return manifest;
     }
@@ -146,11 +146,11 @@ function withoutPreprocessedStyles(source: string): string {
   return source.replace(
     /(<style\b[^>]*\blang\s*=[^>]*>)([\s\S]*?)(<\/style>)/g,
     (_match, opening: string, content: string, closing: string) =>
-      `${opening}${content.replace(/[^\n]/g, '')}${closing}`
+      `${opening}${content.replace(/[^\n]/g, "")}${closing}`,
   );
 }
 
 /** A compiler message's first line, without its documentation link. */
 function firstLine(message: string): string {
-  return message.split('\n')[0].trim();
+  return message.split("\n")[0].trim();
 }

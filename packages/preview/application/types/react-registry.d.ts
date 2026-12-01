@@ -3,7 +3,7 @@
 // and what the React pane spells a story's props with. The scratch module is
 // a placeholder holding an empty `registry` alone until the editor's first
 // edit, so its other exports may be absent.
-import type { ReactNode } from 'react';
+import type { ReactNode } from "react";
 
 export declare const registry: Record<
   string,

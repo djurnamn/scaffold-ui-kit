@@ -6,13 +6,13 @@ export type RenderProps = Record<string, unknown>;
 
 /** The class every slot fill's element carries, so a fill is easy to find in
  *  rendered markup. */
-export const SLOT_FILL_CLASS = 'SlotFill';
+export const SLOT_FILL_CLASS = "SlotFill";
 
 // What tells a fill from a prop that merely looks like one. Registered
 // symbols, so a fill still counts when a test runner loads this module twice.
-const SLOT_FILL_BRAND = Symbol.for('@scaffold-ui-kit/testing/slot-fill');
+const SLOT_FILL_BRAND = Symbol.for("@scaffold-ui-kit/testing/slot-fill");
 const SCOPED_SLOT_FILL_BRAND = Symbol.for(
-  '@scaffold-ui-kit/testing/scoped-slot-fill'
+  "@scaffold-ui-kit/testing/scoped-slot-fill",
 );
 
 /** Content for a slot, made by {@link slot}; an object of the same fields is
@@ -79,14 +79,14 @@ export function scopedSlot(binding: string, text: string): ScopedSlotFill {
 /** Whether a prop's value is a {@link slot} fill. */
 export function isSlotFill(value: unknown): value is SlotFill {
   return (
-    typeof value === 'object' && value !== null && SLOT_FILL_BRAND in value
+    typeof value === "object" && value !== null && SLOT_FILL_BRAND in value
   );
 }
 
 /** Whether a prop's value is a {@link scopedSlot} fill. */
 export function isScopedSlotFill(value: unknown): value is ScopedSlotFill {
   return (
-    typeof value === 'object' &&
+    typeof value === "object" &&
     value !== null &&
     SCOPED_SLOT_FILL_BRAND in value
   );
@@ -119,15 +119,15 @@ export function partitionProps(props: RenderProps): PartitionedProps {
 
 /** Whether a value is a record of attributes to spread. */
 function isRecord(value: unknown): value is RenderProps {
-  return Object.prototype.toString.call(value) === '[object Object]';
+  return Object.prototype.toString.call(value) === "[object Object]";
 }
 
 /** A value named by its kind, for an error message. */
 function describeValue(value: unknown): string {
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
-  if (Array.isArray(value)) return 'an array';
-  if (typeof value === 'object') return 'an object that is not a record';
+  if (value === null) return "null";
+  if (value === undefined) return "undefined";
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "object") return "an object that is not a record";
   return `a ${typeof value}`;
 }
 
@@ -135,8 +135,8 @@ function describeValue(value: unknown): string {
 function describeKeys(scope: unknown): string {
   const keys = isRecord(scope) ? Object.keys(scope) : [];
   return keys.length > 0
-    ? `The scope's keys are ${keys.join(', ')}.`
-    : 'The scope has no keys.';
+    ? `The scope's keys are ${keys.join(", ")}.`
+    : "The scope has no keys.";
 }
 
 /**
@@ -151,18 +151,18 @@ function describeKeys(scope: unknown): string {
  */
 export function scopedFillAttributes(
   fill: ScopedSlotFill,
-  scope: unknown
+  scope: unknown,
 ): RenderProps {
   const binding = fill.scopedSlotBinding;
   if (!isRecord(scope) || !(binding in scope)) {
     throw new Error(
-      `scopedSlot('${binding}') names a binding the slot's scope does not have. ${describeKeys(scope)}`
+      `scopedSlot('${binding}') names a binding the slot's scope does not have. ${describeKeys(scope)}`,
     );
   }
   const value = scope[binding];
   if (!isRecord(value)) {
     throw new Error(
-      `scopedSlot('${binding}') spreads a record onto its button, and the scope's ${binding} is ${describeValue(value)}. ${describeKeys(scope)}`
+      `scopedSlot('${binding}') spreads a record onto its button, and the scope's ${binding} is ${describeValue(value)}. ${describeKeys(scope)}`,
     );
   }
   const attributes = { ...value };
@@ -180,7 +180,7 @@ export function slotFillMarkup(text: string): string {
 /** Escape text for an HTML text node. */
 function escapeText(text: string): string {
   return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }

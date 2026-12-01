@@ -2,12 +2,12 @@
 // serializer spells it.
 
 const NAMED_REFERENCES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
+  amp: "&",
+  lt: "<",
+  gt: ">",
   quot: '"',
   apos: "'",
-  nbsp: ' ',
+  nbsp: " ",
 };
 
 /**
@@ -22,15 +22,15 @@ export function decodeCharacterReferences(text: string): string {
   return text.replace(
     /&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
     (whole, body: string) => {
-      if (body[0] === '#') {
-        const hexadecimal = body[1] === 'x' || body[1] === 'X';
+      if (body[0] === "#") {
+        const hexadecimal = body[1] === "x" || body[1] === "X";
         const codePoint = Number.parseInt(
           body.slice(hexadecimal ? 2 : 1),
-          hexadecimal ? 16 : 10
+          hexadecimal ? 16 : 10,
         );
         return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : whole;
       }
       return NAMED_REFERENCES[body.toLowerCase()] ?? whole;
-    }
+    },
   );
 }

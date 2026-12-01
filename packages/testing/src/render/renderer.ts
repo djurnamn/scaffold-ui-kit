@@ -1,16 +1,16 @@
 // A kit's components rendered by name in each target it hands a loader for.
 
-import type { Host, HostComponent, RenderOptions } from './host.js';
-import { renderReact } from './react.js';
-import type { RenderProps } from './slots.js';
-import { renderSvelte, svelteHost } from './svelte.js';
-import { renderVue } from './vue.js';
+import type { HostComponent, RenderOptions } from "./host.js";
+import { renderReact } from "./react.js";
+import type { RenderProps } from "./slots.js";
+import { renderSvelte, svelteHost } from "./svelte.js";
+import { renderVue } from "./vue.js";
 
 /** A target the renderer renders on the server. */
-export type Target = 'react' | 'vue' | 'svelte';
+export type Target = "react" | "vue" | "svelte";
 
 /** The targets, in the order {@link Renderer.renderAll} renders them. */
-export const TARGETS: readonly Target[] = ['react', 'vue', 'svelte'];
+export const TARGETS: readonly Target[] = ["react", "vue", "svelte"];
 
 /**
  * Resolves one of a kit's components by its export name: the React component
@@ -36,23 +36,23 @@ export interface Renderer {
     target: Target,
     name: string,
     props?: RenderProps,
-    options?: RenderOptions
+    options?: RenderOptions,
   ): Promise<string>;
   /** Render a component in every target the kit handed a loader for. */
   renderAll(
     name: string,
     props?: RenderProps,
-    options?: RenderOptions
+    options?: RenderOptions,
   ): Promise<Partial<Record<Target, string>>>;
 }
 
 /** The error for a target the renderer does not render. */
 function notARenderTarget(target: string): Error {
-  const targets = `The targets are ${TARGETS.join(', ')}`;
+  const targets = `The targets are ${TARGETS.join(", ")}`;
   return new Error(
-    target === 'html'
+    target === "html"
       ? `html is not a render target. ${targets}; storySource from @scaffold-ui-kit/preview renders the html.`
-      : `${target} is not a render target. ${targets}.`
+      : `${target} is not a render target. ${targets}.`,
   );
 }
 
@@ -71,14 +71,14 @@ export function renderComponent(
   target: Target,
   component: unknown,
   props: RenderProps = {},
-  options: RenderOptions<HostComponent> = {}
+  options: RenderOptions<HostComponent> = {},
 ): Promise<string> {
   switch (target) {
-    case 'react':
+    case "react":
       return renderReact(component, props, options);
-    case 'vue':
+    case "vue":
       return renderVue(component, props, options);
-    case 'svelte':
+    case "svelte":
       return renderSvelte(component, props, options);
     default:
       return Promise.reject(notARenderTarget(target));
@@ -117,7 +117,7 @@ export function createRenderer(loaders: ComponentLoaders): Renderer {
     const loader = loaders[target];
     if (!loader) {
       return Promise.reject(
-        new Error(`No loader was given for the ${target} target.`)
+        new Error(`No loader was given for the ${target} target.`),
       );
     }
     const key = `${target}:${name}`;
@@ -126,7 +126,7 @@ export function createRenderer(loaders: ComponentLoaders): Renderer {
       found = loader(name).then((resolved) => {
         if (resolved === undefined || resolved === null) {
           throw new Error(
-            `The ${target} loader resolved no component named ${name}.`
+            `The ${target} loader resolved no component named ${name}.`,
           );
         }
         return resolved;
@@ -142,7 +142,7 @@ export function createRenderer(loaders: ComponentLoaders): Renderer {
     target: Target,
     name: string,
     props: RenderProps = {},
-    options: RenderOptions = {}
+    options: RenderOptions = {},
   ): Promise<string> {
     const resolved = await component(target, name);
     const host = options.host
@@ -159,7 +159,7 @@ export function createRenderer(loaders: ComponentLoaders): Renderer {
     async load(...names) {
       await Promise.all([
         ...targets.flatMap((target) =>
-          names.map((name) => component(target, name))
+          names.map((name) => component(target, name)),
         ),
         ...(loaders.svelte ? [svelteHost()] : []),
       ]);

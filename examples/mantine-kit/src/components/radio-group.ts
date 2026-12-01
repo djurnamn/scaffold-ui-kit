@@ -2,18 +2,22 @@ import { defineTemplate } from '@js-template-engine/types';
 import {
   SIZE_TYPE,
   part,
-  restOverrides,
   stylesApiProps,
   when,
 } from '../template-helpers/kit';
 
-const ROOT_STYLE = {
-  '--input-font-size': { $expression: '`var(--mk-font-size-${size})`' },
+// The root's layout, and the font size it computes from `size`. The root
+// spreads `withoutClass(rest)` and its class list ends with
+// `consumerClass(rest)`, after the classes a styling gives it, so the layout
+// converts to utilities in the utility styling like every other part's style.
+// The consumer's style, which the spread carries, merges after the root's own.
+const ROOT = part('root', {
   display: 'flex',
   flexDirection: 'column',
   gap: '0.25rem',
   fontSize: 'var(--input-font-size)',
-};
+  '--input-font-size': { $expression: '`var(--mk-font-size-${size})`' },
+});
 
 /**
  * Modeled on Mantine's Radio.Group: a compound root. It owns the two-way `value` and hands the current value,
@@ -26,6 +30,9 @@ export default defineTemplate({
   parts: ['Radio'],
   description:
     'A group of `Radio` parts with label, description and error. Controlled with `value` + `onChange` (`v-model`, `bind:value`), or uncontrolled with `defaultValue`. Every radio inside shares one `name`, so arrow keys move between them.',
+  imports: [
+    "import { consumerClass, withoutClass } from '@scaffold-ui-kit/helpers/runtime';",
+  ],
   rest: { tag: 'div' },
   props: {
     value: {
@@ -77,17 +84,17 @@ export default defineTemplate({
     react: {
       imports: [
         "import { createContext } from 'react';",
-        'export const RadioGroupContext = createContext<{ selected: string | undefined; select: (value: string) => void; name: string | undefined }>({ selected: undefined, select: () => {}, name: undefined });',
+        'export const RadioGroupContext = createContext<{ selected: string | undefined; select: (value: string) => void; name: string | undefined; invalid: boolean }>({ selected: undefined, select: () => {}, name: undefined, invalid: false });',
       ],
     },
     vue: {
       model: 'value',
       imports: [
         "import { provide, type InjectionKey, type Ref } from 'vue';",
-        "export const radioGroupKey: InjectionKey<{ selected: Readonly<Ref<string>>; select: (value: string) => void; readonly name: string }> = Symbol('radio-group');",
+        "export const radioGroupKey: InjectionKey<{ selected: Readonly<Ref<string>>; select: (value: string) => void; readonly name: string; readonly invalid: boolean }> = Symbol('radio-group');",
       ],
       script:
-        'provide(radioGroupKey, { selected, select, get name() { return groupName.value; } });',
+        'provide(radioGroupKey, { selected, select, get name() { return groupName.value; }, get invalid() { return Boolean(error); } });',
     },
     svelte: {
       imports: [
@@ -96,7 +103,7 @@ export default defineTemplate({
         "export const radioGroupKey = Symbol('radio-group');",
       ],
       script:
-        'setContext(radioGroupKey, { selected: toStore(() => selected), select, get name() { return groupName; } });',
+        'setContext(radioGroupKey, { selected: toStore(() => selected), select, get name() { return groupName; }, get invalid() { return Boolean(error); } });',
     },
   },
   children: [
@@ -106,7 +113,10 @@ export default defineTemplate({
         react: {
           tag: 'RadioGroupContext',
           attributes: {
-            value: { $expression: '{ selected, select, name: groupName }' },
+            value: {
+              $expression:
+                '{ selected, select, name: groupName, invalid: Boolean(error) }',
+            },
           },
         },
       },
@@ -114,12 +124,9 @@ export default defineTemplate({
         {
           type: 'element',
           tag: 'div',
-          extensions: {
-            bem: { block: 'mk-radio-group' },
-            ...restOverrides('mk-radio-group', 'root', ROOT_STYLE),
-          },
+          naming: {},
           attributes: {
-            $spread: { $expression: 'rest' },
+            $spread: { $expression: 'withoutClass(rest)' },
             role: 'radiogroup',
             'aria-labelledby': { $expression: 'label ? labelId : undefined' },
             'aria-describedby': {
@@ -127,19 +134,15 @@ export default defineTemplate({
                 "[description ? descriptionId : '', error ? errorId : ''].filter(Boolean).join(' ') || undefined",
             },
             'aria-invalid': { $expression: 'error ? true : undefined' },
-            ...part('root', ROOT_STYLE),
+            class: [...ROOT.class, { $expression: 'consumerClass(rest)' }],
+            style: ROOT.style,
           },
-          conditionalAttributes: [
-            {
-              condition: 'error',
-              attributes: { class: ['mk-radio-group--error'] },
-            },
-          ],
+          variants: [{ condition: 'error', modifier: 'error' }],
           children: [
             when('label', {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'label' } },
+              naming: { part: 'label' },
               attributes: {
                 id: { $expression: 'labelId' },
                 ...part('label', { fontWeight: 500 }),
@@ -149,7 +152,7 @@ export default defineTemplate({
                 when('withAsterisk', {
                   type: 'element',
                   tag: 'span',
-                  extensions: { bem: { element: 'required' } },
+                  naming: { part: 'required' },
                   attributes: {
                     'aria-hidden': 'true',
                     ...part('required', {
@@ -164,7 +167,7 @@ export default defineTemplate({
             when('description', {
               type: 'element',
               tag: 'p',
-              extensions: { bem: { element: 'description' } },
+              naming: { part: 'description' },
               attributes: {
                 id: { $expression: 'descriptionId' },
                 ...part('description', {
@@ -178,7 +181,7 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'options' } },
+              naming: { part: 'options' },
               attributes: {
                 ...part('options', {
                   display: 'flex',
@@ -192,7 +195,7 @@ export default defineTemplate({
             when('error', {
               type: 'element',
               tag: 'p',
-              extensions: { bem: { element: 'error' } },
+              naming: { part: 'error' },
               attributes: {
                 id: { $expression: 'errorId' },
                 ...part('error', {

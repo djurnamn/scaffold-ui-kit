@@ -26,20 +26,23 @@ export default defineTemplate({
             'relative w-full rounded-lg border px-4 py-3 text-sm grid has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] grid-cols-[0_1fr] has-[>svg]:gap-x-3 gap-y-0.5 items-start [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
         },
       },
-      conditionalAttributes: [
+      variants: [
         {
-          condition: "variant === 'default'",
-          attributes: { class: ['bg-card', 'text-card-foreground'] },
-        },
-        {
-          condition: "variant === 'destructive'",
-          attributes: {
-            class: [
-              'text-destructive',
-              'bg-card',
-              '[&>svg]:text-current',
-              '*:data-[slot=alert-description]:text-destructive/90',
-            ],
+          prop: 'variant',
+          values: {
+            default: {
+              extensions: {
+                tailwind: { classes: 'bg-card text-card-foreground' },
+              },
+            },
+            destructive: {
+              extensions: {
+                tailwind: {
+                  classes:
+                    'text-destructive bg-card [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/90',
+                },
+              },
+            },
           },
         },
       ],
@@ -56,6 +59,7 @@ export default defineTemplate({
                   type: 'element',
                   tag: 'div',
                   attributes: { 'data-slot': 'alert-title' },
+                  naming: { part: 'title' },
                   extensions: {
                     tailwind: {
                       classes:
@@ -72,6 +76,7 @@ export default defineTemplate({
           type: 'element',
           tag: 'div',
           attributes: { 'data-slot': 'alert-description' },
+          naming: { part: 'description' },
           extensions: {
             tailwind: {
               classes:

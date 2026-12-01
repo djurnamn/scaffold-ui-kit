@@ -91,6 +91,7 @@ export default defineTemplate({
                     "(event) => { const isNowOpen = (event.currentTarget as HTMLDetailsElement).open; setOpenValues((values) => isNowOpen ? (values.includes(item.value) ? values : type === 'single' ? [item.value] : [...values, item.value]) : values.filter((value) => value !== item.value)); }",
                 },
               ],
+              naming: { part: 'item' },
               extensions: {
                 tailwind: {
                   classes: [
@@ -120,6 +121,7 @@ export default defineTemplate({
                       $expression: 'item.disabled ? true : undefined',
                     },
                   },
+                  naming: { part: 'trigger' },
                   extensions: {
                     tailwind: {
                       classes: [
@@ -159,6 +161,7 @@ export default defineTemplate({
                         'stroke-linecap': 'round',
                         'stroke-linejoin': 'round',
                       },
+                      naming: { part: 'icon' },
                       extensions: {
                         tailwind: {
                           classes: [
@@ -187,6 +190,7 @@ export default defineTemplate({
                   type: 'element',
                   tag: 'div',
                   attributes: { 'data-slot': 'accordion-content' },
+                  naming: { part: 'content' },
                   extensions: {
                     tailwind: { classes: ['pt-0', 'pb-4', 'text-sm'] },
                   },

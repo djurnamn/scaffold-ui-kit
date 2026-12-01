@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import Field from './Field.vue';
+import Field from "./Field.vue";
 
-const state = 'open';
-const node = 'icon-1';
+const state = "open";
+const node = "icon-1";
 </script>
 
 <template>

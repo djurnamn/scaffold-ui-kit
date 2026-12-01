@@ -6,7 +6,8 @@ Part of the [@scaffold-ui-kit/preview](../README.md) documentation.
 [charcell](https://www.npmjs.com/package/charcell)'s terminal look:
 
 - a top bar with the kit and its version, the kit's own settings (the `kit`
-  group), and two groups of toggles: the views, `navigation`, then `scenario`,
+  group), first among them the `styling` select of a kit delivered in
+  several stylings, and two groups of toggles: the views, `navigation`, then `scenario`,
   `output`, `code` and `events`, the stage's four rows, and the targets, its
   columns;
 - the navigation, the kit's components and views, one tab stop moved through

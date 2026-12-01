@@ -5,7 +5,7 @@
     "verbatimModuleSyntax": true
   },
   "include": [
-    "dist/svelte/**/*",
+    "dist/*/svelte/**/*",
     "preview/FormControls.svelte",
     "preview/modules.d.ts"
   ]

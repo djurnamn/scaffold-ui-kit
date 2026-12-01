@@ -10,8 +10,8 @@
 // it taken out before it shows, and a form's submission is stopped, as
 // globals.ts stops a link's navigation. While the next markup is printed the
 // pane keeps what it shows; a story with none shows why.
-import '@preview-html-stylesheets';
-import { applyGlobals } from '../globals';
+import "@preview-html-stylesheets";
+import { applyGlobals } from "../globals";
 import {
   announcePreviewReady,
   announcePreviewShown,
@@ -19,28 +19,35 @@ import {
   PREVIEW_MOUNT_ELEMENT_ID,
   readPreviewMessage,
   reportContentSize,
-} from '../../../src/protocol';
+} from "../../../src/protocol";
 
 const mount = document.getElementById(PREVIEW_MOUNT_ELEMENT_ID)!;
 
 /** The attribute the pane marks its note with, when a story has no html. */
-const UNAVAILABLE_ATTRIBUTE = 'data-preview-html-unavailable';
+const UNAVAILABLE_ATTRIBUTE = "data-preview-html-unavailable";
 
 /** Elements that would run code or load a document of their own. */
-const ACTIVE_ELEMENTS = 'script, iframe, object, embed, frame, frameset';
+const ACTIVE_ELEMENTS = "script, iframe, object, embed, frame, frameset";
 
 /** Attributes whose value a browser may run as a script. */
-const URL_ATTRIBUTES = new Set(['href', 'src', 'action', 'formaction', 'xlink:href']);
+const URL_ATTRIBUTES = new Set([
+  "href",
+  "src",
+  "action",
+  "formaction",
+  "xlink:href",
+]);
 
 /** Take out of `fragment` whatever would run: scripts and embedded
  *  documents, inline event handlers and `javascript:` URLs. */
 function makeInert(fragment: DocumentFragment): void {
-  for (const element of fragment.querySelectorAll(ACTIVE_ELEMENTS)) element.remove();
-  for (const element of fragment.querySelectorAll('*')) {
+  for (const element of fragment.querySelectorAll(ACTIVE_ELEMENTS))
+    element.remove();
+  for (const element of fragment.querySelectorAll("*")) {
     for (const attribute of [...element.attributes]) {
       const name = attribute.name.toLowerCase();
       const runs =
-        name.startsWith('on') ||
+        name.startsWith("on") ||
         (URL_ATTRIBUTES.has(name) && /^\s*javascript:/i.test(attribute.value));
       if (runs) element.removeAttribute(attribute.name);
     }
@@ -49,42 +56,52 @@ function makeInert(fragment: DocumentFragment): void {
 
 /** The element the styles of the shown markup's components are set in,
  *  after the theme's and the kit's stylesheets. */
-const componentStyle = document.createElement('style');
-componentStyle.setAttribute('data-preview-html-components', '');
+const componentStyle = document.createElement("style");
+componentStyle.setAttribute("data-preview-html-components", "");
 document.head.appendChild(componentStyle);
 
 function showMarkup(markup: string, stylesheet: string): void {
-  if (componentStyle.textContent !== stylesheet) componentStyle.textContent = stylesheet;
-  const template = document.createElement('template');
+  if (componentStyle.textContent !== stylesheet)
+    componentStyle.textContent = stylesheet;
+  const template = document.createElement("template");
   template.innerHTML = markup;
   makeInert(template.content);
   mount.replaceChildren(template.content);
-  mount.removeAttribute('aria-busy');
+  mount.removeAttribute("aria-busy");
 }
 
 function showReason(reason: string): void {
-  const note = document.createElement('p');
-  note.setAttribute(UNAVAILABLE_ATTRIBUTE, '');
+  const note = document.createElement("p");
+  note.setAttribute(UNAVAILABLE_ATTRIBUTE, "");
   note.textContent = reason;
   mount.replaceChildren(note);
-  mount.removeAttribute('aria-busy');
+  mount.removeAttribute("aria-busy");
 }
 
 // A form in the markup is an illustration: submitting it would load whatever
 // its action names inside the pane.
-document.addEventListener('submit', (event) => event.preventDefault(), { capture: true });
+document.addEventListener("submit", (event) => event.preventDefault(), {
+  capture: true,
+});
 
-window.addEventListener('message', (event: MessageEvent) => {
+window.addEventListener("message", (event: MessageEvent) => {
   const message = readPreviewMessage(event.data);
   if (!message) return;
   if (message.type === PREVIEW_MESSAGE.globals) applyGlobals(message.options);
   else if (message.type === PREVIEW_MESSAGE.markup) {
-    if (typeof message.markup === 'string')
-      showMarkup(message.markup, typeof message.stylesheet === 'string' ? message.stylesheet : '');
-    else if (typeof message.reason === 'string') showReason(message.reason);
-    else mount.setAttribute('aria-busy', 'true');
+    if (typeof message.markup === "string")
+      showMarkup(
+        message.markup,
+        typeof message.stylesheet === "string" ? message.stylesheet : "",
+      );
+    else if (typeof message.reason === "string") showReason(message.reason);
+    else mount.setAttribute("aria-busy", "true");
     // The first markup or reason, once painted, lets the host show the pane.
-    if (typeof message.markup === 'string' || typeof message.reason === 'string') announcePreviewShown();
+    if (
+      typeof message.markup === "string" ||
+      typeof message.reason === "string"
+    )
+      announcePreviewShown();
   }
 });
 

@@ -5,7 +5,7 @@ import {
   readFileSync,
   readdirSync,
   writeFileSync,
-} from 'node:fs';
+} from "node:fs";
 import {
   basename,
   dirname,
@@ -16,7 +16,7 @@ import {
   relative,
   resolve,
   sep,
-} from 'node:path';
+} from "node:path";
 
 import {
   CONFIGURATION_FILE_EXTENSIONS,
@@ -25,8 +25,8 @@ import {
   type KitConfiguration,
   type StylingName,
   type TargetName,
-} from './configuration';
-import { peerDependenciesOf } from './extensions';
+} from "./configuration";
+import { peerDependenciesOf } from "./extensions";
 
 /** The choices an `initialize` run scaffolds a kit from. */
 export interface ScaffoldOptions {
@@ -55,10 +55,17 @@ export interface ScaffoldOptions {
    * where the build and the preview look for it.
    */
   configurationFile?: string;
+  /**
+   * Whether the kit's stylesheets define global class names or are CSS
+   * Modules. `'module'` writes a configuration a CSS Modules kit builds
+   * with: `stylingClassScope: 'module'`, separate stylesheets each linked
+   * by its component, and full ownership for `add`. Defaults to `'global'`.
+   */
+  stylingClassScope?: "global" | "module";
 }
 
-const packageRoot = join(__dirname, '..');
-const assetsDirectory = join(packageRoot, 'assets');
+const packageRoot = join(__dirname, "..");
+const assetsDirectory = join(packageRoot, "assets");
 
 /**
  * Scaffolds a kit project directory.
@@ -70,7 +77,7 @@ export function scaffoldKit(options: ScaffoldOptions): string[] {
   const kitDirectory = join(options.parentDirectory, options.projectName);
   if (existsSync(kitDirectory) && readdirSync(kitDirectory).length > 0) {
     throw new Error(
-      `Directory '${kitDirectory}' already exists and is not empty`
+      `Directory '${kitDirectory}' already exists and is not empty`,
     );
   }
 
@@ -78,78 +85,73 @@ export function scaffoldKit(options: ScaffoldOptions): string[] {
     options.configurationFile ?? CONFIGURATION_FILE_NAMES[0];
   if (
     !(CONFIGURATION_FILE_EXTENSIONS as readonly string[]).includes(
-      extname(configurationFile)
+      extname(configurationFile),
     ) ||
     isAbsolute(configurationFile) ||
-    normalize(configurationFile).split(sep).includes('..')
+    normalize(configurationFile).split(sep).includes("..")
   ) {
     throw new Error(
-      `The kit configuration '${configurationFile}' must be a ${CONFIGURATION_FILE_EXTENSIONS.join(', ')} file inside the kit, relative to its root`
+      `The kit configuration '${configurationFile}' must be a ${CONFIGURATION_FILE_EXTENSIONS.join(", ")} file inside the kit, relative to its root`,
     );
   }
   if (basename(configurationFile) === LEGACY_CONFIGURATION_FILE_NAME) {
     throw new Error(
-      `The kit configuration can't be named ${LEGACY_CONFIGURATION_FILE_NAME}, the name read with a warning; name it ${CONFIGURATION_FILE_NAMES.join(' or ')}`
+      `The kit configuration can't be named ${LEGACY_CONFIGURATION_FILE_NAME}, the name read with a warning; name it ${CONFIGURATION_FILE_NAMES.join(" or ")}`,
     );
   }
 
   const createdFiles: string[] = [];
   const writeKitFile = (relativePath: string, content: string): void => {
     const filePath = join(kitDirectory, relativePath);
-    mkdirSync(join(filePath, '..'), { recursive: true });
+    mkdirSync(join(filePath, ".."), { recursive: true });
     writeFileSync(filePath, content);
     createdFiles.push(relativePath);
   };
 
   const includePreview = options.includePreview ?? true;
   writeKitFile(
-    'package.json',
-    kitPackageJson(options, includePreview, configurationFile)
+    "package.json",
+    kitPackageJson(options, includePreview, configurationFile),
   );
   writeKitFile(
     configurationFile,
-    kitConfigurationFile(options, includePreview, configurationFile)
+    kitConfigurationFile(options, includePreview, configurationFile),
   );
-  writeKitFile('tsconfig.json', kitTsconfig(options, configurationFile));
+  writeKitFile("tsconfig.json", kitTsconfig(options, configurationFile));
   // Nested in a pnpm workspace, a file of its own would make the kit a separate
   // workspace root, cutting it off from that workspace's `workspace:` links.
   // That workspace's own allow-list applies there.
   if (!isInsidePnpmWorkspace(options.parentDirectory)) {
-    writeKitFile('pnpm-workspace.yaml', KIT_PNPM_WORKSPACE);
+    writeKitFile("pnpm-workspace.yaml", KIT_PNPM_WORKSPACE);
   }
   const previewTailwind = includePreview && usesTailwindClasses(options);
   writeKitFile(
-    '.gitignore',
+    ".gitignore",
     includePreview
       ? `node_modules/\ndist/\n.preview-generated/\n.preview-static/\n${
-          previewTailwind ? `${PREVIEW_TAILWIND_OUTPUT}\n` : ''
+          previewTailwind ? `${PREVIEW_TAILWIND_OUTPUT}\n` : ""
         }`
-      : 'node_modules/\ndist/\n'
+      : "node_modules/\ndist/\n",
   );
   writeKitFile(
-    'README.md',
-    kitReadme(options, includePreview, configurationFile)
+    "README.md",
+    kitReadme(options, includePreview, configurationFile),
   );
   if (includePreview) {
-    writeKitFile(join(PREVIEW_STORIES_DIRECTORY, '.gitkeep'), '');
+    writeKitFile(join(PREVIEW_STORIES_DIRECTORY, ".gitkeep"), "");
   }
   if (previewTailwind) {
     writeKitFile(PREVIEW_TAILWIND_ENTRY, previewTailwindEntry());
   }
 
-  mkdirSync(join(kitDirectory, 'src', 'components'), { recursive: true });
+  mkdirSync(join(kitDirectory, "src", "components"), { recursive: true });
   writeConsumerCli(kitDirectory);
-  createdFiles.push(join('bin', 'add.mjs'));
+  createdFiles.push(join("bin", "add.mjs"));
 
   if (options.includeExamples) {
-    // A kit styled with Tailwind classes keeps its components' styles in
-    // utilities, so its examples carry no style block for React to render.
-    const examplesDirectory = join(
-      assetsDirectory,
-      usesTailwindClasses(options) ? 'components-tailwind' : 'components'
-    );
+    const examplesDirectory = join(assetsDirectory, examplesOf(options));
     for (const exampleFile of readdirSync(examplesDirectory)) {
-      const targetPath = join(kitDirectory, 'src', 'components', exampleFile);
+      const targetPath = join(kitDirectory, "src", "components", exampleFile);
       copyFileSync(join(examplesDirectory, exampleFile), targetPath);
       createdFiles.push(relative(kitDirectory, targetPath));
     }
@@ -159,37 +161,41 @@ export function scaffoldKit(options: ScaffoldOptions): string[] {
 }
 
 /** The package the consumer CLI ships in; a kit depends on it at runtime. */
-export const CONSUMER_CLI_PACKAGE = '@scaffold-ui-kit/add';
+export const CONSUMER_CLI_PACKAGE = "@scaffold-ui-kit/add";
 
 /** The package that previews a kit's components in every scripted target. */
-export const PREVIEW_PACKAGE = '@scaffold-ui-kit/preview';
+export const PREVIEW_PACKAGE = "@scaffold-ui-kit/preview";
+
+/** The page describing every key of a kit's configuration. */
+const KIT_CONFIGURATION_DOCUMENTATION =
+  "https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/kit-configuration.md";
 
 /** The shell a new kit's preview renders its interface with. */
 const PREVIEW_SHELL = `${PREVIEW_PACKAGE}/shells/charcell`;
 
 /** The version range of `charcell`, which the charcell shell draws with. */
-const CHARCELL_RANGE = '^0.1.0';
+const CHARCELL_RANGE = "^0.1.0";
 
 /** The version range of `@zag-js/react`, which charcell's React components
  *  and the charcell shell's dialogs run on. */
-const ZAG_REACT_RANGE = '^1.44.0';
+const ZAG_REACT_RANGE = "^1.44.0";
 
 /** The directory of the kit's story files, relative to the kit root. */
-const PREVIEW_STORIES_DIRECTORY = 'preview/stories';
+const PREVIEW_STORIES_DIRECTORY = "preview/stories";
 
 /** The Tailwind entry stylesheet the preview's theme is compiled from. */
-const PREVIEW_TAILWIND_ENTRY = 'preview/tailwind.css';
+const PREVIEW_TAILWIND_ENTRY = "preview/tailwind.css";
 
 /** The compiled Tailwind stylesheet the preview loads as the kit's theme. */
-const PREVIEW_TAILWIND_OUTPUT = 'preview/tailwind.generated.css';
+const PREVIEW_TAILWIND_OUTPUT = "preview/tailwind.generated.css";
 
 /** The version range of `tailwindcss` and its CLI, which compile the
  *  preview's Tailwind stylesheet. */
-const TAILWIND_RANGE = '^4.1.0';
+const TAILWIND_RANGE = "^4.1.0";
 
 /** The note `add` prints for a kit whose components carry Tailwind classes. */
 const TAILWIND_ADD_NOTE =
-  'These components use Tailwind utility classes: make sure your Tailwind build scans the directory you copied them into. Tailwind v4 finds it on its own unless it is git-ignored; otherwise add an @source pointing at it from your entry stylesheet (in Tailwind v3, add it to content).';
+  "These components use Tailwind utility classes: make sure your Tailwind build scans the directory you copied them into. Tailwind v4 finds it on its own unless it is git-ignored; otherwise add an @source pointing at it from your entry stylesheet (in Tailwind v3, add it to content).";
 
 /**
  * Whether a kit's built components carry Tailwind utility classes, which
@@ -197,7 +203,25 @@ const TAILWIND_ADD_NOTE =
  * extension, which a new kit runs in its default `classes` output.
  */
 function usesTailwindClasses(options: ScaffoldOptions): boolean {
-  return options.styling.includes('tailwind');
+  return options.styling.includes("tailwind");
+}
+
+/**
+ * The assets directory a kit's example components are copied from. A kit
+ * styled with Tailwind classes keeps its components' styles in utilities, so
+ * its examples carry no style for React to render. Every set names its nodes
+ * the same way, under `naming`, and keeps its variant styling on variant
+ * arms; the others keep their rules as style objects on the nodes and carry
+ * literal BEM classes for a kit with no naming convention. A kit named with
+ * SUIT CSS and not BEM gets a set without those classes.
+ */
+function examplesOf(options: ScaffoldOptions): string {
+  if (usesTailwindClasses(options)) {
+    return "components-tailwind";
+  }
+  return options.styling.includes("suit") && !options.styling.includes("bem")
+    ? "components-suit"
+    : "components";
 }
 
 /**
@@ -232,11 +256,11 @@ function previewTailwindEntry(): string {
 /** A kit's `pnpm-workspace.yaml`: the install scripts its toolchain needs, which
  *  pnpm otherwise stops the first install over. npm doesn't read this file. */
 const KIT_PNPM_WORKSPACE = `packages:
-  - '.'
+  - "."
 
 # The install scripts pnpm may run for this kit's toolchain.
 allowBuilds:
-  '@parcel/watcher': true
+  "@parcel/watcher": true
   esbuild: true
 `;
 
@@ -244,7 +268,7 @@ allowBuilds:
 function isInsidePnpmWorkspace(directory: string): boolean {
   let current = resolve(directory);
   for (;;) {
-    if (existsSync(join(current, 'pnpm-workspace.yaml'))) return true;
+    if (existsSync(join(current, "pnpm-workspace.yaml"))) return true;
     const parent = dirname(current);
     if (parent === current) return false;
     current = parent;
@@ -252,16 +276,16 @@ function isInsidePnpmWorkspace(directory: string): boolean {
 }
 
 /** The targets the preview renders, each imported from the kit's own export. */
-const previewTargets: readonly TargetName[] = ['react', 'vue', 'svelte'];
+const previewTargets: readonly TargetName[] = ["react", "vue", "svelte"];
 
 /** A kit's `bin/add.mjs`: hands the kit's own root to the consumer CLI. */
 const CONSUMER_CLI_SHIM = `#!/usr/bin/env node
 // The kit's consumer command (\`npx <kit-name> add\`), run by ${CONSUMER_CLI_PACKAGE}
 // against this kit's root. Written by scaffold-ui-kit initialize and build.
-import { fileURLToPath } from 'node:url';
-import { runAdd } from '${CONSUMER_CLI_PACKAGE}';
+import { fileURLToPath } from "node:url";
+import { runAdd } from "${CONSUMER_CLI_PACKAGE}";
 
-await runAdd(fileURLToPath(new URL('..', import.meta.url)));
+await runAdd(fileURLToPath(new URL("..", import.meta.url)));
 `;
 
 /** What {@link writeConsumerCli} reports as it changes a kit. */
@@ -287,23 +311,23 @@ export interface ConsumerCliOptions {
  */
 export function writeConsumerCli(
   kitDirectory: string,
-  options: ConsumerCliOptions = {}
+  options: ConsumerCliOptions = {},
 ): string[] {
   const written: string[] = [];
-  const shimPath = join('bin', 'add.mjs');
+  const shimPath = join("bin", "add.mjs");
   const shimFile = join(kitDirectory, shimPath);
   if (
     !existsSync(shimFile) ||
-    readFileSync(shimFile, 'utf8') !== CONSUMER_CLI_SHIM
+    readFileSync(shimFile, "utf8") !== CONSUMER_CLI_SHIM
   ) {
-    mkdirSync(join(kitDirectory, 'bin'), { recursive: true });
+    mkdirSync(join(kitDirectory, "bin"), { recursive: true });
     writeFileSync(shimFile, CONSUMER_CLI_SHIM);
     written.push(shimPath);
     options.report?.(`wrote ${shimPath}`);
   }
 
-  const packageFile = join(kitDirectory, 'package.json');
-  const source = readFileSync(packageFile, 'utf8');
+  const packageFile = join(kitDirectory, "package.json");
+  const source = readFileSync(packageFile, "utf8");
   const manifest = JSON.parse(source) as {
     dependencies?: Record<string, string>;
   };
@@ -319,19 +343,19 @@ export function writeConsumerCli(
       Object.entries({
         ...manifest.dependencies,
         [CONSUMER_CLI_PACKAGE]: range,
-      }).sort(([a], [b]) => a.localeCompare(b))
+      }).sort(([a], [b]) => a.localeCompare(b)),
     );
     const indentation = /^([ \t]+)"/m.exec(source)?.[1] ?? 2;
     writeFileSync(
       packageFile,
-      `${JSON.stringify(manifest, null, indentation)}\n`
+      `${JSON.stringify(manifest, null, indentation)}\n`,
     );
-    written.push('package.json');
+    written.push("package.json");
     options.report?.(
       `set ${CONSUMER_CLI_PACKAGE} to ${range} in package.json` +
         (current === undefined
           ? `; run your package manager's install before the kit's add command`
-          : ` (was ${current})`)
+          : ` (was ${current})`),
     );
   }
   return written;
@@ -344,9 +368,9 @@ export function writeConsumerCli(
  * @param kitDirectory - The kit root directory.
  */
 export function hasConsumerCli(kitDirectory: string): boolean {
-  const shimFile = join(kitDirectory, 'bin', 'add.mjs');
+  const shimFile = join(kitDirectory, "bin", "add.mjs");
   return (
-    existsSync(shimFile) && readFileSync(shimFile, 'utf8') === CONSUMER_CLI_SHIM
+    existsSync(shimFile) && readFileSync(shimFile, "utf8") === CONSUMER_CLI_SHIM
   );
 }
 
@@ -376,30 +400,30 @@ function bump(given: readonly number[]): VersionNumbers | undefined {
  */
 function comparatorBounds(
   operator: string,
-  given: readonly number[]
+  given: readonly number[],
 ): { lower: VersionNumbers; upper?: VersionNumbers } {
   const floor = [...given, 0, 0, 0].slice(0, 3) as VersionNumbers;
   const zero: VersionNumbers = [0, 0, 0];
   switch (operator) {
-    case '^': {
+    case "^": {
       // The first nonzero part given stays fixed.
       const fixed = given.findIndex((part) => part !== 0);
       const upper =
         fixed === -1 ? bump(given) : bump(given.slice(0, fixed + 1));
       return { lower: floor, upper };
     }
-    case '~':
+    case "~":
       return {
         lower: floor,
         upper: bump(given.slice(0, Math.max(1, Math.min(2, given.length)))),
       };
-    case '>=':
+    case ">=":
       return { lower: floor };
-    case '>':
+    case ">":
       return { lower: bump(given) ?? floor };
-    case '<':
+    case "<":
       return { lower: zero, upper: floor };
-    case '<=':
+    case "<=":
       return { lower: zero, upper: bump(given) };
     default:
       return { lower: floor, upper: bump(given) };
@@ -436,7 +460,7 @@ const COMPARATOR =
  */
 export function rangeSatisfies(
   range: string,
-  version: string
+  version: string,
 ): boolean | undefined {
   const target = /^(\d+)\.(\d+)\.(\d+)(-[\w.-]+)?$/.exec(version);
   if (!target) return undefined;
@@ -458,7 +482,7 @@ export function rangeSatisfies(
     for (const comparator of comparators) {
       const parsed = COMPARATOR.exec(comparator);
       if (!parsed) return undefined;
-      const [, operator = '', ...parts] = parsed;
+      const [, operator = "", ...parts] = parsed;
       // The parts given, up to the first wildcard or missing one.
       const given: number[] = [];
       for (const part of parts) {
@@ -482,13 +506,13 @@ export function rangeSatisfies(
 /** A record with its entries sorted by name. */
 function sortedByName(record: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(record).sort(([a], [b]) => a.localeCompare(b))
+    Object.entries(record).sort(([a], [b]) => a.localeCompare(b)),
   );
 }
 
 function ownVersion(): string {
   const { version } = JSON.parse(
-    readFileSync(join(packageRoot, 'package.json'), 'utf8')
+    readFileSync(join(packageRoot, "package.json"), "utf8"),
   ) as { version: string };
   return version;
 }
@@ -496,7 +520,7 @@ function ownVersion(): string {
 function kitPackageJson(
   options: ScaffoldOptions,
   includePreview: boolean,
-  configurationFile: string
+  configurationFile: string,
 ): string {
   const version = ownVersion();
   // The preview and the kit's package consumers import the components by the
@@ -507,9 +531,12 @@ function kitPackageJson(
   // `./<target>/<Name>` bring the stylesheet, `./<target>/unlinked` leaves it
   // to the consumer.
   const scriptedTargets = options.targets.filter((target) =>
-    previewTargets.includes(target)
+    previewTargets.includes(target),
   );
-  const linksBoth = hasComponentStylesheets(options);
+  // A component of a CSS Modules kit links its own stylesheet, so the kit
+  // publishes no unlinked form.
+  const linksBoth =
+    hasComponentStylesheets(options) && options.stylingClassScope !== "module";
   // The framework each scripted target's output needs, as its extension
   // declares it; `add` prints these ranges to a consumer. A consumer of a kit
   // with several scripted targets uses one of them, so each peer is optional
@@ -522,9 +549,9 @@ function kitPackageJson(
           name: options.projectName,
           targets: options.targets,
           styling: options.styling,
-        })
-      )
-    ) as Record<string, string>
+        }),
+      ),
+    ) as Record<string, string>,
   );
   const peerDependenciesMeta =
     scriptedTargets.length > 1
@@ -532,14 +559,14 @@ function kitPackageJson(
           Object.keys(peerDependencies).map((name) => [
             name,
             { optional: true },
-          ])
+          ]),
         )
       : undefined;
   const kitExports: Record<string, string> = Object.fromEntries(
     scriptedTargets.flatMap((target) => {
       // A React module is imported without its extension; an SFC with it.
       const modules =
-        target === 'react' ? './dist/react/*.tsx' : `./dist/${target}/*`;
+        target === "react" ? "./dist/react/*.tsx" : `./dist/${target}/*`;
       return [
         [`./${target}`, `./dist/${target}/index.ts`],
         ...(linksBoth
@@ -549,44 +576,54 @@ function kitPackageJson(
               [`./${target}/*`, `./dist/${target}/linked/*.ts`],
               [`./${target}/*.css`, `./dist/${target}/*.css`],
             ]
-          : [[`./${target}/*`, modules]]),
+          : [
+              [`./${target}/*`, modules],
+              // A kit whose utilities convert to CSS (`tailwind.output:
+              // 'styles'`) gives each component a stylesheet, which a
+              // consumer who owns only the component imports from the kit.
+              ...(usesTailwindClasses(options)
+                ? [[`./${target}/*.css`, `./dist/${target}/*.css`]]
+                : []),
+            ]),
       ];
-    })
+    }),
   );
   return `${JSON.stringify(
     {
       name: options.projectName,
-      version: '0.1.0',
+      version: "0.1.0",
       description: `${options.projectName} - a UI kit built with scaffold-ui-kit`,
-      type: 'module',
+      type: "module",
       ...(Object.keys(kitExports).length > 0 ? { exports: kitExports } : {}),
       // Lets a bundler drop the linked modules a consumer never imports,
       // along with their stylesheets.
-      ...(linksBoth ? { sideEffects: ['**/*.css', '**/*.scss'] } : {}),
-      bin: { [options.projectName]: './bin/add.mjs' },
-      files: ['bin', 'dist', 'src/components', 'README.md'],
+      ...(linksBoth || options.stylingClassScope === "module"
+        ? { sideEffects: ["**/*.css", "**/*.scss"] }
+        : {}),
+      bin: { [options.projectName]: "./bin/add.mjs" },
+      files: ["bin", "dist", "src/components", "README.md"],
       scripts: {
-        build: 'scaffold-ui-kit build',
+        build: "scaffold-ui-kit build",
         // The target panes import the built components, so each preview
         // script builds the kit first.
         ...(includePreview && usesTailwindClasses(options)
           ? {
-              'preview:css': `tailwindcss --input ${PREVIEW_TAILWIND_ENTRY} --output ${PREVIEW_TAILWIND_OUTPUT}`,
+              "preview:css": `tailwindcss --input ${PREVIEW_TAILWIND_ENTRY} --output ${PREVIEW_TAILWIND_OUTPUT}`,
               preview:
-                'npm run build && npm run preview:css && scaffold-ui-kit-preview dev',
-              'preview:build':
-                'npm run build && npm run preview:css && scaffold-ui-kit-preview build',
+                "npm run build && npm run preview:css && scaffold-ui-kit-preview dev",
+              "preview:build":
+                "npm run build && npm run preview:css && scaffold-ui-kit-preview build",
             }
           : includePreview
             ? {
-                preview: 'npm run build && scaffold-ui-kit-preview dev',
-                'preview:build':
-                  'npm run build && scaffold-ui-kit-preview build',
+                preview: "npm run build && scaffold-ui-kit-preview dev",
+                "preview:build":
+                  "npm run build && scaffold-ui-kit-preview build",
               }
             : {}),
-        prepublishOnly: 'npm run build',
+        prepublishOnly: "npm run build",
       },
-      keywords: ['ui-kit', 'component-library', ...options.targets],
+      keywords: ["ui-kit", "component-library", ...options.targets],
       // Published together with this package at one version, so the caret
       // range on this package's version names a release of it.
       dependencies: {
@@ -597,63 +634,73 @@ function kitPackageJson(
         // The kit's own build and Svelte compiler check need its frameworks,
         // whether or not the package manager installs peers.
         ...peerDependencies,
-        '@js-template-engine/types': `^${version}`,
+        "@js-template-engine/types": `^${version}`,
         ...(includePreview
           ? {
               [PREVIEW_PACKAGE]: `^${version}`,
-              '@zag-js/react': ZAG_REACT_RANGE,
+              "@zag-js/react": ZAG_REACT_RANGE,
               charcell: CHARCELL_RANGE,
             }
           : {}),
         ...(includePreview && usesTailwindClasses(options)
           ? {
-              '@tailwindcss/cli': TAILWIND_RANGE,
+              "@tailwindcss/cli": TAILWIND_RANGE,
               tailwindcss: TAILWIND_RANGE,
             }
           : {}),
-        'scaffold-ui-kit': `^${version}`,
-        typescript: '^5.8.0',
+        "scaffold-ui-kit": `^${version}`,
+        typescript: "^5.8.0",
       }),
       ...(Object.keys(peerDependencies).length > 0 ? { peerDependencies } : {}),
       ...(peerDependenciesMeta === undefined ? {} : { peerDependenciesMeta }),
       // The build and the preview find a configuration elsewhere by this.
       ...((CONFIGURATION_FILE_NAMES as readonly string[]).includes(
-        configurationFile
+        configurationFile,
       )
         ? {}
         : {
-            'scaffold-ui-kit': {
-              configuration: configurationFile.split(sep).join('/'),
+            "scaffold-ui-kit": {
+              configuration: configurationFile.split(sep).join("/"),
             },
           }),
     },
     null,
-    2
+    2,
   )}\n`;
 }
 
 function kitConfigurationFile(
   options: ScaffoldOptions,
   includePreview: boolean,
-  configurationFile: string
+  configurationFile: string,
 ): string {
   // A DOM-safe prefix for the names the preview sets in each frame.
-  const namePrefix = options.projectName.replace(/[^a-z0-9_-]/g, '-');
+  const namePrefix = options.projectName.replace(/[^a-z0-9_-]/g, "-");
+  const cssModules = options.stylingClassScope === "module";
   const configuration: KitConfiguration & { preview?: object } = {
     name: options.projectName,
     targets: options.targets,
     styling: options.styling,
-    ...(hasComponentStylesheets(options)
+    // A CSS Modules kit links each stylesheet from its own component, which
+    // reads its classes from it; any other kit with stylesheets publishes
+    // each component linked and unlinked.
+    ...(cssModules
       ? {
-          stylesheetPlacement: 'separate-file' as const,
-          stylesheetLink: 'both' as const,
+          stylesheetPlacement: "separate-file" as const,
+          stylingClassScope: "module" as const,
         }
-      : {}),
+      : hasComponentStylesheets(options)
+        ? {
+            stylesheetPlacement: "separate-file" as const,
+            stylesheetLink: "both" as const,
+          }
+        : {}),
     // The kit exports each piece (see its package.json), so a consumer can
     // own part of a component, and a piece left unexported fails the build.
+    // A component of a CSS Modules kit is copied with its stylesheet.
     add: {
       ...(usesTailwindClasses(options) ? { notes: [TAILWIND_ADD_NOTE] } : {}),
-      ownership: 'partial',
+      ownership: cssModules ? "full" : "partial",
     },
     ...(includePreview
       ? {
@@ -661,11 +708,11 @@ function kitConfigurationFile(
             shell: PREVIEW_SHELL,
             sources: [
               {
-                id: 'kit',
-                label: 'Components',
+                id: "kit",
+                label: "Components",
                 order: 0,
                 moduleBase: options.projectName,
-                templatesDirectory: 'src/components',
+                templatesDirectory: "src/components",
                 storiesDirectory: PREVIEW_STORIES_DIRECTORY,
               },
             ],
@@ -673,8 +720,8 @@ function kitConfigurationFile(
             themes: usesTailwindClasses(options)
               ? [
                   {
-                    id: 'tailwind',
-                    label: 'Tailwind',
+                    id: "tailwind",
+                    label: "Tailwind",
                     css: PREVIEW_TAILWIND_OUTPUT,
                   },
                 ]
@@ -685,96 +732,203 @@ function kitConfigurationFile(
         }
       : {}),
   };
-  if (extname(configurationFile) === '.json') {
-    return `${JSON.stringify(configuration, null, 2)}\n`;
+  if (extname(configurationFile) === ".json") {
+    return `${jsonDocument(configuration)}\n`;
   }
   const header = includePreview
     ? `/// <reference types="${PREVIEW_PACKAGE}" />
 // The kit's configuration, read by \`scaffold-ui-kit build\` and the preview.
-// The scaffold-ui-kit README describes each key, and the
-// ${PREVIEW_PACKAGE} README the preview block's.`
-    : `// The kit's configuration, read by \`scaffold-ui-kit build\`. The
-// scaffold-ui-kit README describes each key.`;
+// The ${PREVIEW_PACKAGE} README describes the preview block,
+// and this page each other key:
+// ${KIT_CONFIGURATION_DOCUMENTATION}`
+    : `// The kit's configuration, read by \`scaffold-ui-kit build\`. This page
+// describes each key:
+// ${KIT_CONFIGURATION_DOCUMENTATION}`;
   return `${header}
-import { defineKit } from 'scaffold-ui-kit';
+import { defineKit } from "scaffold-ui-kit";
 
-export default defineKit(${typeScriptLiteral(configuration)});
+export default defineKit(${typeScriptLiteral(configuration, "", "export default defineKit(".length, 2)});
 `;
 }
 
+/** The line width Prettier fits a list or an object into by default. */
+const PRINT_WIDTH = 80;
+
+/** Where a value is written: what its lines start with and what surrounds it. */
+interface LiteralPlace {
+  /** The indentation of the line the value starts on. */
+  indent: string;
+  /** The width of what precedes the value on that line, after the indentation. */
+  before: number;
+  /** The width of what follows the value on its last line. */
+  after: number;
+}
+
 /**
- * A value written as a TypeScript literal in Prettier's style: identifier
- * keys bare, strings single-quoted, two-space indentation, and a trailing
- * comma after each entry of a multiline object or list.
+ * A value written as a TypeScript literal the way Prettier's defaults print
+ * it, so formatting the file changes nothing: identifier keys bare, strings
+ * double-quoted unless they hold more double quotes than single ones,
+ * two-space indentation, a list or an object on one line when the line fits
+ * in 80 columns, and otherwise one entry per line with a trailing comma. A
+ * list of several objects, or of several lists, is always written one entry
+ * per line.
  *
  * @param value - A JSON value.
  * @param indent - The indentation the literal starts at.
+ * @param before - The width of what precedes the literal on its line, after
+ *   the indentation.
+ * @param after - The width of what follows the literal on its last line.
  * @returns The literal.
+ * @example
+ * typeScriptLiteral({ name: 'kit', targets: ['react'] });
+ * // '{ name: "kit", targets: ["react"] }'
  */
-export function typeScriptLiteral(value: unknown, indent = ''): string {
-  const inner = `${indent}  `;
-  if (typeof value === 'string') {
-    return `'${JSON.stringify(value).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'`;
+export function typeScriptLiteral(
+  value: unknown,
+  indent = "",
+  before = 0,
+  after = 0,
+): string {
+  return writeLiteral(value, { indent, before, after }, false);
+}
+
+/**
+ * A value written as a JSON document the way Prettier's defaults print one,
+ * so formatting the file changes nothing: every object one key per line, a
+ * list on one line when it holds no object and the line fits in 80 columns.
+ *
+ * @param value - A JSON value.
+ * @returns The document, without a final line break.
+ * @example
+ * jsonDocument({ include: ['src'] }); // '{\n  "include": ["src"]\n}'
+ */
+export function jsonDocument(value: unknown): string {
+  return writeLiteral(value, { indent: "", before: 0, after: 0 }, true);
+}
+
+/** A string literal in the quotes Prettier chooses for it. */
+function stringLiteral(value: string): string {
+  const escaped = JSON.stringify(value);
+  const doubles = value.split('"').length - 1;
+  const singles = value.split("'").length - 1;
+  return doubles > singles
+    ? `'${escaped.slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}'`
+    : escaped;
+}
+
+/** Whether Prettier writes a list one entry per line however short it is. */
+function alwaysBreaks(entries: readonly unknown[]): boolean {
+  const sizeOf = (entry: unknown): number | undefined =>
+    Array.isArray(entry)
+      ? entry.length
+      : typeof entry === "object" && entry !== null
+        ? Object.keys(entry).length
+        : undefined;
+  return (
+    entries.length > 1 &&
+    entries.every(
+      (entry) =>
+        (sizeOf(entry) ?? 0) > 1 &&
+        Array.isArray(entry) === Array.isArray(entries[0]),
+    )
+  );
+}
+
+function writeLiteral(
+  value: unknown,
+  place: LiteralPlace,
+  json: boolean,
+): string {
+  const inner = `${place.indent}  `;
+  const fits = (flat: string): boolean =>
+    !flat.includes("\n") &&
+    place.indent.length + place.before + flat.length + place.after <=
+      PRINT_WIDTH;
+  // An entry on a line of its own, followed by a comma unless it is the
+  // last entry of a JSON document's list or object.
+  const lines = (entries: Array<(after: number) => string>): string =>
+    entries
+      .map((entry, index) => {
+        const comma = json && index === entries.length - 1 ? "" : ",";
+        return `${inner}${entry(comma.length)}${comma}\n`;
+      })
+      .join("");
+  if (typeof value === "string") {
+    return json ? JSON.stringify(value) : stringLiteral(value);
   }
   if (Array.isArray(value)) {
-    if (value.length === 0) return '[]';
-    const entries = value.map((entry) => typeScriptLiteral(entry, inner));
-    const flat = `[${entries.join(', ')}]`;
-    return !flat.includes('\n') && indent.length + flat.length <= 72
+    if (value.length === 0) return "[]";
+    const flat = `[${value
+      .map((entry) =>
+        writeLiteral(entry, { indent: "", before: 0, after: 0 }, json),
+      )
+      .join(", ")}]`;
+    return fits(flat) && !alwaysBreaks(value)
       ? flat
-      : `[\n${entries.map((entry) => `${inner}${entry},\n`).join('')}${indent}]`;
+      : `[\n${lines(
+          value.map(
+            (entry) => (after: number) =>
+              writeLiteral(entry, { indent: inner, before: 0, after }, json),
+          ),
+        )}${place.indent}]`;
   }
-  if (typeof value === 'object' && value !== null) {
+  if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value).filter(
-      ([, entry]) => entry !== undefined
+      ([, entry]) => entry !== undefined,
     );
-    if (entries.length === 0) return '{}';
-    const written = entries.map(
-      ([key, entry]) =>
-        `${/^[A-Za-z_$][\w$]*$/.test(key) ? key : typeScriptLiteral(key)}: ${typeScriptLiteral(entry, inner)}`
-    );
-    const flat = `{ ${written.join(', ')} }`;
-    return !flat.includes('\n') && indent.length + flat.length <= 72
+    if (entries.length === 0) return "{}";
+    const keyOf = (key: string): string =>
+      !json && /^[A-Za-z_$][\w$]*$/.test(key)
+        ? key
+        : writeLiteral(key, { indent: "", before: 0, after: 0 }, json);
+    const flat = `{ ${entries
+      .map(
+        ([key, entry]) =>
+          `${keyOf(key)}: ${writeLiteral(entry, { indent: "", before: 0, after: 0 }, json)}`,
+      )
+      .join(", ")} }`;
+    return !json && fits(flat)
       ? flat
-      : `{\n${written.map((entry) => `${inner}${entry},\n`).join('')}${indent}}`;
+      : `{\n${lines(
+          entries.map(([key, entry]) => (after: number) => {
+            const written = `${keyOf(key)}: `;
+            return `${written}${writeLiteral(entry, { indent: inner, before: written.length, after }, json)}`;
+          }),
+        )}${place.indent}}`;
   }
   return JSON.stringify(value);
 }
 
 function kitTsconfig(
   options: ScaffoldOptions,
-  configurationFile: string
+  configurationFile: string,
 ): string {
-  return `${JSON.stringify(
-    {
-      compilerOptions: {
-        target: 'ES2020',
-        module: 'esnext',
-        moduleResolution: 'bundler',
-        strict: true,
-        noEmit: true,
-        skipLibCheck: true,
-        ...(options.targets.includes('react') ? { jsx: 'react-jsx' } : {}),
-      },
-      // A TypeScript configuration is checked with the kit's sources.
-      include: [
-        'src/**/*',
-        ...(['.ts', '.mts', '.cts'].includes(extname(configurationFile))
-          ? [configurationFile.split(sep).join('/')]
-          : []),
-      ],
+  return `${jsonDocument({
+    compilerOptions: {
+      target: "ES2020",
+      module: "esnext",
+      moduleResolution: "bundler",
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+      ...(options.targets.includes("react") ? { jsx: "react-jsx" } : {}),
     },
-    null,
-    2
-  )}\n`;
+    // A TypeScript configuration is checked with the kit's sources.
+    include: [
+      "src/**/*",
+      ...([".ts", ".mts", ".cts"].includes(extname(configurationFile))
+        ? [configurationFile.split(sep).join("/")]
+        : []),
+    ],
+  })}\n`;
 }
 
 function kitReadme(
   options: ScaffoldOptions,
   includePreview: boolean,
-  configurationFile: string
+  configurationFile: string,
 ): string {
-  const targetList = options.targets.map((target) => `- ${target}`).join('\n');
+  const targetList = options.targets.map((target) => `- ${target}`).join("\n");
   const previewSection = includePreview
     ? `
 ## Preview
@@ -802,9 +956,9 @@ built components and the story files, after building the kit, and
 they copy exists. To follow class changes while the preview runs, rebuild and
 run \`npm run preview:css -- --watch\` beside it.
 `
-    : ''
+    : ""
 }`
-    : '';
+    : "";
   return `# ${options.projectName}
 
 A UI kit built with [scaffold-ui-kit](https://www.npmjs.com/package/scaffold-ui-kit):
@@ -825,7 +979,7 @@ npm run build      # render every template into dist/<target>/
 Add components by creating template files in \`src/components/\`. The
 [getting-started guide](https://github.com/djurnamn/js-template-engine/blob/main/documentation/getting-started.md)
 covers the template format${
-    options.includeExamples ? ', and the example templates show it in use' : ''
+    options.includeExamples ? ", and the example templates show it in use" : ""
   }. Targets and styling are configured in \`${configurationFile}\`.
 ${previewSection}
 ## Publishing

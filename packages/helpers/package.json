@@ -1,6 +1,6 @@
 {
   "name": "@scaffold-ui-kit/helpers",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Helpers for kits built with scaffold-ui-kit: style helpers for templates, the runtime a kit's hand-written components call on every target, and fixes for components built on Zag machines",
   "type": "module",
   "exports": {
@@ -37,7 +37,8 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings 0 ."
   },
   "engines": {
     "node": ">=22"

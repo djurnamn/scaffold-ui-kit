@@ -1,6 +1,6 @@
 import { defineTemplate } from '@js-template-engine/types';
 
-const tw = (classes: string) => ({ tailwind: { classes } });
+const utilities = (classes: string) => ({ tailwind: { classes } });
 
 /** A shadcn-style card: header (title, description, action), content and footer as named slots. */
 export default defineTemplate({
@@ -17,7 +17,7 @@ export default defineTemplate({
       tag: 'div',
       passthrough: true,
       attributes: { 'data-slot': 'card' },
-      extensions: tw(
+      extensions: utilities(
         'bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm'
       ),
       children: [
@@ -25,7 +25,8 @@ export default defineTemplate({
           type: 'element',
           tag: 'div',
           attributes: { 'data-slot': 'card-header' },
-          extensions: tw(
+          naming: { part: 'header' },
+          extensions: utilities(
             '@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 px-6 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-6'
           ),
           children: [
@@ -40,7 +41,8 @@ export default defineTemplate({
                       type: 'element',
                       tag: 'div',
                       attributes: { 'data-slot': 'card-title' },
-                      extensions: tw('leading-none font-semibold'),
+                      naming: { part: 'title' },
+                      extensions: utilities('leading-none font-semibold'),
                       children: [{ type: 'text', expression: 'title' }],
                     },
                   ],
@@ -58,7 +60,8 @@ export default defineTemplate({
                       type: 'element',
                       tag: 'div',
                       attributes: { 'data-slot': 'card-description' },
-                      extensions: tw('text-muted-foreground text-sm'),
+                      naming: { part: 'description' },
+                      extensions: utilities('text-muted-foreground text-sm'),
                       children: [{ type: 'text', expression: 'description' }],
                     },
                   ],
@@ -76,7 +79,8 @@ export default defineTemplate({
                       type: 'element',
                       tag: 'div',
                       attributes: { 'data-slot': 'card-action' },
-                      extensions: tw(
+                      naming: { part: 'action' },
+                      extensions: utilities(
                         'col-start-2 row-span-2 row-start-1 self-start justify-self-end'
                       ),
                       children: [{ type: 'slot', name: 'action' }],
@@ -91,7 +95,8 @@ export default defineTemplate({
           type: 'element',
           tag: 'div',
           attributes: { 'data-slot': 'card-content' },
-          extensions: tw('px-6'),
+          naming: { part: 'content' },
+          extensions: utilities('px-6'),
           children: [{ type: 'slot' }],
         },
         {
@@ -105,7 +110,10 @@ export default defineTemplate({
                   type: 'element',
                   tag: 'div',
                   attributes: { 'data-slot': 'card-footer' },
-                  extensions: tw('flex items-center px-6 [.border-t]:pt-6'),
+                  naming: { part: 'footer' },
+                  extensions: utilities(
+                    'flex items-center px-6 [.border-t]:pt-6'
+                  ),
                   children: [{ type: 'slot', name: 'footer' }],
                 },
               ],

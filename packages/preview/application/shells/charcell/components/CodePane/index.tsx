@@ -21,14 +21,17 @@
 // scrollbar's thumb climbing to the foreground. The Frame is flush, so the scroll area's bars
 // run beside its ring; the row and the source keep their own cell from it.
 // Styled in its index.css.
-import { useEffect, useState } from 'react';
-import { Button, CodeBlock, Frame, ScrollArea } from 'charcell/react/unlinked';
-import type { PreviewTarget } from '../../../../../src/shell';
-import { usePreviewController, usePreviewState } from '../../controller-context';
-import { KitCodeBlock } from '../KitCodeBlock';
-import { WRAP_OPTION } from '../../shell-options';
-import { HtmlWarnings } from '../HtmlWarnings';
-import './index.css';
+import { useEffect, useState } from "react";
+import { Button, CodeBlock, Frame, ScrollArea } from "charcell/react/unlinked";
+import type { PreviewTarget } from "../../../../../src/shell";
+import {
+  usePreviewController,
+  usePreviewState,
+} from "../../controller-context";
+import { KitCodeBlock } from "../KitCodeBlock";
+import { WRAP_OPTION } from "../../shell-options";
+import { HtmlWarnings } from "../HtmlWarnings";
+import "./index.css";
 
 /** How long the copy button's confirmation shows, in milliseconds. */
 const COPIED_MILLISECONDS = 1500;
@@ -44,9 +47,13 @@ interface Shown {
 
 export function CodePane({ target }: { target: PreviewTarget }) {
   const code = usePreviewState((state) => state.code);
+  // A story the styling shown leaves out has no code there, and says why.
+  const unavailable = usePreviewState((state) => state.unavailable);
   // A kit's own code block shows the source in its place.
   const kitBlock = usePreviewController().catalog.codeBlock !== undefined;
-  const wrapped = usePreviewState((state) => state.options[WRAP_OPTION] !== false);
+  const wrapped = usePreviewState(
+    (state) => state.options[WRAP_OPTION] !== false,
+  );
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -57,13 +64,15 @@ export function CodePane({ target }: { target: PreviewTarget }) {
   // not to be had; another target's code is always there.
   const { text, status, reason, warnings }: Shown = !code
     ? {}
-    : target !== 'html'
-      ? { text: code.targets[target] }
-      : code.html.status === 'ready'
+    : target !== "html"
+      ? unavailable === undefined
+        ? { text: code.targets[target] }
+        : { status: "unavailable", reason: unavailable }
+      : code.html.status === "ready"
         ? { text: code.html.source, warnings: code.html.warnings }
-        : code.html.status === 'loading'
-          ? { status: 'printing' }
-          : { status: 'unavailable', reason: code.html.reason };
+        : code.html.status === "loading"
+          ? { status: "printing" }
+          : { status: "unavailable", reason: code.html.reason };
   const copy = () => {
     if (text === undefined) return;
     navigator.clipboard?.writeText(text).then(
@@ -71,7 +80,7 @@ export function CodePane({ target }: { target: PreviewTarget }) {
       () => undefined,
     );
   };
-  const lines = text === undefined ? 0 : text.split('\n').length - 1;
+  const lines = text === undefined ? 0 : text.split("\n").length - 1;
   return (
     <div className="CodePane" data-preview-code={target}>
       <Frame title={target} quiet flush fill>
@@ -81,14 +90,30 @@ export function CodePane({ target }: { target: PreviewTarget }) {
                 copied; the line count, which follows every edit, sits
                 beside it, read but not announced. */}
             <span className="CodePane__note">
-              <span role="status">{text === undefined ? (status ?? '') : copied ? `${target} copied` : ''}</span>
-              {text !== undefined && !copied ? `${lines} ${lines === 1 ? 'line' : 'lines'}` : null}
+              <span role="status">
+                {text === undefined
+                  ? (status ?? "")
+                  : copied
+                    ? `${target} copied`
+                    : ""}
+              </span>
+              {text !== undefined && !copied
+                ? `${lines} ${lines === 1 ? "line" : "lines"}`
+                : null}
             </span>
             {warnings && warnings.length > 0 ? (
-              <HtmlWarnings warnings={warnings} className="CodePane__warnings" />
+              <HtmlWarnings
+                warnings={warnings}
+                className="CodePane__warnings"
+              />
             ) : null}
             <span className="CodePane__actions">
-              <Button variant="dense" label="copy" disabled={text === undefined} onClick={copy} />
+              <Button
+                variant="dense"
+                label="copy"
+                disabled={text === undefined}
+                onClick={copy}
+              />
             </span>
           </div>
           {kitBlock ? (

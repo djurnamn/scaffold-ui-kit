@@ -31,7 +31,6 @@ export default defineTemplate({
   },
   ids: { baseId: 'tabs' },
   imports: [
-    "import { cn } from 'shadcn-style-kit-example/lib';",
     "import { consumerClass, withoutClass } from '@scaffold-ui-kit/helpers/runtime';",
   ],
   extensions: {
@@ -90,9 +89,11 @@ export default defineTemplate({
           tag: 'div',
           attributes: {
             $spread: { $expression: 'withoutClass(rest)' },
-            class: [{ $expression: "cn('flex flex-col gap-2', consumerClass(rest))" }],
+            class: [{ $expression: 'consumerClass(rest)' }],
             'data-slot': 'tabs',
           },
+          naming: {},
+          extensions: { tailwind: { classes: ['flex', 'flex-col', 'gap-2'] } },
           children: [{ type: 'slot' }],
         },
       ],

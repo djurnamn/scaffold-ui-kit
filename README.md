@@ -3,8 +3,8 @@
 Scaffold framework-agnostic UI kits powered by
 [js-template-engine](https://www.npmjs.com/package/js-template-engine):
 define components once as typed data templates and build them for React,
-Vue, Svelte, and vanilla HTML - with BEM and Tailwind styling as
-configurable extensions.
+Vue, Svelte, and vanilla HTML - with BEM, SUIT CSS and Tailwind styling as
+configurable extensions, and one kit deliverable in several stylings.
 
 ```bash
 npx scaffold-ui-kit my-ui-kit
@@ -35,8 +35,8 @@ as it is.
 | Example | Styling | Targets | What it shows |
 | --- | --- | --- | --- |
 | [`headless-kit`](examples/headless-kit) | None | React, Vue, Svelte | Unstyled, accessible primitives: two-way values, ids, compound parts. |
-| [`shadcn-kit`](examples/shadcn-kit) | Tailwind | React, Vue, Svelte, HTML | A shadcn/ui-style kit: variant maps, polymorphic triggers, compounds. |
-| [`mantine-kit`](examples/mantine-kit) | BEM and CSS variables | React, Vue, Svelte, HTML | A Mantine-style kit: props as variables, form fields, inner parts by name. |
+| [`shadcn-kit`](examples/shadcn-kit) | Tailwind | React, Vue, Svelte, HTML | A shadcn/ui-style kit: variants written on the nodes they style, each arm with its utilities, polymorphic triggers, compounds. |
+| [`mantine-kit`](examples/mantine-kit) | BEM and CSS variables, and Tailwind utilities converted from the same CSS | React, Vue, Svelte, HTML | A Mantine-style kit: props as variables, form fields, inner parts by name, stylesheets beside the templates, two stylings. |
 
 The shadcn/ui-style and Mantine-style examples are not ports of those
 libraries and aren't affiliated with them. They show how such a kit can be

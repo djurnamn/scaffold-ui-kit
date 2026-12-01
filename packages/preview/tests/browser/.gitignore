@@ -1,2 +1,5 @@
 # The fixture kit prepared for the Svelte shell's browser tests.
 .kit-svelte-shell/
+# The kit delivered in two stylings, prepared for the styling switch's browser test.
+.kit-stylings/
+.kit-stylings-static/

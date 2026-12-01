@@ -21,16 +21,16 @@ interface ExportTarget {
  */
 function subpathMap(exportsField: PackageExports): Record<string, unknown> {
   if (
-    typeof exportsField === 'object' &&
+    typeof exportsField === "object" &&
     exportsField !== null &&
     !Array.isArray(exportsField)
   ) {
     const keys = Object.keys(exportsField);
-    if (keys.length > 0 && keys.every((key) => key.startsWith('.'))) {
+    if (keys.length > 0 && keys.every((key) => key.startsWith("."))) {
       return exportsField as Record<string, unknown>;
     }
   }
-  return exportsField === undefined ? {} : { '.': exportsField };
+  return exportsField === undefined ? {} : { ".": exportsField };
 }
 
 /**
@@ -39,13 +39,13 @@ function subpathMap(exportsField: PackageExports): Record<string, unknown> {
  * `null` leads nowhere.
  */
 function everyTargetOf(value: unknown): string[] {
-  if (typeof value === 'string') {
-    return value.startsWith('./') ? [value.slice('./'.length)] : [];
+  if (typeof value === "string") {
+    return value.startsWith("./") ? [value.slice("./".length)] : [];
   }
   if (Array.isArray(value)) {
     return value.flatMap(everyTargetOf);
   }
-  if (typeof value === 'object' && value !== null) {
+  if (typeof value === "object" && value !== null) {
     return Object.values(value).flatMap(everyTargetOf);
   }
   return [];
@@ -60,8 +60,8 @@ function everyTargetOf(value: unknown): string[] {
  * read.
  */
 function targetsUnder(value: unknown, conditions: readonly string[]): string[] {
-  if (typeof value === 'string') {
-    return value.startsWith('./') ? [value.slice('./'.length)] : [];
+  if (typeof value === "string") {
+    return value.startsWith("./") ? [value.slice("./".length)] : [];
   }
   if (Array.isArray(value)) {
     for (const entry of value) {
@@ -72,12 +72,12 @@ function targetsUnder(value: unknown, conditions: readonly string[]): string[] {
     }
     return [];
   }
-  if (typeof value === 'object' && value !== null) {
+  if (typeof value === "object" && value !== null) {
     for (const condition of conditions) {
       if (Object.prototype.hasOwnProperty.call(value, condition)) {
         const targets = targetsUnder(
           (value as Record<string, unknown>)[condition],
-          conditions
+          conditions,
         );
         if (targets.length > 0) {
           return targets;
@@ -90,7 +90,7 @@ function targetsUnder(value: unknown, conditions: readonly string[]): string[] {
 
 function exportTargets(exportsField: PackageExports): ExportTarget[] {
   return Object.entries(subpathMap(exportsField)).flatMap(([key, value]) =>
-    everyTargetOf(value).map((target) => ({ key, target }))
+    everyTargetOf(value).map((target) => ({ key, target })),
   );
 }
 
@@ -99,8 +99,8 @@ function exportTargets(exportsField: PackageExports): ExportTarget[] {
  * before the `*`, then the longer key.
  */
 function comparePatternKeys(first: string, second: string): number {
-  const firstBase = first.indexOf('*');
-  const secondBase = second.indexOf('*');
+  const firstBase = first.indexOf("*");
+  const secondBase = second.indexOf("*");
   const firstPrefix = firstBase === -1 ? first.length : firstBase + 1;
   const secondPrefix = secondBase === -1 ? second.length : secondBase + 1;
   if (firstPrefix !== secondPrefix) {
@@ -123,7 +123,7 @@ function comparePatternKeys(first: string, second: string): number {
 export function resolveExport(
   exportsField: PackageExports,
   subpath: string,
-  conditions?: readonly string[]
+  conditions?: readonly string[],
 ): string[] {
   const targetsOf = (value: unknown): string[] =>
     conditions === undefined
@@ -132,15 +132,15 @@ export function resolveExport(
   const map = subpathMap(exportsField);
   if (
     Object.prototype.hasOwnProperty.call(map, subpath) &&
-    !subpath.includes('*')
+    !subpath.includes("*")
   ) {
     return targetsOf(map[subpath]);
   }
   const patternKeys = Object.keys(map)
-    .filter((key) => key.split('*').length === 2)
+    .filter((key) => key.split("*").length === 2)
     .sort(comparePatternKeys);
   for (const key of patternKeys) {
-    const [prefix, suffix] = key.split('*');
+    const [prefix, suffix] = key.split("*");
     if (
       subpath.length >= key.length - 1 &&
       subpath.startsWith(prefix) &&
@@ -149,10 +149,10 @@ export function resolveExport(
     ) {
       const captured = subpath.slice(
         prefix.length,
-        subpath.length - suffix.length
+        subpath.length - suffix.length,
       );
       return targetsOf(map[key]).map((target) =>
-        target.split('*').join(captured)
+        target.split("*").join(captured),
       );
     }
   }
@@ -181,13 +181,13 @@ export function resolveExport(
 export function importOf(
   packageName: string,
   exportsField: PackageExports,
-  file: string
+  file: string,
 ): string | undefined {
   const candidates: Array<{ subpath: string; rank: number[]; order: number }> =
     [];
   exportTargets(exportsField).forEach(({ key, target }, order) => {
-    const keyParts = key.split('*');
-    const targetParts = target.split('*');
+    const keyParts = key.split("*");
+    const targetParts = target.split("*");
     let subpath: string | undefined;
     let rank: number[];
     if (targetParts.length === 1) {
@@ -223,7 +223,7 @@ export function importOf(
       second.rank[0] - first.rank[0] ||
       second.rank[1] - first.rank[1] ||
       second.rank[2] - first.rank[2] ||
-      first.order - second.order
+      first.order - second.order,
   );
   return specifierOf(packageName, candidates[0].subpath);
 }
@@ -245,15 +245,15 @@ export function directoryImportOf(
   packageName: string,
   exportsField: PackageExports,
   directory: string,
-  files: string[]
+  files: string[],
 ): string | undefined {
-  const base = `${directory.replace(/\/$/, '')}/`;
+  const base = `${directory.replace(/\/$/, "")}/`;
   for (const { key, target } of exportTargets(exportsField)) {
-    const keyParts = key.split('*');
+    const keyParts = key.split("*");
     if (
       keyParts.length === 2 &&
-      keyParts[0].endsWith('/') &&
-      keyParts[1] === '' &&
+      keyParts[0].endsWith("/") &&
+      keyParts[1] === "" &&
       target.startsWith(`${base}*`) &&
       files.some((file) => importOf(packageName, exportsField, file))
     ) {
@@ -262,12 +262,12 @@ export function directoryImportOf(
   }
   const index = files.find((file) =>
     /^(?:index\.[cm]?[jt]sx?|_?index\.(?:scss|sass|css))$/.test(
-      file.slice(base.length)
-    )
+      file.slice(base.length),
+    ),
   );
   if (index !== undefined) {
     const specifier = importOf(packageName, exportsField, index);
-    if (specifier !== undefined && !specifier.endsWith('/index')) {
+    if (specifier !== undefined && !specifier.endsWith("/index")) {
       return specifier;
     }
   }
@@ -276,7 +276,7 @@ export function directoryImportOf(
 
 /** The specifier of a subpath: the package name, then the subpath. */
 function specifierOf(packageName: string, subpath: string): string {
-  return subpath === '.'
+  return subpath === "."
     ? packageName
-    : `${packageName}/${subpath.slice('./'.length)}`;
+    : `${packageName}/${subpath.slice("./".length)}`;
 }

@@ -3,6 +3,5 @@
 @import "tailwindcss";
 @import "../src/styles/tokens.css";
 
-@source "../dist";
-@source "../src/lib";
+@source "../dist/utility";
 @source "./stories";

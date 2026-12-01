@@ -24,24 +24,26 @@ export {
   type PreviewCode,
   type PreviewState,
   type PreviewTimers,
-} from './create-preview-controller.js';
-export { printStorySource, type PreviewTargetCode } from './source.js';
+} from "./create-preview-controller.js";
+export { printStorySource, type PreviewTargetCode } from "./source.js";
 export {
   createFetchHtmlSourceTransport,
   createStaticHtmlSourceLoader,
   HTML_SOURCE_DIRECTORY,
   HTML_SOURCE_ENDPOINT,
+  STYLINGS_DIRECTORY,
   type HtmlSourceRequest,
   type HtmlSourceResponse,
   type HtmlSourceTransport,
   type ScenarioHtmlSourceLoader,
-} from './html-source.js';
-export { previewStore, type PreviewStore } from './store.js';
-export type { PreviewPaneWidth } from '../lib/types.js';
+} from "./html-source.js";
+export { previewStore, type PreviewStore } from "./store.js";
+export type { PreviewPaneWidth } from "../lib/types.js";
 export {
   catalogFromManifest,
   DEFAULT_PANE_WIDTHS,
   defaultScenarioId,
+  importsInStyling,
   nodeAddSlots,
   nodeSlots,
   scenarioChoices,
@@ -49,6 +51,7 @@ export {
   type CatalogManifest,
   type PreviewBinding,
   type PreviewCatalog,
+  type PreviewCatalogStylings,
   type PreviewCatalogView,
   type PreviewComponent,
   type PreviewImport,
@@ -59,7 +62,7 @@ export {
   type PreviewSource,
   type PreviewStoryReference,
   type ScenarioChoice,
-} from './catalog.js';
+} from "./catalog.js";
 export {
   acceptsPropValue,
   changedProps,
@@ -76,13 +79,13 @@ export {
   type PreviewStorage,
   type UrlState,
   type UrlStateToWrite,
-} from './persistence.js';
+} from "./persistence.js";
 export {
   createFetchRegenerationTransport,
   REGENERATION_ENDPOINT,
   type RegenerationPayload,
   type RegenerationTransport,
-} from './regeneration.js';
+} from "./regeneration.js";
 export {
   childPath,
   cleanRecord,
@@ -102,4 +105,4 @@ export {
   type SortableListAddress,
   type Step,
   type StoryAround,
-} from './editor-tree.js';
+} from "./editor-tree.js";

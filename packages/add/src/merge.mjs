@@ -2,14 +2,14 @@
  * Three-way merges through `git merge-file`, the one program the consumer
  * commands run.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** Whether `git` is on the path. */
 export function hasGit() {
-  const result = spawnSync('git', ['--version'], { encoding: 'utf8' });
+  const result = spawnSync("git", ["--version"], { encoding: "utf8" });
   return result.error === undefined && result.status === 0;
 }
 
@@ -29,45 +29,45 @@ export function hasGit() {
  * @throws When git is not on the path or the merge fails outright.
  */
 export function mergeFile({ ours, base, theirs }, labels) {
-  const directory = mkdtempSync(join(tmpdir(), 'scaffold-ui-kit-merge-'));
+  const directory = mkdtempSync(join(tmpdir(), "scaffold-ui-kit-merge-"));
   try {
     const paths = {
-      ours: join(directory, 'ours'),
-      base: join(directory, 'base'),
-      theirs: join(directory, 'theirs'),
+      ours: join(directory, "ours"),
+      base: join(directory, "base"),
+      theirs: join(directory, "theirs"),
     };
     writeFileSync(paths.ours, ours);
     writeFileSync(paths.base, base);
     writeFileSync(paths.theirs, theirs);
     const result = spawnSync(
-      'git',
+      "git",
       [
-        'merge-file',
-        '-p',
-        '-L',
+        "merge-file",
+        "-p",
+        "-L",
         labels.ours,
-        '-L',
+        "-L",
         labels.base,
-        '-L',
+        "-L",
         labels.theirs,
         paths.ours,
         paths.base,
         paths.theirs,
       ],
-      { maxBuffer: 64 * 1024 * 1024 }
+      { maxBuffer: 64 * 1024 * 1024 },
     );
     if (result.error !== undefined) {
       throw new Error(
-        result.error.code === 'ENOENT'
+        result.error.code === "ENOENT"
           ? "update merges edited files with git merge-file, and git is not on the path. Install git, or take the kit's version with add <component> --force, or remove a shared file and run add <component> again."
-          : `git merge-file failed: ${result.error.message}`
+          : `git merge-file failed: ${result.error.message}`,
       );
     }
     // The exit status is the number of conflicts; a negative one (above
     // 127 as a status) is an error.
     if (result.status === null || result.status > 127) {
       throw new Error(
-        `git merge-file failed: ${result.stderr.toString().trim()}`
+        `git merge-file failed: ${result.stderr.toString().trim()}`,
       );
     }
     return { content: result.stdout, conflicts: result.status };

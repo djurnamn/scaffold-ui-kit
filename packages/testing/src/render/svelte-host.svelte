@@ -57,14 +57,14 @@
     return (...parameters: unknown[]) => {
       current = fill;
       return (scopedFill as (...parameters: unknown[]) => unknown)(
-        ...parameters
+        ...parameters,
       );
     };
   }
 
   function withFills(
     given: Record<string, unknown>,
-    fills: Record<string, ScopedFill>
+    fills: Record<string, ScopedFill>,
   ): Record<string, unknown> {
     const resolved: Record<string, unknown> = { ...given };
     for (const [name, fill] of Object.entries(fills)) {
@@ -95,8 +95,9 @@
 
 {#snippet scopedFill(scope: unknown)}
   {@const fill = current as ScopedFill}
-  <button {...fill.attributes(scope)} class={fill.className}>{fill.text}</button
-  >
+  <button {...fill.attributes(scope)} class={fill.className}>
+    {fill.text}
+  </button>
 {/snippet}
 
 {#snippet hostChildren()}{@html markers.partStart}<Component

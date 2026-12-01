@@ -7,7 +7,7 @@
 import type {
   PreviewController,
   PreviewState,
-} from './create-preview-controller.js';
+} from "./create-preview-controller.js";
 
 /** A readable store: `subscribe` calls `listener` with the current value
  *  immediately, then with each new value, until the returned function is called. */
@@ -36,9 +36,9 @@ export interface PreviewStore<Value> {
  * ```
  */
 export function previewStore<Selected = PreviewState>(
-  controller: Pick<PreviewController, 'getState' | 'subscribe'>,
+  controller: Pick<PreviewController, "getState" | "subscribe">,
   selector: (state: PreviewState) => Selected = (state) =>
-    state as unknown as Selected
+    state as unknown as Selected,
 ): PreviewStore<Selected> {
   return {
     subscribe(listener) {

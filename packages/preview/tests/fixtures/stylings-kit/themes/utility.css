@@ -1,0 +1,4 @@
+/* The utility styling's own theme. */
+:root {
+  --stylings-theme: utility;
+}

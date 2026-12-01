@@ -5,9 +5,9 @@ export {
   GENERATED_IDENTIFIER,
   canonicalMarkup,
   canonicalNodes,
-} from './canonical-markup.js';
+} from "./canonical-markup.js";
 export {
   rootAttributes,
   type RootAttributes,
   type RootAttributesOptions,
-} from './root-attributes.js';
+} from "./root-attributes.js";

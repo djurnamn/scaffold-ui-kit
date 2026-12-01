@@ -7,45 +7,45 @@
 // own build reports for its components. Run as
 // `scaffold-ui-kit-preview check` or from a kit's own test suite.
 
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { REACT_ATTRIBUTE_NAMES } from '@js-template-engine/extension-react';
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { REACT_ATTRIBUTE_NAMES } from "@js-template-engine/extension-react";
 import type {
   ConfigurationLookupOptions,
   KitDiagnostics,
-} from 'scaffold-ui-kit';
+} from "scaffold-ui-kit";
 import {
   loadPreviewContext,
   type KitLayoutPackage,
   type PreviewContext,
-} from './context.js';
-import { kitPaneWidths, loadKit } from './load.js';
-import { landingProblems } from './landing.js';
+} from "./context.js";
+import { kitPaneWidths, loadKit } from "./load.js";
+import { landingProblems } from "./landing.js";
 import {
   resolveStory,
   generatedScenarioId,
   generatesProp,
   scenarioValues,
-} from './model.js';
-import { collectSlotComponents } from './lib/slot-fill.js';
-import { isStructurallyOmitted } from './story.js';
+} from "./model.js";
+import { isStructurallyOmitted } from "./story.js";
 import {
   acceptsOptionValue,
   optionProblems,
   type PreviewOption,
-} from './options.js';
-import { isHtmlAttribute } from './lib/html-attributes.js';
+} from "./options.js";
+import { stylingOptionProblem } from "./generate.js";
+import { isHtmlAttribute } from "./lib/html-attributes.js";
 import {
   missingShellPeers,
   missingShellPeersProblem,
   resolvesFrom,
-} from './shell-peers.js';
-import { HOST_PAGE, loadShellPage } from './shell-page.js';
-import { moduleOfSource, TARGET_TOKEN } from './lib/module-of-source.js';
-import { parseType, unionMembers } from './lib/parse-type.js';
-import type { LoadedComponent } from './load.js';
+} from "./shell-peers.js";
+import { HOST_PAGE, loadShellPage } from "./shell-page.js";
+import { moduleOfSource, TARGET_TOKEN } from "./lib/module-of-source.js";
+import { parseType, unionMembers } from "./lib/parse-type.js";
+import type { LoadedComponent } from "./load.js";
 import type {
   EnumeratedComponent,
   JsonValue,
@@ -53,7 +53,7 @@ import type {
   SlotFill,
   SlotPlan,
   ResolvedStory,
-} from './lib/types.js';
+} from "./lib/types.js";
 
 export interface PreviewCheckOptions extends ConfigurationLookupOptions {
   /** Report missing scenario coverage as errors, not warnings. */
@@ -86,20 +86,25 @@ export interface PreviewCheckReport {
   /** Select and boolean props the story file's `generate` leaves out of scenario
    *  generation and coverage: still controls, but no scenario is expected. */
   ungenerated: string[];
+  /** The story files left unchecked because the one styling checked
+   *  excludes their components (a compound's parts with their root), or,
+   *  when every styling is checked, because each one does: one line naming
+   *  them, or none. Informational, under `strict` too. */
+  skipped: string[];
 }
 
-const STORY_FILE_SUFFIX = '.story.ts';
+const STORY_FILE_SUFFIX = ".story.ts";
 
 function format(value: JsonValue): string {
-  return typeof value === 'string' ? `'${value}'` : JSON.stringify(value);
+  return typeof value === "string" ? `'${value}'` : JSON.stringify(value);
 }
 
 /** The HTML spelling of each attribute name React spells its own way
  *  (`autoComplete` → `autocomplete`, `className` → `class`). */
 const HTML_ATTRIBUTE_NAMES: ReadonlyMap<string, string> = new Map([
-  ['className', 'class'],
+  ["className", "class"],
   ...Object.entries(REACT_ATTRIBUTE_NAMES).map(
-    ([html, react]) => [react, html] as [string, string]
+    ([html, react]) => [react, html] as [string, string],
   ),
 ]);
 
@@ -115,24 +120,24 @@ function checkFillTree(
   where: string,
   fill: SlotFill | undefined,
   knownComponents: ReadonlyMap<string, EnumeratedComponent>,
-  errors: string[]
+  errors: string[],
 ): void {
   if (!fill) return;
-  if (fill.kind === 'fragment') {
+  if (fill.kind === "fragment") {
     for (const child of fill.children)
       checkFillTree(name, where, child, knownComponents, errors);
     return;
   }
-  if (fill.kind === 'html') {
+  if (fill.kind === "html") {
     checkFillTree(name, where, fill.children, knownComponents, errors);
     return;
   }
-  if (fill.kind !== 'element') return;
+  if (fill.kind !== "element") return;
   const composed = knownComponents.get(fill.component);
   if (composed) {
     const propNames = new Set([
       ...Object.keys(composed.props),
-      ...(composed.hasDefaultSlot ? ['children'] : []),
+      ...(composed.hasDefaultSlot ? ["children"] : []),
     ]);
     const forwardsAttributes = Boolean(composed.passthrough || composed.rest);
     for (const prop of Object.keys(fill.props ?? {})) {
@@ -146,7 +151,7 @@ function checkFillTree(
             (propNames.has(html) ||
               (forwardsAttributes && isHtmlAttribute(html)))
             ? `${name}: ${where} gives ${fill.component} unknown prop '${prop}'; a story spells native attributes as HTML does: '${html}'`
-            : `${name}: ${where} gives ${fill.component} unknown prop '${prop}'`
+            : `${name}: ${where} gives ${fill.component} unknown prop '${prop}'`,
         );
       }
     }
@@ -157,7 +162,7 @@ function checkFillTree(
     for (const slot of Object.keys(fill.slots ?? {})) {
       if (!slotNames.has(slot))
         errors.push(
-          `${name}: ${where} fills named slot '${slot}' of ${fill.component}, which it lacks`
+          `${name}: ${where} fills named slot '${slot}' of ${fill.component}, which it lacks`,
         );
     }
   }
@@ -173,7 +178,7 @@ function checkComponent(
   knownComponents: ReadonlyMap<string, EnumeratedComponent>,
   hints: PreviewControlHints,
   errors: string[],
-  warnings: string[]
+  warnings: string[],
 ): void {
   if (!story) return;
   const name = component.name;
@@ -181,7 +186,7 @@ function checkComponent(
   // `children` is the default slot's text, which defaultProps and scenarios may set.
   const valueNames = new Set([
     ...propNames,
-    ...(component.hasDefaultSlot ? ['children'] : []),
+    ...(component.hasDefaultSlot ? ["children"] : []),
   ]);
   const fixed = story.fixed ?? {};
   // A `passthrough` root or a `rest` spread takes the consumer's native
@@ -197,8 +202,8 @@ function checkComponent(
     where: string;
     props: Record<string, JsonValue>;
   }> = [
-    { where: 'defaultProps', props: story.defaultProps ?? {} },
-    { where: 'fixed', props: fixed },
+    { where: "defaultProps", props: story.defaultProps ?? {} },
+    { where: "fixed", props: fixed },
     ...(story.scenarios ?? []).map((scenario) => ({
       where: `scenario '${scenario.id}'`,
       props: scenario.props ?? {},
@@ -216,17 +221,17 @@ function checkComponent(
         errors.push(
           html !== undefined && accepts(html)
             ? `${name}: ${where} sets unknown prop '${prop}'; a story spells native attributes as HTML does: '${html}'`
-            : `${name}: ${where} sets unknown prop '${prop}'`
+            : `${name}: ${where} sets unknown prop '${prop}'`,
         );
         continue;
       }
-      if (prop === 'children' && component.defaultSlotScoped) {
+      if (prop === "children" && component.defaultSlotScoped) {
         errors.push(
-          `${name}: ${where} sets children, which ${name}'s default slot cannot take: it exposes values, so its content is a function of them, not text`
+          `${name}: ${where} sets children, which ${name}'s default slot cannot take: it exposes values, so its content is a function of them, not text`,
         );
         continue;
       }
-      if (where.startsWith('scenario') && prop in fixed) {
+      if (where.startsWith("scenario") && prop in fixed) {
         errors.push(`${name}: ${where} sets '${prop}', which is fixed`);
       }
       // A scenario's undefined never reaches the panes, which keep the value
@@ -234,13 +239,13 @@ function checkComponent(
       // still renders, so this is a warning, an error under `strict`.
       if (
         value === undefined &&
-        where.startsWith('scenario') &&
+        where.startsWith("scenario") &&
         model.defaultProps[prop] !== undefined &&
         JSON.stringify(component.props[prop]?.default) !==
           JSON.stringify(model.defaultProps[prop])
       ) {
         warnings.push(
-          `${name}: ${where} sets ${prop} to undefined, which leaves it at ${format(model.defaultProps[prop])}, the value the story starts it from: unset it with null`
+          `${name}: ${where} sets ${prop} to undefined, which leaves it at ${format(model.defaultProps[prop])}, the value the story starts it from: unset it with null`,
         );
         continue;
       }
@@ -252,10 +257,10 @@ function checkComponent(
       if (
         value === null &&
         (model.bindings ?? []).some((binding) => binding.prop === prop) &&
-        !unionMembers(definition.type).includes('null')
+        !unionMembers(definition.type).includes("null")
       ) {
         errors.push(
-          `${name}: ${where} gives two-way prop ${prop} null, which its type '${definition.type}' does not take: declare it '${definition.type} | null', or leave ${prop} out`
+          `${name}: ${where} gives two-way prop ${prop} null, which its type '${definition.type}' does not take: declare it '${definition.type} | null', or leave ${prop} out`,
         );
         continue;
       }
@@ -266,12 +271,12 @@ function checkComponent(
       // any other prop, color named or not, takes its declared union.
       const isColor = model.propTypes.some(
         (propType) =>
-          propType.name === prop && propType.control === 'color-select'
+          propType.name === prop && propType.control === "color-select",
       );
       const allowed =
         isColor && hints.colorTokens
           ? hints.colorTokens.filter((token): token is string => token != null)
-          : parsed.kind === 'enum'
+          : parsed.kind === "enum"
             ? parsed.options
             : undefined;
       // A null unsets the prop (a two-way prop's is checked above).
@@ -279,27 +284,27 @@ function checkComponent(
       // Beside its literals, the type may take any string (`string & {}`)
       // or a structured value (an object, an array), which the select
       // cannot offer and a story file sets.
-      const open = !isColor && parsed.kind === 'enum' && parsed.open === true;
+      const open = !isColor && parsed.kind === "enum" && parsed.open === true;
       const structural =
-        !isColor && parsed.kind === 'enum' && parsed.structural === true;
+        !isColor && parsed.kind === "enum" && parsed.structural === true;
       const takes =
-        typeof value === 'string'
+        typeof value === "string"
           ? open || allowed.includes(value)
-          : typeof value === 'boolean'
+          : typeof value === "boolean"
             ? (allowed as (string | boolean)[]).includes(value)
-            : typeof value === 'object' && structural;
+            : typeof value === "object" && structural;
       if (!takes) {
         const options = allowed
           .map((option) =>
-            typeof option === 'string' ? `'${option}'` : String(option)
+            typeof option === "string" ? `'${option}'` : String(option),
           )
-          .join(', ');
+          .join(", ");
         const besides = [
-          ...(open ? ['any string'] : []),
-          ...(structural ? ['a structured value'] : []),
+          ...(open ? ["any string"] : []),
+          ...(structural ? ["a structured value"] : []),
         ];
         errors.push(
-          `${name}: ${where} sets ${prop} to ${format(value)}, not one of ${options}${besides.length ? ` or ${besides.join(' or ')}` : ''}`
+          `${name}: ${where} sets ${prop} to ${format(value)}, not one of ${options}${besides.length ? ` or ${besides.join(" or ")}` : ""}`,
         );
       }
     }
@@ -313,12 +318,12 @@ function checkComponent(
   ]);
   // The story's plan, and each scenario's own, which fills the same slots.
   const plans: Array<[string, SlotPlan | undefined]> = [
-    ['', story.slots],
+    ["", story.slots],
     ...(story.scenarios ?? []).map(
       (scenario): [string, SlotPlan | undefined] => [
         `scenario '${scenario.id}' `,
         scenario.slots,
-      ]
+      ],
     ),
   ];
   // A slot whose content must take its scope takes a scoped fill alone: in
@@ -331,47 +336,47 @@ function checkComponent(
     for (const slot of Object.keys(plan?.named ?? {})) {
       if (!slotNames.has(slot))
         errors.push(
-          `${name}: ${where}slots fill named slot '${slot}', which ${name} lacks`
+          `${name}: ${where}slots fill named slot '${slot}', which ${name} lacks`,
         );
     }
     const defaultFill = plan?.default;
     const emptyFragment =
-      defaultFill?.kind === 'fragment' && defaultFill.children.length === 0;
+      defaultFill?.kind === "fragment" && defaultFill.children.length === 0;
     if (defaultFill && !emptyFragment && !component.hasDefaultSlot) {
       errors.push(
-        `${name}: ${where}slots fill the default slot, which ${name} lacks`
+        `${name}: ${where}slots fill the default slot, which ${name} lacks`,
       );
     }
     const fills: Array<[string, SlotFill | undefined]> = [
-      ['default', emptyFragment ? undefined : defaultFill],
+      ["default", emptyFragment ? undefined : defaultFill],
       ...Object.entries(plan?.named ?? {}),
     ];
     for (const [slot, fill] of fills) {
-      if (fill && fill.kind !== 'scoped' && scopeRequired.has(slot))
+      if (fill && fill.kind !== "scoped" && scopeRequired.has(slot))
         errors.push(
-          `${name}: ${where}slots fill ${slot === 'default' ? 'the default slot' : `named slot '${slot}'`} with plain content, which it cannot take: its content must take the values it exposes, so fill it with a scoped fill`
+          `${name}: ${where}slots fill ${slot === "default" ? "the default slot" : `named slot '${slot}'`} with plain content, which it cannot take: its content must take the values it exposes, so fill it with a scoped fill`,
         );
     }
     fillTrees.push(
       [`${where}slots.default`, emptyFragment ? undefined : defaultFill],
       ...Object.entries(plan?.named ?? {}).map(
         ([slot, fill]) =>
-          [`${where}slots.named.${slot}`, fill] as [string, SlotFill]
-      )
+          [`${where}slots.named.${slot}`, fill] as [string, SlotFill],
+      ),
     );
   }
 
   for (const referenced of model.slotComponents) {
     if (!knownComponents.has(referenced)) {
       errors.push(
-        `${name}: slot content references '${referenced}', which no source declares`
+        `${name}: slot content references '${referenced}', which no source declares`,
       );
     }
   }
 
   fillTrees.push(
-    ['around.before', story.around?.before],
-    ['around.after', story.around?.after]
+    ["around.before", story.around?.before],
+    ["around.after", story.around?.after],
   );
   for (const [where, fill] of fillTrees)
     checkFillTree(name, where, fill, knownComponents, errors);
@@ -385,7 +390,7 @@ function checkComponent(
 function checkScenarioOptions(
   { component, story }: LoadedComponent,
   previewOptions: unknown,
-  errors: string[]
+  errors: string[],
 ): void {
   const options = Array.isArray(previewOptions)
     ? (previewOptions as PreviewOption[])
@@ -398,11 +403,11 @@ function checkScenarioOptions(
         errors.push(`${where} sets unknown option '${id}'`);
       } else if (!acceptsOptionValue(option, value)) {
         errors.push(
-          `${where} sets option '${id}' to ${JSON.stringify(value)}, which it cannot hold`
+          `${where} sets option '${id}' to ${JSON.stringify(value)}, which it cannot hold`,
         );
       } else if (story?.options?.[id] === false) {
         errors.push(
-          `${where} sets option '${id}', which the story file makes unavailable`
+          `${where} sets option '${id}', which the story file makes unavailable`,
         );
       }
     }
@@ -416,14 +421,14 @@ function checkScenarioOptions(
  * subpath.
  */
 function exportsSubpath(exports: unknown, subpath: string): boolean {
-  if (exports === null || typeof exports !== 'object' || Array.isArray(exports))
+  if (exports === null || typeof exports !== "object" || Array.isArray(exports))
     return false;
   const entries = exports as Record<string, unknown>;
   if (subpath in entries) return entries[subpath] !== null;
   let best: { prefix: string; value: unknown } | undefined;
   for (const [key, value] of Object.entries(entries)) {
-    const star = key.indexOf('*');
-    if (star === -1 || key.indexOf('*', star + 1) !== -1) continue;
+    const star = key.indexOf("*");
+    if (star === -1 || key.indexOf("*", star + 1) !== -1) continue;
     const prefix = key.slice(0, star);
     const suffix = key.slice(star + 1);
     if (
@@ -447,26 +452,26 @@ function exportsSubpath(exports: unknown, subpath: string): boolean {
  * conditions alone (`{ "import": ..., "types": ... }`).
  */
 function exportsShared(exports: unknown, subpath: string): boolean {
-  if (subpath === '.') {
-    if (typeof exports === 'string' || Array.isArray(exports)) return true;
+  if (subpath === ".") {
+    if (typeof exports === "string" || Array.isArray(exports)) return true;
     if (
       exports !== null &&
-      typeof exports === 'object' &&
+      typeof exports === "object" &&
       Object.keys(exports).length > 0 &&
-      !Object.keys(exports).some((key) => key.startsWith('.'))
+      !Object.keys(exports).some((key) => key.startsWith("."))
     )
       return true;
   }
   if (exportsSubpath(exports, subpath)) return true;
   if (
-    subpath === '.' ||
+    subpath === "." ||
     exports === null ||
-    typeof exports !== 'object' ||
+    typeof exports !== "object" ||
     Array.isArray(exports)
   )
     return false;
   return Object.entries(exports as Record<string, unknown>).some(
-    ([key, value]) => key.startsWith(`${subpath}/`) && value !== null
+    ([key, value]) => key.startsWith(`${subpath}/`) && value !== null,
   );
 }
 
@@ -479,14 +484,14 @@ function exportsShared(exports: unknown, subpath: string): boolean {
 function sharedEntry(
   packageDirectory: string,
   kitRoot: string,
-  source: string
+  source: string,
 ): string | undefined {
   const absolute = resolve(kitRoot, source);
-  const path = `./${relative(packageDirectory, absolute).split(sep).join('/')}`;
+  const path = `./${relative(packageDirectory, absolute).split(sep).join("/")}`;
   if (!statSync(absolute, { throwIfNoEntry: false })?.isDirectory())
     return path;
-  const index = ['index.ts', 'index.js'].find((file) =>
-    existsSync(resolve(absolute, file))
+  const index = ["index.ts", "index.js"].find((file) =>
+    existsSync(resolve(absolute, file)),
   );
   return index === undefined ? undefined : `${path}/${index}`;
 }
@@ -508,21 +513,21 @@ interface CheckedPackage {
 function readCheckedPackage(
   directory: string,
   label: string,
-  errors: string[]
+  errors: string[],
 ): CheckedPackage | undefined {
-  const packagePath = resolve(directory, 'package.json');
+  const packagePath = resolve(directory, "package.json");
   if (!existsSync(packagePath)) return undefined;
   let manifest: { name?: unknown; exports?: unknown };
   try {
-    manifest = JSON.parse(readFileSync(packagePath, 'utf8')) as typeof manifest;
+    manifest = JSON.parse(readFileSync(packagePath, "utf8")) as typeof manifest;
   } catch (error) {
     errors.push(
-      `${packagePath}: cannot be read as JSON (${(error as Error).message})`
+      `${packagePath}: cannot be read as JSON (${(error as Error).message})`,
     );
     return undefined;
   }
   const { name, exports } = manifest ?? {};
-  if (typeof name !== 'string') return undefined;
+  if (typeof name !== "string") return undefined;
   return { label, name, directory, packagePath, exports };
 }
 
@@ -545,23 +550,23 @@ function checkTargetExports(context: PreviewContext, errors: string[]): void {
   const aliases = context.configuration.aliases ?? {};
   const kit = readCheckedPackage(context.kitRoot, "the kit's exports", errors);
   const layout = context.kitPackages;
-  const styles = layout?.find(({ role }) => role === 'styles');
+  const styles = layout?.find(({ role }) => role === "styles");
   const styled =
     styles === undefined
       ? undefined
       : readCheckedPackage(
           styles.directoryAbsolute,
           "the styles package's exports",
-          errors
+          errors,
         );
   const exporting = [kit, styled].filter(
     (checked): checked is CheckedPackage =>
-      checked !== undefined && !(checked.name in aliases)
+      checked !== undefined && !(checked.name in aliases),
   );
   for (const { source, specifier } of context.sharedSpecifiers) {
     const holder = exporting
       .filter(
-        ({ name }) => specifier === name || specifier.startsWith(`${name}/`)
+        ({ name }) => specifier === name || specifier.startsWith(`${name}/`),
       )
       .sort((a, b) => b.name.length - a.name.length)[0];
     if (holder === undefined) continue;
@@ -574,7 +579,7 @@ function checkTargetExports(context: PreviewContext, errors: string[]): void {
         entry === undefined
           ? `add one naming the module '${source}' exports from`
           : `add one, such as "${subpath}": "${entry}"`
-      }`
+      }`,
     );
   }
   if (layout !== undefined) {
@@ -584,13 +589,25 @@ function checkTargetExports(context: PreviewContext, errors: string[]): void {
   }
   if (kit === undefined || kit.name in aliases) return;
   const { name, exports, packagePath } = kit;
-  if (!context.sources.some((source) => source.moduleBase === name)) return;
+  // The kit's own source imports `<name>/<target>`, or, for a kit delivered
+  // in several stylings, `<name>/<styling>/<target>` of the styling shown,
+  // whose files the build writes under that styling's directory.
+  const styling = context.stylingName;
+  const base = styling === undefined ? name : `${name}/${styling}`;
+  const ownSource =
+    context.sources.some((source) => source.moduleBase === name) ||
+    context.sources.some((source) => source.moduleBase === base);
+  if (!ownSource) return;
+  const viaStyling = context.sources.some(
+    (source) => source.moduleBase === base,
+  );
+  const prefix = viaStyling && styling !== undefined ? `${styling}/` : "";
   for (const target of context.targets) {
-    const specifier = `${name}/${target}`;
-    if (specifier in aliases || exportsSubpath(exports, `./${target}`))
+    const specifier = `${name}/${prefix}${target}`;
+    if (specifier in aliases || exportsSubpath(exports, `./${prefix}${target}`))
       continue;
     errors.push(
-      `${packagePath}: the kit builds the ${target} target, but its package.json has no exports entry for './${target}', so the preview cannot import '${specifier}'; add one, such as "./${target}": "./dist/${target}/index.ts"`
+      `${packagePath}: the kit builds the ${target} target${prefix === "" ? "" : ` in the '${styling}' styling`}, but its package.json has no exports entry for './${prefix}${target}', so the preview cannot import '${specifier}'; add one, such as "./${prefix}${target}": "./dist/${styling === undefined ? "" : `${styling}/`}${target}/index.ts"${prefix === "" && styling !== undefined ? `, or set the source's moduleBase to '${name}/{styling}'` : ""}`,
     );
   }
 }
@@ -600,7 +617,7 @@ function checkTargetExports(context: PreviewContext, errors: string[]): void {
  * target's package name, when one covers them all.
  */
 function targetPattern(
-  packages: readonly KitLayoutPackage[]
+  packages: readonly KitLayoutPackage[],
 ): string | undefined {
   const [first] = packages;
   if (first === undefined) return undefined;
@@ -628,11 +645,11 @@ function targetPattern(
 function checkLayoutSources(
   context: PreviewContext,
   kitPackageName: string | undefined,
-  errors: string[]
+  errors: string[],
 ): void {
   const aliases = context.configuration.aliases ?? {};
   const targetPackages = (context.kitPackages ?? []).filter(
-    ({ role }) => role !== 'styles'
+    ({ role }) => role !== "styles",
   );
   if (targetPackages.length === 0) return;
   const pattern = targetPattern(targetPackages);
@@ -646,14 +663,14 @@ function checkLayoutSources(
       !moduleBase.includes(TARGET_TOKEN) &&
       (moduleBase === kitPackageName || moduleBase === context.kitName);
     const matches = targetPackages.filter(
-      ({ role, name }) => moduleOfSource(moduleBase, role) === name
+      ({ role, name }) => moduleOfSource(moduleBase, role) === name,
     );
     if (!namesKit && matches.length === 0) continue;
     for (const { role, name } of targetPackages) {
       const imported = moduleOfSource(moduleBase, role);
       if (imported === name || imported in aliases) continue;
       errors.push(
-        `source '${source.id}': moduleBase '${moduleBase}' imports '${imported}', but the ${role} target is built into '${name}'; ${remedy}`
+        `source '${source.id}': moduleBase '${moduleBase}' imports '${imported}', but the ${role} target is built into '${name}'; ${remedy}`,
       );
       // One message per source says what to change.
       break;
@@ -668,20 +685,20 @@ function checkLayoutSources(
 function checkLayoutResolves(
   context: PreviewContext,
   layout: readonly KitLayoutPackage[],
-  errors: string[]
+  errors: string[],
 ): void {
   const aliases = context.configuration.aliases ?? {};
   for (const { role, name } of layout) {
     if (name in aliases || resolvesFrom(name, context.kitRoot)) continue;
     errors.push(
-      `packages.${role}: '${name}' does not resolve from the kit root, so the preview cannot import it; add it to the kit's workspace or as a dev dependency of the kit root`
+      `packages.${role}: '${name}' does not resolve from the kit root, so the preview cannot import it; add it to the kit's workspace or as a dev dependency of the kit root`,
     );
   }
 }
 
 type DiagnoseKit = (
   kitDirectory: string,
-  options: { configuration: string }
+  options: { configuration: string },
 ) => Promise<KitDiagnostics>;
 
 /** `diagnoseKit` from a module's exports, ES or CommonJS, when it has one. */
@@ -691,15 +708,15 @@ function diagnoseKitOf(module: unknown): DiagnoseKit | undefined {
     default?: { diagnoseKit?: unknown };
   };
   const found = exports.diagnoseKit ?? exports.default?.diagnoseKit;
-  return typeof found === 'function' ? (found as DiagnoseKit) : undefined;
+  return typeof found === "function" ? (found as DiagnoseKit) : undefined;
 }
 
 /** Whether a report is the shape `diagnoseKit` returns: lists of lines. */
 function isKitDiagnostics(report: unknown): report is KitDiagnostics {
   const lines = (value: unknown) =>
-    Array.isArray(value) && value.every((line) => typeof line === 'string');
+    Array.isArray(value) && value.every((line) => typeof line === "string");
   return (
-    typeof report === 'object' &&
+    typeof report === "object" &&
     report !== null &&
     lines((report as KitDiagnostics).errors) &&
     lines((report as KitDiagnostics).warnings)
@@ -710,7 +727,7 @@ function isKitDiagnostics(report: unknown): report is KitDiagnostics {
 function isMissingModule(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return (
-    code === 'MODULE_NOT_FOUND' || code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+    code === "MODULE_NOT_FOUND" || code === "ERR_PACKAGE_PATH_NOT_EXPORTED"
   );
 }
 
@@ -726,12 +743,12 @@ function isMissingModule(error: unknown): boolean {
  */
 async function buildDiagnostics(
   kitRoot: string,
-  configuration: string
+  configuration: string,
 ): Promise<KitDiagnostics> {
-  if (!existsSync(join(kitRoot, 'src', 'components')))
+  if (!existsSync(join(kitRoot, "src", "components")))
     return { errors: [], warnings: [] };
   const fallback = async (reason?: string): Promise<KitDiagnostics> => {
-    const own = diagnoseKitOf(await import('scaffold-ui-kit'));
+    const own = diagnoseKitOf(await import("scaffold-ui-kit"));
     const report = own
       ? await own(kitRoot, { configuration })
       : { errors: [], warnings: [] };
@@ -747,8 +764,8 @@ async function buildDiagnostics(
   };
   let entry: string;
   try {
-    entry = createRequire(join(kitRoot, 'package.json')).resolve(
-      'scaffold-ui-kit'
+    entry = createRequire(join(kitRoot, "package.json")).resolve(
+      "scaffold-ui-kit",
     );
   } catch (error) {
     if (isMissingModule(error)) return fallback();
@@ -759,18 +776,18 @@ async function buildDiagnostics(
     module = await import(pathToFileURL(entry).href);
   } catch (error) {
     return fallback(
-      `could not be loaded (${error instanceof Error ? error.message : String(error)})`
+      `could not be loaded (${error instanceof Error ? error.message : String(error)})`,
     );
   }
   const diagnoseKit = diagnoseKitOf(module);
   if (!diagnoseKit)
     return fallback(
-      'exports no diagnoseKit; update scaffold-ui-kit in the kit'
+      "exports no diagnoseKit; update scaffold-ui-kit in the kit",
     );
   const report: unknown = await diagnoseKit(kitRoot, { configuration });
   if (!isKitDiagnostics(report))
     return fallback(
-      "returned a report that isn't lists of errors and warnings"
+      "returned a report that isn't lists of errors and warnings",
     );
   return report;
 }
@@ -780,32 +797,32 @@ async function buildDiagnostics(
  *  `default`. */
 function componentOfTag(tag: unknown): string | undefined {
   const name =
-    typeof tag === 'string'
+    typeof tag === "string"
       ? tag
-      : tag && typeof tag === 'object'
+      : tag && typeof tag === "object"
         ? (tag as { default?: unknown }).default
         : undefined;
-  if (typeof name !== 'string') return undefined;
-  const head = name.split('.')[0];
+  if (typeof name !== "string") return undefined;
+  const head = name.split(".")[0];
   return /^[A-Z]/.test(head) ? head : undefined;
 }
 
 /** Every component an element or fragment in a template tree renders, through
  *  its tag or a target's `tag` override. */
 function collectRendered(node: unknown, into: Set<string>): void {
-  if (!node || typeof node !== 'object') return;
+  if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
     for (const child of node) collectRendered(child, into);
     return;
   }
   const record = node as Record<string, unknown>;
-  if (record.type === 'element' || record.type === 'fragment') {
+  if (record.type === "element" || record.type === "fragment") {
     const own = componentOfTag(record.tag);
     if (own) into.add(own);
     const extensions = record.extensions;
-    if (extensions && typeof extensions === 'object') {
+    if (extensions && typeof extensions === "object") {
       for (const override of Object.values(extensions)) {
-        if (override && typeof override === 'object') {
+        if (override && typeof override === "object") {
           const named = componentOfTag((override as { tag?: unknown }).tag);
           if (named) into.add(named);
         }
@@ -818,7 +835,7 @@ function collectRendered(node: unknown, into: Set<string>): void {
 /** Each component's renderers: the other templates whose trees render it,
  *  omitted ones included. A story file's slot plan is not a renderer. */
 function templateRenderers(
-  components: LoadedComponent[]
+  components: LoadedComponent[],
 ): Map<string, Set<string>> {
   const renderers = new Map<string, Set<string>>();
   for (const { component } of components) {
@@ -840,12 +857,12 @@ function templateRenderers(
  *  story. A label stands in for a component of its own source only. */
 function labelsOfStories(
   components: LoadedComponent[],
-  omitPattern?: RegExp
+  omitPattern?: RegExp,
 ): Set<string> {
   const labels = new Set<string>();
   for (const { component, story, source } of components) {
     const label = story?.label;
-    if (typeof label !== 'string') continue;
+    if (typeof label !== "string") continue;
     const omit =
       (story?.omit ?? false) ||
       isStructurallyOmitted(component.name, omitPattern);
@@ -860,7 +877,7 @@ function labelsOfStories(
 
 /** Whether a component's template is a compound's root, listing parts. */
 function listsParts(template: unknown): boolean {
-  if (!template || typeof template !== 'object' || Array.isArray(template))
+  if (!template || typeof template !== "object" || Array.isArray(template))
     return false;
   const parts = (template as { parts?: unknown }).parts;
   return Array.isArray(parts) && parts.length > 0;
@@ -869,9 +886,15 @@ function listsParts(template: unknown): boolean {
 /**
  * Checks a kit's preview story files and manual specs against its components.
  *
+ * A kit delivered in several stylings is checked in each of them, since
+ * the preview shows each: a line every styling reports is given once, and
+ * a line only some report ends by naming them. `styling` checks that one
+ * styling alone.
+ *
  * @param kitRoot - The kit root (where its package.json lives)
  * @param options - `strict` turns coverage warnings into errors; `configuration`
- *   names the kit configuration file, as `--configuration` does
+ *   names the kit configuration file, as `--configuration` does; `styling`
+ *   names the one styling to check, as `--styling` does
  * @returns The errors, warnings and hidden props, each a line naming its component
  * @example
  * ```ts
@@ -883,13 +906,82 @@ function listsParts(template: unknown): boolean {
  */
 export async function checkPreview(
   kitRoot: string,
-  options: PreviewCheckOptions = {}
+  options: PreviewCheckOptions = {},
 ): Promise<PreviewCheckReport> {
+  const first = await checkStyling(kitRoot, options);
+  const names = first.stylings?.names ?? [];
+  if (options.styling !== undefined || names.length < 2) return first.report;
+  const checked = [first];
+  for (const name of names) {
+    if (name === first.styling) continue;
+    checked.push(await checkStyling(kitRoot, { ...options, styling: name }));
+  }
+  // A line every styling reports is the kit's; one only some report is
+  // theirs, and says so unless it names its styling already.
+  const merged = (key: "errors" | "warnings"): string[] => {
+    const lines = new Map<string, string[]>();
+    for (const { report, styling } of checked) {
+      for (const line of report[key]) {
+        const reporters = lines.get(line) ?? [];
+        if (!reporters.includes(styling!)) reporters.push(styling!);
+        lines.set(line, reporters);
+      }
+    }
+    return [...lines].map(([line, reporters]) =>
+      reporters.length === checked.length ||
+      reporters.some((name) => line.includes(`'${name}' styling`))
+        ? line
+        : `${line} (in the ${reporters.map((name) => `'${name}'`).join(" and ")} ${reporters.length === 1 ? "styling" : "stylings"})`,
+    );
+  };
+  const united = (key: "hidden" | "ungenerated"): string[] => [
+    ...new Set(checked.flatMap(({ report }) => report[key])),
+  ];
+  // A story some styling checks is checked; one every styling leaves out
+  // is not.
+  const skippedStories = first.skippedStories.filter((name) =>
+    checked.every((each) => each.skippedStories.includes(name)),
+  );
+  return {
+    errors: merged("errors"),
+    warnings: merged("warnings"),
+    hidden: united("hidden"),
+    ungenerated: united("ungenerated"),
+    skipped:
+      skippedStories.length === 0
+        ? []
+        : [
+            `${skippedStories.join(", ")}: every styling excludes ${
+              skippedStories.length === 1 ? "the component" : "these components"
+            }, so ${skippedStories.length === 1 ? "its story is" : "their stories are"} not checked`,
+          ],
+  };
+}
+
+/** One styling's check of a kit, or the check of a kit with one styling. */
+interface StylingCheck {
+  report: PreviewCheckReport;
+  /** The styling checked, for a kit with `stylings`. */
+  styling?: string;
+  /** The kit's stylings, for a kit delivered in more than one. */
+  stylings?: PreviewContext["stylings"];
+  /** The story files left unchecked because the styling excludes their
+   *  components. */
+  skippedStories: string[];
+}
+
+/** Checks a kit in one styling: the one named, else its default. */
+async function checkStyling(
+  kitRoot: string,
+  options: PreviewCheckOptions,
+): Promise<StylingCheck> {
   const context = loadPreviewContext(kitRoot, {
     configuration: options.configuration,
     workingDirectory: options.workingDirectory,
+    ...(options.styling === undefined ? {} : { styling: options.styling }),
   });
-  const { components, parts } = await loadKit(context);
+  const { components, parts, excluded } = await loadKit(context);
+  const skippedStories: string[] = [];
   const kitConfiguration = context.configuration;
   const hints = kitConfiguration.controlHints ?? {};
   const errors: string[] = [];
@@ -897,11 +989,13 @@ export async function checkPreview(
   const hidden: string[] = [];
   const ungenerated: string[] = [];
   const knownComponents = new Map(
-    components.map((loaded) => [loaded.component.name, loaded.component])
+    components.map((loaded) => [loaded.component.name, loaded.component]),
   );
   const renderers = templateRenderers(components);
   const storyLabels = labelsOfStories(components, context.omitPattern);
   errors.push(...optionProblems(kitConfiguration.options));
+  const reservedOption = stylingOptionProblem(context);
+  if (reservedOption !== undefined) errors.push(reservedOption);
   errors.push(...kitPaneWidths(context).errors);
   const shellProblem = missingShellPeersProblem(missingShellPeers(context));
   if (shellProblem !== undefined) errors.push(shellProblem);
@@ -909,14 +1003,14 @@ export async function checkPreview(
   try {
     await loadShellPage(context, { hostPage: HOST_PAGE, serving: false });
   } catch (error) {
-    errors.push((error as Error).message.replace(/^\[preview\] /, ''));
+    errors.push((error as Error).message.replace(/^\[preview\] /, ""));
   }
   checkTargetExports(context, errors);
   // What the kit's own build reports for its components, as it reports it:
   // a story of a component the build fails has nothing to show.
   const build = await buildDiagnostics(
     resolve(kitRoot),
-    context.configurationPath
+    context.configurationPath,
   );
   errors.push(...build.errors);
   // The browseable stories, which the landing entry may name.
@@ -932,7 +1026,7 @@ export async function checkPreview(
         hints,
         kitConfiguration.labels,
         context.omitPattern,
-        context.targets
+        context.targets,
       );
     } catch (error) {
       errors.push((error as Error).message);
@@ -943,11 +1037,11 @@ export async function checkPreview(
     if ((story?.unlisted ?? false) || (component.unlisted ?? false)) {
       if (model.omit)
         errors.push(
-          `${component.name}: unlisted has no story to hide, as the component is omitted`
+          `${component.name}: unlisted has no story to hide, as the component is omitted`,
         );
       else if (!model.standalone)
         errors.push(
-          `${component.name}: unlisted has no story to hide, as the component is standalone: false`
+          `${component.name}: unlisted has no story to hide, as the component is standalone: false`,
         );
     }
     // A compound's root names its parts in its template, or in the kit
@@ -966,7 +1060,7 @@ export async function checkPreview(
       (context.parts[component.name]?.length ?? 0) === 0
     )
       warnings.push(
-        `${component.name}: its story file sets standalone: false, but no compound lists it in parts, fewer than two templates render it, no story in its source is labeled '${component.name}' and it lists no parts of its own; list it in its root's parts`
+        `${component.name}: its story file sets standalone: false, but no compound lists it in parts, fewer than two templates render it, no story in its source is labeled '${component.name}' and it lists no parts of its own; list it in its root's parts`,
       );
     if (!model.omit && model.standalone) stories.push(model);
     checkComponent(loaded, model, knownComponents, hints, errors, warnings);
@@ -980,7 +1074,7 @@ export async function checkPreview(
       const ungeneratedProps = new Set<string>();
       for (const { prop, value } of scenarioValues(
         model.propTypes,
-        model.defaultProps
+        model.defaultProps,
       )) {
         if (!generatesProp(generate, prop)) {
           ungeneratedProps.add(prop);
@@ -991,13 +1085,13 @@ export async function checkPreview(
         ) {
           const id = generatedScenarioId(prop, value);
           const replacing = story?.scenarios?.some(
-            (scenario) => scenario.id === id
+            (scenario) => scenario.id === id,
           );
           warnings.push(
             `${component.name}: no scenario sets ${prop} to ${format(value)}` +
               (replacing
                 ? ` (scenario '${id}' replaces the generated one and does not set it)`
-                : '')
+                : ""),
           );
         }
       }
@@ -1011,7 +1105,7 @@ export async function checkPreview(
         propType.name in (story?.fixed ?? {});
       if (!propType.include && !excluded) {
         hidden.push(
-          `${component.name}: ${propType.name} (${component.props[propType.name].type})`
+          `${component.name}: ${propType.name} (${component.props[propType.name].type})`,
         );
       }
     }
@@ -1028,35 +1122,59 @@ export async function checkPreview(
     const componentNames = new Set(
       components
         .filter((loaded) => loaded.source.id === source.id)
-        .map((loaded) => loaded.component.name)
+        .map((loaded) => loaded.component.name),
     );
     for (const file of readdirSync(source.storiesDirectoryAbsolute)) {
       if (!file.endsWith(STORY_FILE_SUFFIX)) continue;
       const name = file.slice(0, -STORY_FILE_SUFFIX.length);
+      // The story of a component the styling shown leaves out has nothing
+      // to show there; another styling of the kit reads it.
+      if (excluded.has(name)) {
+        skippedStories.push(name);
+        continue;
+      }
       if (!componentNames.has(name)) {
         errors.push(
-          `${name}: ${resolve(source.storiesDirectoryAbsolute, file)} matches no component in source '${source.id}'; name it after a template, or list a hand-written component in the source's manualModule`
+          `${name}: ${resolve(source.storiesDirectoryAbsolute, file)} matches no component in source '${source.id}'; name it after a template, or list a hand-written component in the source's manualModule`,
         );
       }
     }
   }
 
   errors.push(...landingProblems(context.configuration.landing, stories));
+  const skipped =
+    skippedStories.length === 0
+      ? []
+      : [
+          `${skippedStories.join(", ")}: styling '${context.stylingName}' excludes ${
+            skippedStories.length === 1 ? "the component" : "these components"
+          }, so ${skippedStories.length === 1 ? "its story is" : "their stories are"} not checked`,
+        ];
 
   // `strict` makes the coverage gaps errors; what reading the kit
   // configuration warns of, such as a file name it still accepts, and the
   // build's warnings stay warnings.
-  return options.strict
+  const report: PreviewCheckReport = options.strict
     ? {
         errors: [...errors, ...warnings],
         warnings: [...context.warnings, ...build.warnings],
         hidden,
         ungenerated,
+        skipped,
       }
     : {
         errors,
         warnings: [...context.warnings, ...build.warnings, ...warnings],
         hidden,
         ungenerated,
+        skipped,
       };
+  return {
+    report,
+    skippedStories,
+    ...(context.stylingName === undefined
+      ? {}
+      : { styling: context.stylingName }),
+    ...(context.stylings === undefined ? {} : { stylings: context.stylings }),
+  };
 }

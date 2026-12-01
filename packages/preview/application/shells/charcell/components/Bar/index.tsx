@@ -12,12 +12,12 @@
 // it would cross them. `flush`, the content row takes no cells at its sides,
 // the place around the band holding them.
 // Styled in its index.css.
-import { Separator } from 'charcell/react/unlinked';
-import type { ReactNode } from 'react';
-import './index.css';
+import { Separator } from "charcell/react/unlinked";
+import type { ReactNode } from "react";
+import "./index.css";
 
 export function Bar({
-  variant = 'header',
+  variant = "header",
   joined,
   unruled,
   flush,
@@ -25,7 +25,7 @@ export function Bar({
   end,
   children,
 }: {
-  variant?: 'header' | 'status';
+  variant?: "header" | "status";
   joined?: boolean;
   unruled?: boolean;
   flush?: boolean;
@@ -36,11 +36,11 @@ export function Bar({
   const rule = unruled ? (
     <div className="Bar__space" />
   ) : (
-    <Separator decorative join={joined ? 'both' : undefined} />
+    <Separator decorative join={joined ? "both" : undefined} />
   );
   return (
-    <div className={`Bar Bar--${variant}${flush ? ' Bar--flush' : ''}`}>
-      {variant === 'status' && rule}
+    <div className={`Bar Bar--${variant}${flush ? " Bar--flush" : ""}`}>
+      {variant === "status" && rule}
       <div className="Bar__content">
         <div className="Bar__start">
           {lead === undefined ? (
@@ -54,7 +54,7 @@ export function Bar({
         </div>
         {end !== undefined && <div className="Bar__end">{end}</div>}
       </div>
-      {variant === 'header' && rule}
+      {variant === "header" && rule}
     </div>
   );
 }

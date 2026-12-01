@@ -8,52 +8,58 @@
 // SCSS load paths and `pkg:` URLs, the prebundle exclusions for raw-`.svelte` shippers, and
 // the packages the kit names to load once.
 
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, posix, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, posix, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   searchForWorkspaceRoot,
   type Alias,
   type InlineConfig,
   type Plugin,
   type Rollup,
-} from 'vite';
-import react from '@vitejs/plugin-react';
-import vue from '@vitejs/plugin-vue';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
-import type { PreviewContext } from './context.js';
-import { PREVIEW_BROWSER_KEYS } from './lib/types.js';
-import { loadKit } from './load.js';
+} from "vite";
+import react from "@vitejs/plugin-react";
+import vue from "@vitejs/plugin-vue";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import {
+  otherStylingContexts,
+  stylingContext,
+  stylingDirectory,
+  type PreviewContext,
+} from "./context.js";
+import { PREVIEW_BROWSER_KEYS } from "./lib/types.js";
+import { loadKit } from "./load.js";
 import {
   missingShellPeers,
   missingShellPeersProblem,
   resolvesFrom,
-} from './shell-peers.js';
+} from "./shell-peers.js";
 import {
   HOST_PAGE,
   loadShellPage,
   type ResolvedShellPage,
-} from './shell-page.js';
-import { printHtmlSource } from './story-source.js';
-import { writeScratch, type ScratchPayload } from './emit/scratch.js';
-import { htmlSourceResponse } from './html-stylesheet.js';
-import { kitImporters, kitPackageDirectories } from './sass-importers.js';
+} from "./shell-page.js";
+import { printHtmlSource } from "./story-source.js";
+import { writeScratch, type ScratchPayload } from "./emit/scratch.js";
+import { htmlSourceResponse } from "./html-stylesheet.js";
+import { kitImporters, kitPackageDirectories } from "./sass-importers.js";
 import {
   HTML_SOURCE_ENDPOINT,
   type HtmlSourceRequest,
-} from './controller/html-source.js';
+} from "./controller/html-source.js";
+import { STYLING_PARAMETER } from "./protocol.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The application shell shipped with this package (`<package>/application`). */
-export const applicationRoot = resolve(here, '../application');
+export const applicationRoot = resolve(here, "../application");
 
 /** This package's root, whose dependencies the application imports. */
-const packageRoot = resolve(here, '..');
+const packageRoot = resolve(here, "..");
 
 /** This package's name: its own subpaths are never pre-bundled, so a shell
  *  installed beside it and the bootstrap load one copy of the SDK. */
-const PACKAGE_NAME = '@scaffold-ui-kit/preview';
+const PACKAGE_NAME = "@scaffold-ui-kit/preview";
 
 /** The dev server's port when the kit configures none and `dev` is given no `--port`. */
 export const DEFAULT_PORT = 6100;
@@ -73,13 +79,13 @@ function packageDirectory(specifier: string, from: string): string | undefined {
     directory !== dirname(directory);
     directory = dirname(directory)
   ) {
-    if (existsSync(resolve(directory, 'package.json'))) return directory;
+    if (existsSync(resolve(directory, "package.json"))) return directory;
   }
   return undefined;
 }
 
 /** The framework runtimes the preview always loads one copy of. */
-const FRAMEWORK_RUNTIMES = ['react', 'react-dom', 'vue', 'svelte'];
+const FRAMEWORK_RUNTIMES = ["react", "react-dom", "vue", "svelte"];
 
 /**
  * The aliases that load one copy of each package the kit names in `dedupe`:
@@ -96,16 +102,16 @@ const FRAMEWORK_RUNTIMES = ['react', 'react-dom', 'vue', 'svelte'];
  */
 function kitDedupeAliases(names: readonly string[], kitRoot: string): Alias[] {
   // Any file at the kit root stands in as the importer; it need not exist.
-  const kitImporter = resolve(kitRoot, 'package.json');
+  const kitImporter = resolve(kitRoot, "package.json");
   return names.map((name) => {
     if (!resolvesFrom(name, kitRoot)) {
       throw new Error(
-        `[preview] preview.dedupe names '${name}', which does not resolve from the kit root (${kitRoot}): add it to the kit's dependencies`
+        `[preview] preview.dedupe names '${name}', which does not resolve from the kit root (${kitRoot}): add it to the kit's dependencies`,
       );
     }
     return {
       find: new RegExp(
-        `^${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?=/|$)`
+        `^${name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?=/|$)`,
       ),
       replacement: name,
       customResolver(source, _importer, options) {
@@ -125,21 +131,38 @@ function kitDedupeAliases(names: readonly string[], kitRoot: string): Alias[] {
 // `.preview-generated/scratch/*`, which the previews import. The host reloads the preview iframes (by bumping their
 // src) once this POST resolves; module invalidation happens before responding
 // so the next import re-transforms fresh content.
-export function scratchRegenerationPlugin(generatedRoot: string): Plugin {
+export function scratchRegenerationPlugin(
+  generatedRoot: string,
+  stylingRoots: Readonly<Record<string, string>> = {},
+): Plugin {
   return {
-    name: 'preview-scratch-regeneration',
+    name: "preview-scratch-regeneration",
     configureServer(server) {
-      server.middlewares.use('/__preview_regenerate', (request, response) => {
-        if (request.method !== 'POST') {
+      server.middlewares.use("/__preview_regenerate", (request, response) => {
+        if (request.method !== "POST") {
           response.statusCode = 405;
-          return response.end('POST only');
+          return response.end("POST only");
         }
-        let body = '';
-        request.on('data', (chunk) => (body += chunk));
-        request.on('end', async () => {
+        let body = "";
+        request.on("data", (chunk) => (body += chunk));
+        request.on("end", async () => {
           try {
             const payload = JSON.parse(body) as ScratchPayload;
-            const written = writeScratch(payload, generatedRoot);
+            // A styling other than the one the preview opens on keeps its
+            // scratch story beside its own registries.
+            const root =
+              payload.styling === undefined
+                ? generatedRoot
+                : Object.hasOwn(stylingRoots, payload.styling)
+                  ? stylingRoots[payload.styling]
+                  : undefined;
+            if (root === undefined) {
+              response.statusCode = 404;
+              return response.end(
+                `The kit has no styling named ${String(payload.styling)}.`,
+              );
+            }
+            const written = writeScratch(payload, root);
             for (const file of written) {
               for (const mod of server.moduleGraph.getModulesByFile(file) ??
                 []) {
@@ -147,7 +170,7 @@ export function scratchRegenerationPlugin(generatedRoot: string): Plugin {
               }
             }
             response.statusCode = 200;
-            response.end('ok');
+            response.end("ok");
           } catch (error) {
             // The stack goes to the server log; the editor gets the message.
             const message =
@@ -166,7 +189,7 @@ export function scratchRegenerationPlugin(generatedRoot: string): Plugin {
 
 /** The module the preview's pages import the data of the kit's preview
  *  block from. */
-export const CONFIGURATION_MODULE = '@preview-configuration';
+export const CONFIGURATION_MODULE = "@preview-configuration";
 
 /**
  * The module the preview's pages import the kit's preview block from: the
@@ -180,7 +203,7 @@ export const CONFIGURATION_MODULE = '@preview-configuration';
 export function configurationModulePlugin(context: PreviewContext): Plugin {
   const resolvedId = `\0${CONFIGURATION_MODULE}`;
   return {
-    name: 'preview-configuration',
+    name: "preview-configuration",
     resolveId(id) {
       return id === CONFIGURATION_MODULE ? resolvedId : undefined;
     },
@@ -198,18 +221,169 @@ export function configurationModulePlugin(context: PreviewContext): Plugin {
  * @returns One `export const` per key the preview's pages read.
  */
 export function configurationModuleSource(context: PreviewContext): string {
-  return PREVIEW_BROWSER_KEYS.map(
+  const others = otherStylingContexts(context);
+  const exported = PREVIEW_BROWSER_KEYS.filter(
+    (key) => !(key === "themes" && others.length > 0),
+  ).map(
     (key) =>
       `export const ${key} = ${
         context.configuration[key] === undefined
-          ? 'undefined'
+          ? "undefined"
           : JSON.stringify(context.configuration[key])
-      };`
-  ).join('\n');
+      };`,
+  );
+  if (others.length === 0) return exported.join("\n");
+  // A pane of another styling, named in its address, loads that styling's
+  // themes, each from that styling's directory (`directory`, which the
+  // pane puts before the theme's path); every other page the ones of the
+  // styling the preview opens on.
+  const byStyling = Object.fromEntries(
+    others.map((other) => [
+      other.stylingName!,
+      other.configuration.themes.map((theme) => ({
+        ...theme,
+        directory: stylingDirectory(context, other.stylingName),
+      })),
+    ]),
+  );
+  return [
+    ...exported,
+    `const previewStylingThemes = ${JSON.stringify(byStyling)};`,
+    `const previewStyling = new URLSearchParams(globalThis.location ? globalThis.location.search : '').get(${JSON.stringify(STYLING_PARAMETER)}) ?? '';`,
+    `export const themes = Object.hasOwn(previewStylingThemes, previewStyling) ? previewStylingThemes[previewStyling] : ${JSON.stringify(context.configuration.themes)};`,
+  ].join("\n");
+}
+
+/** The prefix of the modules a pane of a kit delivered in several stylings
+ *  loads its registries through. */
+const STYLING_MODULE_PREFIX = "@preview-styling/";
+
+/** The generated modules a pane imports, each by the path a pane imports it
+ *  under `@preview-generated/` and the file it is in a styling's tree. */
+const STYLING_MODULE_FILES: Readonly<Record<string, string>> = {
+  "react/registry": "react/registry.tsx",
+  "vue/registry": "vue/registry.ts",
+  "svelte/registry": "svelte/registry.ts",
+  "scratch/react": "scratch/react.tsx",
+  "scratch/vue": "scratch/vue.ts",
+  "scratch/registry": "scratch/registry.ts",
+};
+
+/** The module that shows, in a pane, why a story has nothing to render in
+ *  the styling shown. */
+const unavailableNoteModule = resolve(
+  applicationRoot,
+  "preview/unavailable-note.ts",
+);
+
+/**
+ * The source of the module a pane of a kit delivered in several stylings
+ * imports in place of one generated module: it loads that module from the
+ * tree of the styling the pane's address names, or of the one the preview
+ * opens on when it names none, and exports what it exports. Each styling's
+ * modules are imported on demand, so a pane loads, and the development
+ * server compiles, the components and stylesheets of the styling it shows
+ * alone.
+ *
+ * @param context - The preview context the preview opens on.
+ * @param module - The generated module, as a pane imports it under
+ *   `@preview-generated/`, such as `react/registry`.
+ * @returns The module's source.
+ */
+export function stylingModuleSource(
+  context: PreviewContext,
+  module: string,
+): string {
+  const file = STYLING_MODULE_FILES[module];
+  const loaders = [context, ...otherStylingContexts(context)].map(
+    (styling) =>
+      `${JSON.stringify(styling.stylingName)}: () => import(${JSON.stringify(
+        resolve(
+          context.generatedRoot,
+          stylingDirectory(context, styling.stylingName),
+          file,
+        ),
+      )})`,
+  );
+  return [
+    // A registry's pane says why a story has nothing to render.
+    ...(module.endsWith("/registry") && !module.startsWith("scratch/")
+      ? [`import ${JSON.stringify(unavailableNoteModule)};`]
+      : []),
+    `const loaders = { ${loaders.join(", ")} };`,
+    `const named = new URLSearchParams(window.location.search).get(${JSON.stringify(STYLING_PARAMETER)}) ?? '';`,
+    `const loaded = await (Object.hasOwn(loaders, named) ? loaders[named] : loaders[${JSON.stringify(context.stylingName)}])();`,
+    "export const registry = loaded.registry;",
+    "export const declaredAttributes = loaded.declaredAttributes;",
+    "export const reactAttributeNames = loaded.reactAttributeNames;",
+  ].join("\n");
+}
+
+/**
+ * Serves the modules a pane of a kit delivered in several stylings loads
+ * its registries through ({@link stylingModuleSource}). A kit with one
+ * styling does not take the plugin: its panes import the generated
+ * registries themselves.
+ *
+ * @param context - The preview context the preview opens on.
+ * @returns The plugin.
+ */
+export function stylingModulesPlugin(context: PreviewContext): Plugin {
+  return {
+    name: "preview-styling-modules",
+    resolveId(id) {
+      return id.startsWith(STYLING_MODULE_PREFIX) &&
+        Object.hasOwn(
+          STYLING_MODULE_FILES,
+          id.slice(STYLING_MODULE_PREFIX.length),
+        )
+        ? `\0${id}`
+        : undefined;
+    },
+    load(id) {
+      if (!id.startsWith(`\0${STYLING_MODULE_PREFIX}`)) return undefined;
+      return stylingModuleSource(
+        context,
+        id.slice(STYLING_MODULE_PREFIX.length + 1),
+      );
+    },
+  };
+}
+
+/**
+ * The name the static build gives a chunk of one styling's registries, so
+ * each styling's scripts say which they are: `assets/styling-<name>-...`.
+ * Every other chunk keeps the build's own name.
+ */
+function stylingChunkFileNames(
+  context: PreviewContext,
+): (chunk: Rollup.PreRenderedChunk) => string {
+  const roots = [context, ...otherStylingContexts(context)].map((styling) => ({
+    name: styling.stylingName!,
+    root: resolve(
+      context.generatedRoot,
+      stylingDirectory(context, styling.stylingName),
+    ),
+  }));
+  const registries = Object.values(STYLING_MODULE_FILES).filter(
+    (file) => !file.startsWith("scratch/"),
+  );
+  return (chunk) => {
+    const module = chunk.facadeModuleId;
+    const styling =
+      module == null
+        ? undefined
+        : roots.find(({ root }) =>
+            registries.some((file) => module === resolve(root, file)),
+          );
+    return styling === undefined
+      ? "assets/[name]-[hash].js"
+      : `assets/styling-${styling.name}-[name]-[hash].js`;
+  };
 }
 
 /** The module the html pane imports for the kit's own stylesheets. */
-export const HTML_STYLESHEETS_MODULE = '@preview-html-stylesheets';
+export const HTML_STYLESHEETS_MODULE = "@preview-html-stylesheets";
 
 /**
  * The module the html pane imports for the kit's `htmlStylesheets`: one
@@ -222,7 +396,7 @@ export const HTML_STYLESHEETS_MODULE = '@preview-html-stylesheets';
 export function htmlStylesheetsPlugin(context: PreviewContext): Plugin {
   const resolvedId = `\0${HTML_STYLESHEETS_MODULE}`;
   return {
-    name: 'preview-html-stylesheets',
+    name: "preview-html-stylesheets",
     resolveId(id) {
       return id === HTML_STYLESHEETS_MODULE ? resolvedId : undefined;
     },
@@ -230,9 +404,9 @@ export function htmlStylesheetsPlugin(context: PreviewContext): Plugin {
       if (id !== resolvedId) return undefined;
       return (context.configuration.htmlStylesheets ?? [])
         .map(
-          (path) => `import ${JSON.stringify(resolve(context.kitRoot, path))};`
+          (path) => `import ${JSON.stringify(resolve(context.kitRoot, path))};`,
         )
-        .join('\n');
+        .join("\n");
     },
   };
 }
@@ -255,28 +429,28 @@ export function hostPagePlugin(context: PreviewContext): Plugin {
   const pageFor = (serving: boolean) =>
     (page ??= loadShellPage(context, { hostPage, serving }));
   return {
-    name: 'preview-host-page',
+    name: "preview-host-page",
     async config(_, { command }) {
-      const resolved = await pageFor(command === 'serve');
+      const resolved = await pageFor(command === "serve");
       if (resolved === undefined || resolved.assetDirectories.length === 0)
         return undefined;
       return { server: { fs: { allow: resolved.assetDirectories } } };
     },
     transformIndexHtml: {
-      order: 'pre',
+      order: "pre",
       async handler(html, { filename }) {
         if (resolve(filename) !== hostPage) return html;
         const resolved = await pageFor(false);
         if (resolved === undefined) return html;
         const head = resolved.head
-          .split('\n')
+          .split("\n")
           .map((line) => `  ${line}\n  `)
-          .join('');
+          .join("");
         return html
-          .replace('</head>', () => `${resolved.head ? head : ''}</head>`)
+          .replace("</head>", () => `${resolved.head ? head : ""}</head>`)
           .replace(
             '<div id="root"></div>',
-            () => `<div id="root">${resolved.root}</div>`
+            () => `<div id="root">${resolved.root}</div>`,
           );
       },
     },
@@ -293,7 +467,7 @@ export function hostPagePlugin(context: PreviewContext): Plugin {
  */
 function entryStylesheets(
   entry: Rollup.OutputChunk,
-  bundle: Rollup.OutputBundle
+  bundle: Rollup.OutputBundle,
 ): string[] {
   const stylesheets: string[] = [];
   const seen = new Set<string>();
@@ -302,7 +476,7 @@ function entryStylesheets(
     seen.add(chunk.fileName);
     for (const imported of chunk.imports) {
       const importee = bundle[imported];
-      if (importee?.type === 'chunk') visit(importee);
+      if (importee?.type === "chunk") visit(importee);
     }
     for (const stylesheet of chunk.viteMetadata?.importedCss ?? [])
       if (!stylesheets.includes(stylesheet)) stylesheets.push(stylesheet);
@@ -328,18 +502,18 @@ export const CHUNK_SIZE_WARNING_LIMIT = 500;
  * @returns The plugin.
  */
 export function chunkSizePlugin(
-  context: Pick<PreviewContext, 'charcellShellAbsolute'>
+  context: Pick<PreviewContext, "charcellShellAbsolute">,
 ): Plugin {
   const hostIsPreviewOwn = context.charcellShellAbsolute !== undefined;
   return {
-    name: 'preview-chunk-size',
-    apply: 'build',
+    name: "preview-chunk-size",
+    apply: "build",
     generateBundle(_options, bundle) {
       const large = Object.values(bundle)
         .filter(
           (output): output is Rollup.OutputChunk =>
-            output.type === 'chunk' &&
-            !(hostIsPreviewOwn && output.isEntry && output.name === 'host')
+            output.type === "chunk" &&
+            !(hostIsPreviewOwn && output.isEntry && output.name === "host"),
         )
         .map((chunk) => ({
           fileName: chunk.fileName,
@@ -350,7 +524,7 @@ export function chunkSizePlugin(
       this.warn(
         `some chunks are larger than ${CHUNK_SIZE_WARNING_LIMIT} kB after minification: ${large
           .map(({ fileName, size }) => `${fileName} (${size.toFixed(2)} kB)`)
-          .join(', ')}`
+          .join(", ")}`,
       );
     },
   };
@@ -376,35 +550,35 @@ export function chunkSizePlugin(
  */
 export function entryStylesheetsPlugin(): Plugin {
   let root = applicationRoot;
-  let base = './';
+  let base = "./";
   return {
-    name: 'preview-entry-stylesheets',
-    apply: 'build',
-    enforce: 'post',
+    name: "preview-entry-stylesheets",
+    apply: "build",
+    enforce: "post",
     configResolved(configuration) {
       root = configuration.root;
       base = configuration.base;
     },
     generateBundle: {
-      order: 'post',
+      order: "post",
       handler(_options, bundle) {
         // The preview builds with a relative base (`./`, buildViteConfiguration's `base`), so
         // a page links an asset by its path from the page; under an absolute
         // base it links the base followed by the asset's file name.
-        const relativeBase = base === './' || base === '';
+        const relativeBase = base === "./" || base === "";
         const entries = Object.values(bundle).filter(
           (output): output is Rollup.OutputChunk =>
-            output.type === 'chunk' &&
+            output.type === "chunk" &&
             output.isEntry &&
             output.facadeModuleId !== null &&
-            output.facadeModuleId.endsWith('.html')
+            output.facadeModuleId.endsWith(".html"),
         );
         for (const entry of entries) {
           const page = relative(root, entry.facadeModuleId!)
-            .split('\\')
-            .join('/');
+            .split("\\")
+            .join("/");
           const asset = bundle[page];
-          if (asset?.type !== 'asset' || typeof asset.source !== 'string')
+          if (asset?.type !== "asset" || typeof asset.source !== "string")
             continue;
           const html = asset.source;
           const directory = posix.dirname(page);
@@ -415,25 +589,25 @@ export function entryStylesheetsPlugin(): Plugin {
                 ? posix.join(directory, href)
                 : href.startsWith(base)
                   ? href.slice(base.length)
-                  : href
-            )
+                  : href,
+            ),
           );
           const missing = entryStylesheets(entry, bundle)
             .filter((stylesheet) => !linked.has(stylesheet))
             .map((stylesheet) => {
               if (!relativeBase) return `${base}${stylesheet}`;
               const href = posix.relative(directory, stylesheet);
-              return href.startsWith('../') ? href : `./${href}`;
+              return href.startsWith("../") ? href : `./${href}`;
             });
           if (missing.length === 0) continue;
           asset.source = html.replace(
-            '</head>',
+            "</head>",
             missing
               .map(
                 (href) =>
-                  `  <link rel="stylesheet" crossorigin href="${href}">\n`
+                  `  <link rel="stylesheet" crossorigin href="${href}">\n`,
               )
-              .join('') + '  </head>'
+              .join("") + "  </head>",
           );
         }
       },
@@ -448,32 +622,42 @@ export function entryStylesheetsPlugin(): Plugin {
  * The kit's components load as generation loads them, so a saved template
  * prints the next time it is asked.
  *
- * @param context - The kit's preview context.
+ * @param shown - The kit's preview context: the one of the styling the
+ *   preview opens on.
  * @returns The plugin.
  */
-export function htmlSourcePlugin(context: PreviewContext): Plugin {
+export function htmlSourcePlugin(shown: PreviewContext): Plugin {
   return {
-    name: 'preview-html-source',
+    name: "preview-html-source",
     configureServer(server) {
       server.middlewares.use(HTML_SOURCE_ENDPOINT, (request, response) => {
-        if (request.method !== 'POST') {
+        if (request.method !== "POST") {
           response.statusCode = 405;
-          return response.end('POST only');
+          return response.end("POST only");
         }
-        let body = '';
-        request.on('data', (chunk) => (body += chunk));
-        request.on('end', async () => {
+        let body = "";
+        request.on("data", (chunk) => (body += chunk));
+        request.on("end", async () => {
           try {
             const story = JSON.parse(body) as HtmlSourceRequest;
+            // A kit delivered in several stylings prints the story in the
+            // styling asked for, with that styling's settings and styles.
+            const context = stylingContext(shown, story.styling);
+            if (!context) {
+              response.statusCode = 404;
+              return response.end(
+                `The kit has no styling named ${String(story.styling)}.`,
+              );
+            }
             const { components } = await loadKit(context);
             const enumerated = components.map((entry) => entry.component);
             const component = enumerated.find(
-              (candidate) => candidate.name === story.rootComponent
+              (candidate) => candidate.name === story.rootComponent,
             );
             if (!component) {
               response.statusCode = 404;
               return response.end(
-                `The kit has no component named ${story.rootComponent}.`
+                `The kit has no component named ${story.rootComponent}.`,
               );
             }
             const result = await printHtmlSource(context, enumerated, {
@@ -484,9 +668,9 @@ export function htmlSourcePlugin(context: PreviewContext): Plugin {
               ...(story.around ? { around: story.around } : {}),
             });
             response.statusCode = 200;
-            response.setHeader('Content-Type', 'application/json');
+            response.setHeader("Content-Type", "application/json");
             response.end(
-              JSON.stringify(htmlSourceResponse(context, enumerated, result))
+              JSON.stringify(htmlSourceResponse(context, enumerated, result)),
             );
           } catch (error) {
             const message =
@@ -504,10 +688,10 @@ export function htmlSourcePlugin(context: PreviewContext): Plugin {
 }
 
 /** An empty custom-view registry, aliased in when the kit registers none. */
-const noViewsModule = resolve(applicationRoot, 'lib/no-views.ts');
-const noCodeBlockModule = resolve(applicationRoot, 'lib/no-code-block.ts');
+const noViewsModule = resolve(applicationRoot, "lib/no-views.ts");
+const noCodeBlockModule = resolve(applicationRoot, "lib/no-code-block.ts");
 /** An empty setup module, aliased per target when the kit registers none. */
-const noSetupModule = resolve(applicationRoot, 'lib/no-setup.ts');
+const noSetupModule = resolve(applicationRoot, "lib/no-setup.ts");
 
 /** What the `dev` command's options set over the kit's configuration. */
 export interface DevelopmentServerOverrides {
@@ -528,7 +712,7 @@ export interface DevelopmentServerOverrides {
  */
 export function buildViteConfiguration(
   context: PreviewContext,
-  overrides: DevelopmentServerOverrides = {}
+  overrides: DevelopmentServerOverrides = {},
 ): InlineConfig {
   const { kitRoot, generatedRoot, configuration } = context;
   // A kit built into one package per target: its other packages, imported
@@ -538,15 +722,19 @@ export function buildViteConfiguration(
   // than as an import the bundler cannot resolve from inside the shell.
   const shellProblem = missingShellPeersProblem(missingShellPeers(context));
   if (shellProblem !== undefined) throw new Error(`[preview] ${shellProblem}`);
-  const setupAlias = (target: 'react' | 'vue' | 'svelte'): string => {
+  const setupAlias = (target: "react" | "vue" | "svelte"): string => {
     const configured = configuration.setupModules?.[target];
     return configured ? resolve(kitRoot, configured) : noSetupModule;
   };
+  // A kit delivered in several stylings: its panes load their registries
+  // through a module that picks the styling the pane's address names.
+  const otherStylings = otherStylingContexts(context);
+  const severalStylings = otherStylings.length > 0;
   const kitAliases = Object.fromEntries(
     Object.entries(configuration.aliases ?? {}).map(([from, to]) => [
       from,
       resolve(kitRoot, to),
-    ])
+    ]),
   );
   return {
     configFile: false,
@@ -554,19 +742,31 @@ export function buildViteConfiguration(
     // Relative: the static build's pages load their scripts and styles by
     // paths relative to themselves, so it works from any directory a file
     // server serves it under. The development server serves from `/`.
-    base: './',
+    base: "./",
     // Vite's dependency cache sits with the kit's generated tree, not inside the
     // installed package: it is the kit's, and a stale one is cleared with it.
-    cacheDir: resolve(generatedRoot, '.vite'),
+    cacheDir: resolve(generatedRoot, ".vite"),
     // The generator copies theme stylesheets (+ fonts) here; served at
     // themes/<id>/theme.css in dev and copied verbatim into the static build.
-    publicDir: resolve(generatedRoot, 'public'),
+    publicDir: resolve(generatedRoot, "public"),
     plugins: [
       react(),
       vue(),
       svelte(),
       configurationModulePlugin(context),
-      scratchRegenerationPlugin(generatedRoot),
+      scratchRegenerationPlugin(
+        generatedRoot,
+        Object.fromEntries(
+          otherStylings.map((other) => [
+            other.stylingName!,
+            resolve(
+              generatedRoot,
+              stylingDirectory(context, other.stylingName),
+            ),
+          ]),
+        ),
+      ),
+      ...(severalStylings ? [stylingModulesPlugin(context)] : []),
       htmlSourcePlugin(context),
       htmlStylesheetsPlugin(context),
       hostPagePlugin(context),
@@ -575,18 +775,28 @@ export function buildViteConfiguration(
     ],
     resolve: {
       alias: [
+        ...(severalStylings
+          ? [
+              {
+                find: new RegExp(
+                  `^@preview-generated/(${Object.keys(STYLING_MODULE_FILES).join("|")})$`,
+                ),
+                replacement: `${STYLING_MODULE_PREFIX}$1`,
+              },
+            ]
+          : []),
         ...Object.entries({
-          '@preview-generated': generatedRoot,
-          '@preview-views': context.viewsModuleAbsolute ?? noViewsModule,
-          '@preview-code-block':
+          "@preview-generated": generatedRoot,
+          "@preview-views": context.viewsModuleAbsolute ?? noViewsModule,
+          "@preview-code-block":
             context.codeBlockModuleAbsolute ?? noCodeBlockModule,
-          '@preview-shell': context.shellModuleAbsolute,
-          '@preview-setup/react': setupAlias('react'),
-          '@preview-setup/vue': setupAlias('vue'),
-          '@preview-setup/svelte': setupAlias('svelte'),
+          "@preview-shell": context.shellModuleAbsolute,
+          "@preview-setup/react": setupAlias("react"),
+          "@preview-setup/vue": setupAlias("vue"),
+          "@preview-setup/svelte": setupAlias("svelte"),
           ...kitAliases,
           // Runtime template compilation (the Vue registry mounts string templates).
-          vue: 'vue/dist/vue.esm-bundler.js',
+          vue: "vue/dist/vue.esm-bundler.js",
         }).map(([find, replacement]) => ({ find, replacement })),
         // The packages the kit names, each loaded from the kit's own copy.
         ...kitDedupeAliases(configuration.dedupe ?? [], kitRoot),
@@ -598,15 +808,15 @@ export function buildViteConfiguration(
       dedupe: FRAMEWORK_RUNTIMES,
     },
     define: {
-      __VUE_OPTIONS_API__: 'true',
-      __VUE_PROD_DEVTOOLS__: 'false',
-      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+      __VUE_OPTIONS_API__: "true",
+      __VUE_PROD_DEVTOOLS__: "false",
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
     },
     css: {
       preprocessorOptions: {
         scss: {
           loadPaths: (configuration.scssLoadPaths ?? []).map((loadPath) =>
-            resolve(kitRoot, loadPath)
+            resolve(kitRoot, loadPath),
           ),
           // The kit's own `pkg:` URLs resolve through its package.json
           // exports, as its build resolves them.
@@ -643,8 +853,8 @@ export function buildViteConfiguration(
           dirname(context.shellModuleAbsolute),
           ...[
             packageDirectory(
-              'charcell/react/unlinked',
-              context.shellModuleAbsolute
+              "charcell/react/unlinked",
+              context.shellModuleAbsolute,
             ),
           ].filter((directory) => directory !== undefined),
         ],
@@ -655,19 +865,22 @@ export function buildViteConfiguration(
       emptyOutDir: true,
       // Every script lands one directory below the output root, which is how
       // the application finds the URL it is served under (lib/base-url.ts).
-      assetsDir: 'assets',
+      assetsDir: "assets",
       // The preview warns of a large chunk itself, leaving out the host page
       // the kit cannot change (chunkSizePlugin).
       chunkSizeWarningLimit: Number.POSITIVE_INFINITY,
       rollupOptions: {
+        ...(severalStylings
+          ? { output: { chunkFileNames: stylingChunkFileNames(context) } }
+          : {}),
         input: {
-          host: resolve(applicationRoot, 'index.html'),
-          react: resolve(applicationRoot, 'preview/react/preview.html'),
-          vue: resolve(applicationRoot, 'preview/vue/preview.html'),
-          svelte: resolve(applicationRoot, 'preview/svelte/preview.html'),
-          html: resolve(applicationRoot, 'preview/html/preview.html'),
-          view: resolve(applicationRoot, 'preview/view/view.html'),
-          code: resolve(applicationRoot, 'preview/code/code.html'),
+          host: resolve(applicationRoot, "index.html"),
+          react: resolve(applicationRoot, "preview/react/preview.html"),
+          vue: resolve(applicationRoot, "preview/vue/preview.html"),
+          svelte: resolve(applicationRoot, "preview/svelte/preview.html"),
+          html: resolve(applicationRoot, "preview/html/preview.html"),
+          view: resolve(applicationRoot, "preview/view/view.html"),
+          code: resolve(applicationRoot, "preview/code/code.html"),
         },
       },
     },

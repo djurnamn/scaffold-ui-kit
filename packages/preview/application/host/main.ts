@@ -5,11 +5,11 @@
 // element. During development a changed shell is unmounted and the new one
 // mounted over the same controller, so the selection and the editor's tree
 // survive an edit to the shell.
-import shellModule from '@preview-shell';
-import { createHostController } from './bootstrap';
-import { acceptShell, mountShell } from './shell-host';
+import shellModule from "@preview-shell";
+import { createHostController } from "./bootstrap";
+import { acceptShell, mountShell } from "./shell-host";
 
-const root = document.getElementById('root')!;
+const root = document.getElementById("root")!;
 const shell = acceptShell(shellModule, root);
 
 /** The host's controller, built once per page load. */
@@ -23,9 +23,13 @@ export function unmount(): void {
 }
 
 if (import.meta.hot) {
-  import.meta.hot.accept('@preview-shell', (updated) => {
+  import.meta.hot.accept("@preview-shell", (updated) => {
     if (!updated) return;
     unmountShell();
-    unmountShell = mountShell(acceptShell(updated.default, root), root, controller);
+    unmountShell = mountShell(
+      acceptShell(updated.default, root),
+      root,
+      controller,
+    );
   });
 }

@@ -4,65 +4,68 @@
 // this module, so the vocabulary lives in one place. Browser-safe - no node
 // imports; type-only imports keep it free of runtime dependencies.
 
-import type { OptionValue, PreviewOption } from './options.js';
+import type { OptionValue, PreviewOption } from "./options.js";
 import type {
   CodeBlockContent,
   ViewContextComponent,
   ViewContextSource,
   ViewFramework,
-} from './views.js';
+} from "./views.js";
 
 /**
  * What a story pane renders in: a scripted target, which a component preview
  * iframe runs the story's script in, or `html`, the markup the story renders
  * to with no JavaScript of its own.
  */
-export const PREVIEW_TARGETS = ['react', 'vue', 'svelte', 'html'] as const;
+export const PREVIEW_TARGETS = ["react", "vue", "svelte", "html"] as const;
 
 /** What a story pane renders in: one of {@link PREVIEW_TARGETS}. */
 export type PreviewTarget = (typeof PREVIEW_TARGETS)[number];
 
 /** A target a component preview iframe runs a story's script in: every
  *  target but `html`. */
-export type PreviewScriptedTarget = Exclude<PreviewTarget, 'html'>;
+export type PreviewScriptedTarget = Exclude<PreviewTarget, "html">;
 
 /** The scripted targets, in the preview's order: {@link PREVIEW_TARGETS}
  *  without `html`. */
 export const PREVIEW_SCRIPTED_TARGETS = [
-  'react',
-  'vue',
-  'svelte',
+  "react",
+  "vue",
+  "svelte",
 ] as const satisfies readonly PreviewScriptedTarget[];
 
 /** The `type` of each message, keyed by a short name. */
 export const PREVIEW_MESSAGE = {
   /** Iframe → host: the iframe listens for messages now (sent on each load). */
-  ready: 'preview:ready',
+  ready: "preview:ready",
   /** Host → iframe: mount a story by id with its root props. */
-  setStory: 'preview:set-story',
+  setStory: "preview:set-story",
   /** Host → iframe: replace the mounted story's props in place. */
-  props: 'preview:props',
+  props: "preview:props",
   /** Host → iframe: the merged option values to apply to the document. */
-  globals: 'preview:globals',
+  globals: "preview:globals",
   /** Host → view iframe: the catalog a custom view builds its context from. */
-  catalog: 'preview:catalog',
+  catalog: "preview:catalog",
   /** View iframe → host: open a component story, as a navigation click does. */
-  select: 'preview:select',
+  select: "preview:select",
   /** Iframe → host: the size of what the iframe shows, sent once it renders
    *  and again on each change. */
-  contentSize: 'preview:content-size',
+  contentSize: "preview:content-size",
   /** Host → html iframe: the markup to show, or why there is none. */
-  markup: 'preview:markup',
+  markup: "preview:markup",
   /** Iframe → host: the story threw as it rendered, or, with no message,
    *  the story it mounts since renders. */
-  renderError: 'preview:render-error',
+  renderError: "preview:render-error",
   /** Host → code iframe: the source the kit's code block shows. */
-  code: 'preview:code',
+  code: "preview:code",
   /** Iframe → host: the story called one of its events. */
-  event: 'preview:event',
+  event: "preview:event",
   /** Iframe → host: its first content has mounted and painted, so the host
    *  can show the iframe. Sent once per document. */
-  shown: 'preview:shown',
+  shown: "preview:shown",
+  /** Host → iframe: the story has nothing to render in the styling the
+   *  iframe shows, with the reason, or, with none, it renders again. */
+  unavailable: "preview:unavailable",
 } as const;
 
 /** The `type` of a preview message. */
@@ -201,6 +204,16 @@ export interface PreviewEventMessage {
   write?: number;
 }
 
+/**
+ * Tells a story pane of a kit delivered in several stylings that its story
+ * has nothing to render in the styling it shows (`reason`, shown in the
+ * story's place); with no `reason`, the story it mounts next renders.
+ */
+export interface PreviewUnavailableMessage {
+  type: typeof PREVIEW_MESSAGE.unavailable;
+  reason?: string;
+}
+
 /** Any message the host and the iframes exchange. */
 export type PreviewMessage =
   | PreviewReadyMessage
@@ -214,7 +227,8 @@ export type PreviewMessage =
   | PreviewRenderErrorMessage
   | PreviewCodeMessage
   | PreviewEventMessage
-  | PreviewShownMessage;
+  | PreviewShownMessage
+  | PreviewUnavailableMessage;
 
 /** The message whose `type` is `Type`. */
 export type PreviewMessageOf<Type extends PreviewMessageType> = Extract<
@@ -233,9 +247,9 @@ const MESSAGE_TYPES = new Set<string>(Object.values(PREVIEW_MESSAGE));
  * @returns The data as a {@link PreviewMessage}, or `undefined`.
  */
 export function readPreviewMessage(data: unknown): PreviewMessage | undefined {
-  if (!data || typeof data !== 'object') return undefined;
+  if (!data || typeof data !== "object") return undefined;
   const type = (data as { type?: unknown }).type;
-  return typeof type === 'string' && MESSAGE_TYPES.has(type)
+  return typeof type === "string" && MESSAGE_TYPES.has(type)
     ? (data as PreviewMessage)
     : undefined;
 }
@@ -249,7 +263,7 @@ export function readPreviewMessage(data: unknown): PreviewMessage | undefined {
  */
 export function isPreviewMessage<Type extends PreviewMessageType>(
   data: unknown,
-  type: Type
+  type: Type,
 ): data is PreviewMessageOf<Type> {
   return readPreviewMessage(data)?.type === type;
 }
@@ -272,7 +286,7 @@ export function setStoryMessage(
   props: Record<string, unknown>,
   events?: string[],
   bindings?: readonly PreviewWriteBack[],
-  mount?: number
+  mount?: number,
 ): PreviewSetStoryMessage {
   return {
     type: PREVIEW_MESSAGE.setStory,
@@ -315,7 +329,7 @@ export function setStoryMessage(
 export function withWriteBacks(
   props: Record<string, unknown>,
   bindings: readonly PreviewWriteBack[] = [],
-  write: (prop: string, value: unknown) => void
+  write: (prop: string, value: unknown) => void,
 ): Record<string, unknown> {
   // The given two-way props by the change prop they report through: one
   // change prop may report several, each written back.
@@ -333,8 +347,8 @@ export function withWriteBacks(
     const own = props[changeProp];
     next[changeProp] = (...parameters: unknown[]) => {
       const copy = plainValue(parameters[0]);
-      if ('value' in copy) for (const prop of written) write(prop, copy.value);
-      return typeof own === 'function' ? own(...parameters) : undefined;
+      if ("value" in copy) for (const prop of written) write(prop, copy.value);
+      return typeof own === "function" ? own(...parameters) : undefined;
     };
   }
   return next;
@@ -408,7 +422,7 @@ export class PendingWriteBacks {
    */
   reconcile(
     props: Record<string, unknown>,
-    answers?: number
+    answers?: number,
   ): Record<string, unknown> {
     if (answers === undefined) {
       this.pending.clear();
@@ -457,7 +471,7 @@ export function withEventRecorders(
   events: readonly string[] = [],
   target: Window = window,
   mount?: number,
-  writes?: PendingWriteBacks
+  writes?: PendingWriteBacks,
 ): Record<string, unknown> {
   if (events.length === 0) return props;
   const recorded = { ...props };
@@ -473,8 +487,8 @@ export function withEventRecorders(
         ...(mount !== undefined ? { mount } : {}),
         ...(write !== undefined ? { write } : {}),
       };
-      target.parent?.postMessage(report, '*');
-      return typeof own === 'function' ? own(...parameters) : undefined;
+      target.parent?.postMessage(report, "*");
+      return typeof own === "function" ? own(...parameters) : undefined;
     };
   }
   return recorded;
@@ -500,10 +514,10 @@ function plainValue(value: unknown): { value?: unknown } {
  * @returns `true` when the value is plain data.
  */
 export function isPlainData(value: unknown, depth = 0): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean')
+  if (value === null || typeof value === "string" || typeof value === "boolean")
     return true;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (typeof value !== 'object' || depth > 32) return false;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || depth > 32) return false;
   if (Array.isArray(value))
     return value.every((entry) => isPlainData(entry, depth + 1));
   const prototype = Object.getPrototypeOf(value);
@@ -513,25 +527,25 @@ export function isPlainData(value: unknown, depth = 0): boolean {
 
 /** A readable, one-line summary of what an event was called with. */
 export function summarizeArguments(parameters: unknown[]): string {
-  return parameters.map(summarizeValue).join(', ');
+  return parameters.map(summarizeValue).join(", ");
 }
 
 function summarizeValue(value: unknown): string {
-  if (value === undefined) return 'undefined';
-  if (typeof value === 'function') return 'function';
-  if (typeof Event !== 'undefined' && value instanceof Event)
+  if (value === undefined) return "undefined";
+  if (typeof value === "function") return "function";
+  if (typeof Event !== "undefined" && value instanceof Event)
     return `${value.constructor.name} ${value.type}`;
   // React hands a handler its own wrapper of the browser's event, which
   // holds the event itself: summarized alike, it reads as Vue's and
   // Svelte's do.
   if (
-    typeof Event !== 'undefined' &&
-    typeof value === 'object' &&
+    typeof Event !== "undefined" &&
+    typeof value === "object" &&
     value !== null &&
     (value as { nativeEvent?: unknown }).nativeEvent instanceof Event
   )
     return summarizeValue((value as { nativeEvent: Event }).nativeEvent);
-  if (typeof Element !== 'undefined' && value instanceof Element)
+  if (typeof Element !== "undefined" && value instanceof Element)
     return `<${value.tagName.toLowerCase()}>`;
   try {
     const text = JSON.stringify(value);
@@ -539,8 +553,8 @@ function summarizeValue(value: unknown): string {
   } catch {
     // An object JSON cannot hold, such as one that refers to itself, by
     // the name of what made it.
-    return typeof value === 'object' && value !== null
-      ? (value.constructor?.name ?? 'Object')
+    return typeof value === "object" && value !== null
+      ? (value.constructor?.name ?? "Object")
       : String(value);
   }
 }
@@ -553,7 +567,7 @@ function summarizeValue(value: unknown): string {
  */
 export function propsMessage(
   props: Record<string, unknown>,
-  answers?: number
+  answers?: number,
 ): PreviewPropsMessage {
   return {
     type: PREVIEW_MESSAGE.props,
@@ -567,7 +581,7 @@ export function propsMessage(
  * @returns A {@link PreviewGlobalsMessage}.
  */
 export function globalsMessage(
-  options: Record<string, OptionValue>
+  options: Record<string, OptionValue>,
 ): PreviewGlobalsMessage {
   return { type: PREVIEW_MESSAGE.globals, options };
 }
@@ -577,7 +591,7 @@ export function globalsMessage(
  * @returns A {@link PreviewCatalogMessage}.
  */
 export function catalogMessage(
-  catalog: PreviewCatalogPayload
+  catalog: PreviewCatalogPayload,
 ): PreviewCatalogMessage {
   return { type: PREVIEW_MESSAGE.catalog, ...catalog };
 }
@@ -589,7 +603,7 @@ export function catalogMessage(
  */
 export function selectMessage(
   id: string,
-  props?: Record<string, unknown>
+  props?: Record<string, unknown>,
 ): PreviewSelectMessage {
   return { type: PREVIEW_MESSAGE.select, id, props };
 }
@@ -603,6 +617,17 @@ export function codeMessage(content: CodeBlockContent): PreviewCodeMessage {
 }
 
 /**
+ * @param reason - Why the story has nothing to render in the styling shown;
+ *   omitted when it renders.
+ * @returns A {@link PreviewUnavailableMessage}.
+ */
+export function unavailableMessage(reason?: string): PreviewUnavailableMessage {
+  return reason === undefined
+    ? { type: PREVIEW_MESSAGE.unavailable }
+    : { type: PREVIEW_MESSAGE.unavailable, reason };
+}
+
+/**
  * Tell the host what the iframe's story threw as it rendered, or, with no
  * message, that the story mounted since renders.
  *
@@ -611,7 +636,7 @@ export function codeMessage(content: CodeBlockContent): PreviewCodeMessage {
  */
 export function reportRenderError(
   message?: string,
-  target: Window = window
+  target: Window = window,
 ): void {
   const report: PreviewRenderErrorMessage = {
     type: PREVIEW_MESSAGE.renderError,
@@ -619,7 +644,7 @@ export function reportRenderError(
   if (message !== undefined) report.message = message;
   (target as unknown as Record<string, unknown>)[PREVIEW_RENDER_ERROR_FLAG] =
     message ?? null;
-  target.parent?.postMessage(report, '*');
+  target.parent?.postMessage(report, "*");
 }
 
 /**
@@ -627,7 +652,7 @@ export function reportRenderError(
  * @returns A {@link PreviewContentSizeMessage}.
  */
 export function contentSizeMessage(
-  size: PreviewContentSize
+  size: PreviewContentSize,
 ): PreviewContentSizeMessage {
   return {
     type: PREVIEW_MESSAGE.contentSize,
@@ -645,7 +670,7 @@ export function markupMessage(
   story:
     | { markup: string; stylesheet?: string }
     | { reason: string }
-    | Record<string, never>
+    | Record<string, never>,
 ): PreviewMarkupMessage {
   return { type: PREVIEW_MESSAGE.markup, ...story };
 }
@@ -658,43 +683,43 @@ export function markupMessage(
  * @returns The size, or `undefined` for a malformed message.
  */
 export function readContentSize(
-  message: PreviewContentSizeMessage
+  message: PreviewContentSizeMessage,
 ): PreviewContentSize | undefined {
   const { width, height } = message as { width?: unknown; height?: unknown };
   const valid = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isFinite(value) && value >= 0;
+    typeof value === "number" && Number.isFinite(value) && value >= 0;
   return valid(width) && valid(height) ? { width, height } : undefined;
 }
 
 /** The window property an iframe sets to `true` once it can receive messages,
  *  for a test that loads the iframe's page on its own (where the ready message
  *  has no parent to reach). */
-export const PREVIEW_READY_FLAG = '__previewReady';
+export const PREVIEW_READY_FLAG = "__previewReady";
 
 /** The window property a story iframe sets to the ids of the stories it can
  *  mount, for a test helper to reject an id that would mount nothing. */
-export const PREVIEW_STORIES_FLAG = '__previewStories';
+export const PREVIEW_STORIES_FLAG = "__previewStories";
 
 /** The window property a preview iframe sets to the kit's options, each with
  *  the values a choice option offers, for a test helper to reject an id or a
  *  value the iframe would ignore. */
-export const PREVIEW_OPTIONS_FLAG = '__previewOptions';
+export const PREVIEW_OPTIONS_FLAG = "__previewOptions";
 
 /** The window property a story iframe sets to the message of what its story
  *  threw as it rendered, or to `null` while the story mounted since renders,
  *  for a test that loads the iframe's page on its own (where the report has no
  *  parent to reach). The message is a string, and may be empty. */
-export const PREVIEW_RENDER_ERROR_FLAG = '__previewRenderError';
+export const PREVIEW_RENDER_ERROR_FLAG = "__previewRenderError";
 
 /** The window property a story iframe sets to the id of the story it last
  *  finished mounting, or to the empty string once a story has unmounted with
  *  none set after it. Set after the story's first render and its effects, so
  *  a test that loads the iframe's page on its own can tell a story that
  *  rendered nothing from one still mounting. */
-export const PREVIEW_MOUNTED_STORY_FLAG = '__previewMountedStory';
+export const PREVIEW_MOUNTED_STORY_FLAG = "__previewMountedStory";
 
 /** The id of the element each preview iframe mounts its story or view in. */
-export const PREVIEW_MOUNT_ELEMENT_ID = 'app';
+export const PREVIEW_MOUNT_ELEMENT_ID = "app";
 
 /**
  * Announce that an iframe shows its first content: post a
@@ -712,8 +737,8 @@ export function announcePreviewShown(target: Window = window): void {
   target.requestAnimationFrame(() =>
     target.requestAnimationFrame(() => {
       if (target.parent !== target)
-        target.parent.postMessage({ type: PREVIEW_MESSAGE.shown }, '*');
-    })
+        target.parent.postMessage({ type: PREVIEW_MESSAGE.shown }, "*");
+    }),
   );
 }
 
@@ -727,14 +752,14 @@ export function announcePreviewShown(target: Window = window): void {
  */
 export function announceStoryMounted(
   id: string,
-  target: Window = window
+  target: Window = window,
 ): void {
   (target as unknown as Record<string, unknown>)[PREVIEW_MOUNTED_STORY_FLAG] =
     id;
 }
 
 /** Set on an iframe's window once it has announced its first content. */
-const PREVIEW_SHOWN_FLAG = '__previewShown';
+const PREVIEW_SHOWN_FLAG = "__previewShown";
 
 /**
  * List the stories an iframe can mount under {@link PREVIEW_STORIES_FLAG}.
@@ -746,7 +771,7 @@ const PREVIEW_SHOWN_FLAG = '__previewShown';
  */
 export function announcePreviewStories(
   ids: readonly string[],
-  target: Window = window
+  target: Window = window,
 ): void {
   (target as unknown as Record<string, unknown>)[PREVIEW_STORIES_FLAG] = [
     ...ids,
@@ -769,13 +794,13 @@ export interface PreviewListedOption {
  * @param target - The iframe's window.
  */
 export function announcePreviewOptions(
-  options: readonly Pick<PreviewOption, 'id' | 'values'>[],
-  target: Window = window
+  options: readonly Pick<PreviewOption, "id" | "values">[],
+  target: Window = window,
 ): void {
   (target as unknown as Record<string, unknown>)[PREVIEW_OPTIONS_FLAG] =
     options.map(
       ({ id, values }): PreviewListedOption =>
-        values ? { id, values: values.map((choice) => choice.value) } : { id }
+        values ? { id, values: values.map((choice) => choice.value) } : { id },
     );
 }
 
@@ -793,10 +818,10 @@ export function announcePreviewReady(target: Window = window): void {
   const standalone =
     target.parent === target ? standaloneMessages(target.location.search) : [];
   if (standalone.length > 0) {
-    for (const message of standalone) target.postMessage(message, '*');
+    for (const message of standalone) target.postMessage(message, "*");
     return;
   }
-  target.parent?.postMessage(readyMessage(), '*');
+  target.parent?.postMessage(readyMessage(), "*");
 }
 
 /** The pixel value of a computed length such as `12px`; `0` for anything else. */
@@ -826,7 +851,7 @@ function childrenHeight(mount: HTMLElement, view: Window): number {
     if (node.nodeType === 1) {
       const element = node as Element;
       const style = view.getComputedStyle(element);
-      if (style.display === 'none' || style.position === 'fixed') continue;
+      if (style.display === "none" || style.position === "fixed") continue;
       const rectangle = element.getBoundingClientRect();
       top = Math.min(top, rectangle.top - pixels(style.marginTop));
       bottom = Math.max(bottom, rectangle.bottom + pixels(style.marginBottom));
@@ -908,13 +933,13 @@ const reporting = new WeakMap<HTMLElement, () => void>();
  */
 export function reportContentSize(
   mount: HTMLElement,
-  target: Window = window
+  target: Window = window,
 ): () => void {
   const running = reporting.get(mount);
   if (running) return running;
   const root = mount.ownerDocument.documentElement;
   let pending: number | undefined;
-  let last = '';
+  let last = "";
 
   function report(): void {
     pending = undefined;
@@ -922,7 +947,7 @@ export function reportContentSize(
     const key = `${size.width}x${size.height}`;
     if (key === last) return;
     last = key;
-    target.parent?.postMessage(contentSizeMessage(size), '*');
+    target.parent?.postMessage(contentSizeMessage(size), "*");
   }
 
   function schedule(): void {
@@ -931,7 +956,7 @@ export function reportContentSize(
 
   const observed = new Set<Element>();
   const resizeObserver =
-    typeof ResizeObserver === 'function'
+    typeof ResizeObserver === "function"
       ? new ResizeObserver(schedule)
       : undefined;
   const surroundings = new MutationObserver(schedule);
@@ -948,7 +973,7 @@ export function reportContentSize(
     for (const element of elements) {
       if (observed.has(element)) continue;
       observed.add(element);
-      resizeObserver?.observe(element, { box: 'border-box' });
+      resizeObserver?.observe(element, { box: "border-box" });
     }
     for (const element of [...observed]) {
       if (elements.includes(element)) continue;
@@ -973,11 +998,11 @@ export function reportContentSize(
   ) {
     surroundings.observe(element, {
       attributes: true,
-      attributeFilter: ['class', 'style'],
+      attributeFilter: ["class", "style"],
     });
   }
   observeElements();
-  target.addEventListener('resize', schedule);
+  target.addEventListener("resize", schedule);
   schedule();
 
   const stop = (): void => {
@@ -986,7 +1011,7 @@ export function reportContentSize(
     resizeObserver?.disconnect();
     content.disconnect();
     surroundings.disconnect();
-    target.removeEventListener('resize', schedule);
+    target.removeEventListener("resize", schedule);
     reporting.delete(mount);
   };
   reporting.set(mount, stop);
@@ -994,19 +1019,33 @@ export function reportContentSize(
 }
 
 /** The query parameter that names the view the view iframe renders. */
-export const VIEW_PARAMETER = 'view';
+export const VIEW_PARAMETER = "view";
 
 /** The query parameter that names the framework of the view the view iframe
  *  renders, so the iframe loads that framework's setup module before the view. */
-export const VIEW_FRAMEWORK_PARAMETER = 'framework';
+export const VIEW_FRAMEWORK_PARAMETER = "framework";
 
 /** The query parameter that names the target whose source a code iframe
  *  shows. */
-export const CODE_TARGET_PARAMETER = 'target';
+export const CODE_TARGET_PARAMETER = "target";
 
 /** The query parameter a component iframe's URL carries so that changing it
  *  reloads the iframe. */
-export const RELOAD_PARAMETER = 'r';
+export const RELOAD_PARAMETER = "r";
+
+/** The query parameter that names the styling a story pane's iframe shows,
+ *  for a kit delivered in several: absent, the one the preview opens on. */
+export const STYLING_PARAMETER = "styling";
+
+/**
+ * The styling an iframe's address names, for a kit delivered in several.
+ *
+ * @param search - The iframe's `location.search`.
+ * @returns The styling's name, or `undefined` when the address names none.
+ */
+export function stylingOfFrame(search: string): string | undefined {
+  return new URLSearchParams(search).get(STYLING_PARAMETER) ?? undefined;
+}
 
 /**
  * The URL of a story pane's iframe: a target's, or the html one's.
@@ -1016,24 +1055,33 @@ export const RELOAD_PARAMETER = 'r';
  *   carries no reload parameter.
  * @param baseUrl - The URL the preview is served under, ending in `/`; the
  *   root of the origin, `/`, by default.
+ * @param styling - For a kit delivered in several stylings, the one the
+ *   iframe shows, when it is not the one the preview opens on.
  * @returns The page's URL, such as `/preview/vue/preview.html?r=0`.
  */
 export function componentFrameUrl(
   target: PreviewTarget,
   reload?: number,
-  baseUrl = '/'
+  baseUrl = "/",
+  styling?: string,
 ): string {
   const path = `${baseUrl}preview/${target}/preview.html`;
-  return reload === undefined ? path : `${path}?${RELOAD_PARAMETER}=${reload}`;
+  const query = [
+    ...(reload === undefined ? [] : [`${RELOAD_PARAMETER}=${reload}`]),
+    ...(styling === undefined
+      ? []
+      : [`${STYLING_PARAMETER}=${encodeURIComponent(styling)}`]),
+  ];
+  return query.length === 0 ? path : `${path}?${query.join("&")}`;
 }
 
 /** The query parameters a target's pane, opened on its own, reads its
  *  story from: the story's id, its root props and the option values, the
  *  latter two as JSON. */
 export const STANDALONE_PARAMETERS = {
-  story: 'story',
-  props: 'props',
-  options: 'options',
+  story: "story",
+  props: "props",
+  options: "options",
 } as const;
 
 /**
@@ -1044,6 +1092,8 @@ export const STANDALONE_PARAMETERS = {
  * @param target - The target to render the story in.
  * @param story - The story's id, root props and option values.
  * @param baseUrl - The URL the preview is served under, ending in `/`.
+ * @param styling - For a kit delivered in several stylings, the one the
+ *   pane shows, when it is not the one the preview opens on.
  * @returns The pane's URL.
  */
 export function standaloneFrameUrl(
@@ -1053,12 +1103,14 @@ export function standaloneFrameUrl(
     props: Record<string, unknown>;
     options: Record<string, OptionValue>;
   },
-  baseUrl = '/'
+  baseUrl = "/",
+  styling?: string,
 ): string {
   const query = new URLSearchParams({
     [STANDALONE_PARAMETERS.story]: story.id,
     [STANDALONE_PARAMETERS.props]: JSON.stringify(story.props),
     [STANDALONE_PARAMETERS.options]: JSON.stringify(story.options),
+    ...(styling === undefined ? {} : { [STYLING_PARAMETER]: styling }),
   });
   return `${componentFrameUrl(target, undefined, baseUrl)}?${query}`;
 }
@@ -1076,8 +1128,8 @@ export function standaloneMessages(search: string): PreviewMessage[] {
   if (!id) return [];
   const parsed = (name: string): Record<string, unknown> => {
     try {
-      const value: unknown = JSON.parse(query.get(name) ?? '{}');
-      return value && typeof value === 'object' && !Array.isArray(value)
+      const value: unknown = JSON.parse(query.get(name) ?? "{}");
+      return value && typeof value === "object" && !Array.isArray(value)
         ? (value as Record<string, unknown>)
         : {};
     } catch {
@@ -1087,7 +1139,7 @@ export function standaloneMessages(search: string): PreviewMessage[] {
   return [
     setStoryMessage(id, parsed(STANDALONE_PARAMETERS.props)),
     globalsMessage(
-      parsed(STANDALONE_PARAMETERS.options) as Record<string, OptionValue>
+      parsed(STANDALONE_PARAMETERS.options) as Record<string, OptionValue>,
     ),
   ];
 }
@@ -1104,11 +1156,11 @@ export function standaloneMessages(search: string): PreviewMessage[] {
  */
 export function codeFrameUrl(
   target: PreviewTarget,
-  framework: ViewFramework = 'dom',
-  baseUrl = '/'
+  framework: ViewFramework = "dom",
+  baseUrl = "/",
 ): string {
   const path = `${baseUrl}preview/code/code.html?${CODE_TARGET_PARAMETER}=${target}`;
-  return framework === 'dom'
+  return framework === "dom"
     ? path
     : `${path}&${VIEW_FRAMEWORK_PARAMETER}=${framework}`;
 }
@@ -1125,11 +1177,11 @@ export function codeFrameUrl(
  */
 export function viewFrameUrl(
   viewId: string,
-  framework: ViewFramework = 'dom',
-  baseUrl = '/'
+  framework: ViewFramework = "dom",
+  baseUrl = "/",
 ): string {
   const path = `${baseUrl}preview/view/view.html?${VIEW_PARAMETER}=${viewId}`;
-  return framework === 'dom'
+  return framework === "dom"
     ? path
     : `${path}&${VIEW_FRAMEWORK_PARAMETER}=${framework}`;
 }

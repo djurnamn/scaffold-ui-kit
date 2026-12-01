@@ -3,7 +3,7 @@ import {
   COLOR_TYPE,
   SIZE_TYPE,
   colorVariables,
-  modifiersFor,
+  variantFor,
   when,
 } from '../template-helpers/kit';
 
@@ -32,7 +32,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-alert' } },
       attributes: {
         role: { $expression: 'role' },
         style: {
@@ -45,33 +44,32 @@ export default defineTemplate({
           border: '1px solid transparent',
           background: 'var(--alert-light)',
           color: 'var(--mk-color-text)',
-          '&.mk-alert--filled': {
+        },
+      },
+      variants: [
+        variantFor('variant', ['filled', 'light', 'outline'], {
+          filled: {
             background: 'var(--alert-color)',
             color: 'var(--mk-color-white)',
           },
-          '&.mk-alert--outline': {
+          outline: {
             background: 'transparent',
             borderColor: 'var(--alert-color)',
           },
-        },
-      },
-      conditionalAttributes: modifiersFor('mk-alert', 'variant', [
-        'filled',
-        'light',
-        'outline',
-      ]),
+        }),
+      ],
       children: [
         when('icon', {
           type: 'element',
           tag: 'div',
-          extensions: { bem: { element: 'icon' } },
+          naming: { part: 'icon' },
           attributes: { style: { color: 'var(--alert-color)', lineHeight: 1 } },
           children: [{ type: 'slot', name: 'icon' }],
         }),
         {
           type: 'element',
           tag: 'div',
-          extensions: { bem: { element: 'body' } },
+          naming: { part: 'body' },
           attributes: {
             style: {
               flex: 1,
@@ -84,14 +82,14 @@ export default defineTemplate({
             when('title', {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'title' } },
+              naming: { part: 'title' },
               attributes: { style: { fontWeight: 700 } },
               children: [{ type: 'text', expression: 'title' }],
             }),
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'message' } },
+              naming: { part: 'message' },
               attributes: { style: { fontSize: '0.875rem' } },
               children: [{ type: 'slot' }],
             },
@@ -100,7 +98,7 @@ export default defineTemplate({
         when('withCloseButton', {
           type: 'element',
           tag: 'button',
-          extensions: { bem: { element: 'close' } },
+          naming: { part: 'close' },
           attributes: {
             type: 'button',
             'aria-label': { $expression: 'closeButtonLabel' },

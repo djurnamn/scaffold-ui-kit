@@ -1,17 +1,17 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type {
   KitConfiguration,
   KitStylesheetLink,
   TargetName,
-} from './configuration';
-import { peerDependenciesOf } from './extensions';
-import type { PackageExports } from './package-exports';
-import type { ScriptedTargetName } from './stylesheet-links';
+} from "./configuration";
+import { peerDependenciesOf } from "./extensions";
+import type { PackageExports } from "./package-exports";
+import type { ScriptedTargetName } from "./stylesheet-links";
 
 /** What a kit package is to the kit. */
-export type KitPackageRole = 'kit' | 'styles' | ScriptedTargetName;
+export type KitPackageRole = "kit" | "styles" | ScriptedTargetName;
 
 /** The fields of a `package.json` the build reads. */
 export interface PackageJson {
@@ -69,7 +69,7 @@ export interface KitLayout {
  */
 export function readKitLayout(
   kitDirectory: string,
-  configuration: KitConfiguration
+  configuration: KitConfiguration,
 ): { layout?: KitLayout; errors: string[] } {
   const declared = configuration.packages;
   if (declared === undefined) {
@@ -77,57 +77,57 @@ export function readKitLayout(
   }
   const errors: string[] = [];
   const kitJson = readPackageJson(kitDirectory);
-  if (typeof kitJson.name !== 'string' || kitJson.name === '') {
+  if (typeof kitJson.name !== "string" || kitJson.name === "") {
     errors.push(
-      'package.json: error: the kit root needs a package name; it is the package of the shared modules the targets import'
+      "package.json: error: the kit root needs a package name; it is the package of the shared modules the targets import",
     );
   }
-  if (typeof kitJson.version !== 'string') {
+  if (typeof kitJson.version !== "string") {
     errors.push(
-      'package.json: error: the kit root needs a version; every package of the kit takes it'
+      "package.json: error: the kit root needs a version; every package of the kit takes it",
     );
   }
   const kit: KitPackage = {
-    role: 'kit',
+    role: "kit",
     name: kitJson.name ?? configuration.name,
     directory: resolve(kitDirectory),
     packageJson: kitJson,
   };
   const entryOf = (
-    role: Exclude<KitPackageRole, 'kit'>,
-    entry: { name: string; directory: string }
+    role: Exclude<KitPackageRole, "kit">,
+    entry: { name: string; directory: string },
   ): KitPackage => {
     const directory = resolve(kitDirectory, entry.directory);
     const packageJson = readPackageJson(directory);
     if (entry.name === kit.name) {
       errors.push(
-        `packages.${role}: error: '${entry.name}' is the kit root's package name; give the ${role} package another`
+        `packages.${role}: error: '${entry.name}' is the kit root's package name; give the ${role} package another`,
       );
     }
     if (packageJson.name !== undefined && packageJson.name !== entry.name) {
       errors.push(
-        `${relativePath(kitDirectory, join(directory, 'package.json'))}: error: names the package '${packageJson.name}', but packages.${role} names it '${entry.name}'; make them the same`
+        `${relativePath(kitDirectory, join(directory, "package.json"))}: error: names the package '${packageJson.name}', but packages.${role} names it '${entry.name}'; make them the same`,
       );
     }
     return { role, name: entry.name, directory, packageJson };
   };
-  const styles = entryOf('styles', declared.styles);
+  const styles = entryOf("styles", declared.styles);
   const stylesPackagePath = relativePath(
     kitDirectory,
-    join(styles.directory, 'package.json')
+    join(styles.directory, "package.json"),
   );
-  if (!existsSync(join(styles.directory, 'package.json'))) {
+  if (!existsSync(join(styles.directory, "package.json"))) {
     errors.push(
-      `${stylesPackagePath}: error: the styles package needs a package.json naming '${styles.name}', with the exports that publish its stylesheets`
+      `${stylesPackagePath}: error: the styles package needs a package.json naming '${styles.name}', with the exports that publish its stylesheets`,
     );
   } else if (!keepsStylesheets(styles.packageJson.sideEffects)) {
     errors.push(
-      `${stylesPackagePath}: error: "sideEffects" leaves out the stylesheets, so a bundler drops the linked components' imports of them; list "**/*.css" in it, or remove it`
+      `${stylesPackagePath}: error: "sideEffects" leaves out the stylesheets, so a bundler drops the linked components' imports of them; list "**/*.css" in it, or remove it`,
     );
   }
   const targets = new Map<ScriptedTargetName, KitPackage>();
   for (const target of configuration.targets) {
-    if (target === 'html') continue;
+    if (target === "html") continue;
     const entry = declared[target];
     if (entry !== undefined) {
       targets.set(target, entryOf(target, entry));
@@ -157,15 +157,15 @@ export function readKitLayout(
  */
 export function packageOfPath<Package extends { directory: string }>(
   packages: readonly Package[],
-  path: string
+  path: string,
 ): { package: Package; path: string } | undefined {
   let found: { package: Package; path: string } | undefined;
   let depth = -1;
   for (const candidate of packages) {
     const fromPackage = relative(candidate.directory, resolve(path));
     if (
-      fromPackage === '' ||
-      fromPackage.startsWith('..') ||
+      fromPackage === "" ||
+      fromPackage.startsWith("..") ||
       isAbsolute(fromPackage)
     ) {
       continue;
@@ -175,7 +175,7 @@ export function packageOfPath<Package extends { directory: string }>(
       depth = candidateDepth;
       found = {
         package: candidate,
-        path: fromPackage.split(sep).join('/'),
+        path: fromPackage.split(sep).join("/"),
       };
     }
   }
@@ -184,7 +184,7 @@ export function packageOfPath<Package extends { directory: string }>(
 
 /** The command a target package publishes its consumer CLI under. */
 export function targetCommandName(kitName: string, target: TargetName): string {
-  return `${kitName.replace(/^@/, '').replace('/', '-')}-${target}`;
+  return `${kitName.replace(/^@/, "").replace("/", "-")}-${target}`;
 }
 
 /**
@@ -198,22 +198,22 @@ export function targetCommandName(kitName: string, target: TargetName): string {
  */
 export function targetPackageExports(
   target: ScriptedTargetName,
-  stylesheetLink: KitStylesheetLink
+  stylesheetLink: KitStylesheetLink,
 ): Record<string, string> {
   // A React module is imported without its extension; an SFC with it.
-  const modules = target === 'react' ? './dist/*.tsx' : './dist/*';
-  return stylesheetLink === 'both'
+  const modules = target === "react" ? "./dist/*.tsx" : "./dist/*";
+  return stylesheetLink === "both"
     ? {
-        '.': './dist/index.ts',
-        './unlinked': './dist/unlinked/index.ts',
-        './unlinked/*': modules,
-        './package.json': './package.json',
-        './*': './dist/linked/*.ts',
+        ".": "./dist/index.ts",
+        "./unlinked": "./dist/unlinked/index.ts",
+        "./unlinked/*": modules,
+        "./package.json": "./package.json",
+        "./*": "./dist/linked/*.ts",
       }
     : {
-        '.': './dist/index.ts',
-        './package.json': './package.json',
-        './*': modules,
+        ".": "./dist/index.ts",
+        "./package.json": "./package.json",
+        "./*": modules,
       };
 }
 
@@ -260,18 +260,18 @@ export interface TargetPackageResult {
  * @returns The `package.json`, whether it was written, and the problems.
  */
 export function writeTargetPackage(
-  input: TargetPackageInput
+  input: TargetPackageInput,
 ): TargetPackageResult {
   const { layout, target, configuration } = input;
   const targetPackage = layout.targets.get(target)!;
   const errors: string[] = [];
-  const packagePath = join(targetPackage.directory, 'package.json');
+  const packagePath = join(targetPackage.directory, "package.json");
   const existed = existsSync(packagePath);
-  const source = existed ? readFileSync(packagePath, 'utf8') : '';
+  const source = existed ? readFileSync(packagePath, "utf8") : "";
   const current: PackageJson = existed
     ? (JSON.parse(source) as PackageJson)
     : {};
-  const version = layout.kit.packageJson.version ?? '0.0.0';
+  const version = layout.kit.packageJson.version ?? "0.0.0";
   const declared = configuration.packages?.[target];
   const kitJson = layout.kit.packageJson;
   const layoutNames = new Set(layout.packages.map((entry) => entry.name));
@@ -284,19 +284,19 @@ export function writeTargetPackage(
   const keptRange = (name: string): string => {
     const range =
       current.dependencies?.[name] ?? current.peerDependencies?.[name];
-    return range?.startsWith('workspace:') ? range : version;
+    return range?.startsWith("workspace:") ? range : version;
   };
   peers[layout.styles.name] = keptRange(layout.styles.name);
 
   const dependencies: Record<string, string> = {
     [layout.kit.name]: keptRange(layout.kit.name),
   };
-  const consumerCli = current.dependencies?.['@scaffold-ui-kit/add'];
+  const consumerCli = current.dependencies?.["@scaffold-ui-kit/add"];
   if (consumerCli !== undefined) {
-    dependencies['@scaffold-ui-kit/add'] = consumerCli;
+    dependencies["@scaffold-ui-kit/add"] = consumerCli;
   }
   const targetNames = new Set(
-    [...layout.targets.values()].map((entry) => entry.name)
+    [...layout.targets.values()].map((entry) => entry.name),
   );
   for (const [packageName, importer] of input.imports) {
     if (packageName in peers || packageName in dependencies) continue;
@@ -305,7 +305,7 @@ export function writeTargetPackage(
     if (targetNames.has(packageName)) {
       if (packageName !== targetPackage.name) {
         errors.push(
-          `${importer}: error: imports '${packageName}', another target's package; a ${target} component imports only the kit root's and the styles package's modules`
+          `${importer}: error: imports '${packageName}', another target's package; a ${target} component imports only the kit root's and the styles package's modules`,
         );
       }
       continue;
@@ -321,7 +321,7 @@ export function writeTargetPackage(
       kitJson.peerDependencies?.[packageName];
     if (range === undefined) {
       errors.push(
-        `${importer}: error: imports '${packageName}', which neither packages.${target}.dependencies nor the kit root's package.json lists; add its version range to either`
+        `${importer}: error: imports '${packageName}', which neither packages.${target}.dependencies nor the kit root's package.json lists; add its version range to either`,
       );
       continue;
     }
@@ -331,20 +331,24 @@ export function writeTargetPackage(
   const generated: PackageJson = {
     exports: targetPackageExports(
       target,
-      configuration.stylesheetLink ?? 'component'
+      configuration.stylesheetLink ?? "component",
     ),
-    files: ['bin', 'dist'],
+    files: ["bin", "dist"],
     bin: {
-      [targetCommandName(layout.kitName, target)]: './bin/add.mjs',
+      [targetCommandName(layout.kitName, target)]: "./bin/add.mjs",
     },
     dependencies: sortedByName(dependencies),
     peerDependencies: sortedByName(peers),
-    type: 'module',
+    type: "module",
     // Marks the modules free of side effects, so a bundler drops the linked
     // modules a consumer never imports. A linked module binds every export
     // itself, so the one it keeps keeps its stylesheet import, which the
-    // styles package's own `sideEffects` must keep too.
-    sideEffects: ['**/*.css', '**/*.scss'],
+    // styles package's own `sideEffects` must keep too. A less kit's
+    // components import their `.less` sheets, which it keeps as well.
+    sideEffects:
+      configuration.stylingLanguage === "less"
+        ? ["**/*.css", "**/*.scss", "**/*.less"]
+        : ["**/*.css", "**/*.scss"],
   };
   // Fields already present keep their place in the file.
   const next: PackageJson = {
@@ -375,44 +379,44 @@ function keepsStylesheets(sideEffects: unknown): boolean {
   if (!Array.isArray(sideEffects)) return false;
   return sideEffects.some(
     (entry) =>
-      typeof entry === 'string' &&
-      (entry.endsWith('.css') || entry.endsWith('*') || entry === '**')
+      typeof entry === "string" &&
+      (entry.endsWith(".css") || entry.endsWith("*") || entry === "**"),
   );
 }
 
 /** The package a bare specifier names: `@scope/name/sub` → `@scope/name`. */
 export function packageNameOf(specifier: string): string {
-  const parts = specifier.split('/');
-  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 }
 
 /** Whether a specifier names a package, rather than a file or a builtin. */
 export function isBareSpecifier(specifier: string): boolean {
   return !(
-    specifier.startsWith('.') ||
-    specifier.startsWith('/') ||
-    specifier.startsWith('node:') ||
-    specifier.startsWith('#') ||
+    specifier.startsWith(".") ||
+    specifier.startsWith("/") ||
+    specifier.startsWith("node:") ||
+    specifier.startsWith("#") ||
     /^[a-z][a-z0-9+.-]*:/i.test(specifier) ||
-    specifier.startsWith('$')
+    specifier.startsWith("$")
   );
 }
 
 /** A record with its keys sorted, as npm and pnpm write dependencies. */
 function sortedByName(record: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(record).sort(([a], [b]) => a.localeCompare(b))
+    Object.entries(record).sort(([a], [b]) => a.localeCompare(b)),
   );
 }
 
 /** A directory's `package.json`, or an empty object when it has none. */
 export function readPackageJson(directory: string): PackageJson {
-  const path = join(directory, 'package.json');
+  const path = join(directory, "package.json");
   if (!existsSync(path)) {
     return {};
   }
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as PackageJson;
+    return JSON.parse(readFileSync(path, "utf8")) as PackageJson;
   } catch {
     return {};
   }
@@ -420,5 +424,5 @@ export function readPackageJson(directory: string): PackageJson {
 
 /** A path relative to the kit root, in forward slashes, for messages. */
 export function relativePath(kitDirectory: string, path: string): string {
-  return relative(kitDirectory, path).split(sep).join('/');
+  return relative(kitDirectory, path).split(sep).join("/");
 }

@@ -5,10 +5,10 @@
  * `update` plan the same way with the settings each copy was written with,
  * so "what add writes today" has one definition.
  */
-import { extname, posix } from 'node:path';
+import { extname, posix } from "node:path";
 
-import { isText } from './kit.mjs';
-import { defaultOwn, expandPattern, sharedDefaultPath } from './settings.mjs';
+import { isText } from "./kit.mjs";
+import { defaultOwn, expandPattern, sharedDefaultPath } from "./settings.mjs";
 import {
   findSpecifiers,
   isRelative,
@@ -16,15 +16,36 @@ import {
   relativeSpecifier,
   replaceSpecifiers,
   stylesheetSpecifier,
-} from './specifiers.mjs';
-import { relinkStylesheet } from './stylesheet-link.mjs';
+} from "./specifiers.mjs";
+import {
+  linkPrecedingStylesheets,
+  moduleStylesheetSpecifier,
+  relinkStylesheet,
+  unlinkPrecedingStylesheets,
+} from "./stylesheet-link.mjs";
 
 /** The values `--stylesheet-link` takes; the first is the default. */
-export const stylesheetLinks = ['component', 'none'];
+export const stylesheetLinks = ["component", "none"];
 
 /** Whether a kit and a target leave nothing to import: every piece is copied. */
 function ownsEverything(kit, target) {
-  return kit.ownsEverything || target === 'html';
+  return kit.ownsEverything || target === "html";
+}
+
+/**
+ * A stylesheet's extension as a layout pattern takes it: what follows the
+ * component's name in its file name, or its last extension when the file is
+ * named otherwise.
+ *
+ * @param {string} path - The stylesheet's kit path.
+ * @param {string} name - The component's name.
+ * @returns {string} `css`, `scss`, or `module.css`.
+ */
+function stylesheetExtensionOf(path, name) {
+  const file = posix.basename(path);
+  return file.startsWith(`${name}.`)
+    ? file.slice(name.length + 1)
+    : extname(file).slice(1);
 }
 
 /**
@@ -57,12 +78,12 @@ export function ownershipOf(kit, target, own) {
   const everything = ownsEverything(kit, target);
   const list = everything ? [...defaultOwn] : [...own];
   const sharedModuleNames = (kit.manifest.shared ?? []).map(
-    (sharedModule) => sharedModule.name
+    (sharedModule) => sharedModule.name,
   );
   const askedForLess =
-    !own.includes('component') ||
-    !own.includes('stylesheet') ||
-    (!own.includes('shared') &&
+    !own.includes("component") ||
+    !own.includes("stylesheet") ||
+    (!own.includes("shared") &&
       sharedModuleNames.some((name) => !own.includes(`shared:${name}`)));
   return {
     everything,
@@ -71,12 +92,12 @@ export function ownershipOf(kit, target, own) {
       everything && askedForLess
         ? kit.ownsEverything
           ? `${kit.name} is built for full ownership, so every piece is copied whatever 'own' says.`
-          : 'The html target has no module to import from, so every piece is copied.'
+          : "The html target has no module to import from, so every piece is copied."
         : undefined,
-    component: list.includes('component'),
-    stylesheet: list.includes('stylesheet'),
+    component: list.includes("component"),
+    stylesheet: list.includes("stylesheet"),
     sharedModule: (name) =>
-      list.includes('shared') || list.includes(`shared:${name}`),
+      list.includes("shared") || list.includes(`shared:${name}`),
     list,
   };
 }
@@ -113,9 +134,21 @@ export function ownershipOf(kit, target, own) {
 export function planCopies(options) {
   const { kit, target, layout, alias, stylesheetLink, requested, ledger } =
     options;
+  // A kit whose components read their classes from the stylesheet they
+  // link (CSS Modules) records the link's form; a copy of one cannot leave
+  // the stylesheet unlinked.
+  if (kit.manifest.classScopeLink !== undefined && stylesheetLink === "none") {
+    const built =
+      kit.manifest.stylingClassScope === "module"
+        ? "the 'module' class scope"
+        : `the '${kit.manifest.stylingLanguage}' styling language`;
+    throw new Error(
+      `${kit.name} is built with ${built}: each component reads its classes from the stylesheet it links, so its copies cannot be made with the 'none' stylesheet link.`,
+    );
+  }
   const owns = ownershipOf(kit, target, options.own);
   const sharedModuleNames = (kit.manifest.shared ?? []).map(
-    (sharedModule) => sharedModule.name
+    (sharedModule) => sharedModule.name,
   );
   /** Whether this run owns a shared module a copy's recorded settings did not. */
   const widens = (entry) => {
@@ -124,8 +157,8 @@ export function planCopies(options) {
     return sharedModuleNames.some(
       (name) =>
         owns.sharedModule(name) &&
-        !recorded.includes('shared') &&
-        !recorded.includes(`shared:${name}`)
+        !recorded.includes("shared") &&
+        !recorded.includes(`shared:${name}`),
     );
   };
   const notes = [];
@@ -140,12 +173,15 @@ export function planCopies(options) {
       if (partComesWithRoot(kit, target, part)) named.add(part);
     }
   }
-  const ledgerEntries = ledger.entries();
+  // A copy made in another styling stands for the same piece in this one.
+  const ledgerEntries = ledger
+    .entries()
+    .map(([path, entry]) => [path, kit.inOwnStyling(entry)]);
   const forTarget = (entry) => entry.settings?.target === target;
   const copiedComponents = new Set(
     ledgerEntries
-      .filter(([, entry]) => entry.piece === 'component' && forTarget(entry))
-      .map(([, entry]) => entry.component)
+      .filter(([, entry]) => entry.piece === "component" && forTarget(entry))
+      .map(([, entry]) => entry.component),
   );
   // A component with a copy or a re-export module for the target is
   // present: a component that imports it uses what is there, and only
@@ -154,12 +190,12 @@ export function planCopies(options) {
     ledgerEntries
       .filter(
         ([, entry]) =>
-          ['component', 're-export'].includes(entry.piece) && forTarget(entry)
+          ["component", "re-export"].includes(entry.piece) && forTarget(entry),
       )
-      .map(([, entry]) => entry.component)
+      .map(([, entry]) => entry.component),
   );
   const existingPath = (match) =>
-    ledgerEntries.find(([, entry]) => match(entry))?.[0];
+    ledgerEntries.find(([path, entry]) => match(entry, path))?.[0];
 
   const plan = (file) => {
     if (!planned.has(file.path)) planned.set(file.path, file);
@@ -176,36 +212,52 @@ export function planCopies(options) {
 
   /** Where a component's piece goes: where it already is, or the layout's place. */
   const componentPath = (name, piece) => {
-    const existing = existingPath(
-      (entry) =>
-        entry.component === name && entry.piece === piece && forTarget(entry)
-    );
-    if (existing !== undefined) return existing;
     const component = kit.component(name);
     const files = kit.filesOf(name, target);
+    // A copy made in another styling keeps its place only for a file of the
+    // same kind: a stylesheet in another language gets a path of its own,
+    // and the earlier one goes with the pieces this styling does not have.
+    const kind =
+      piece === "re-export"
+        ? ".ts"
+        : extname((files?.[piece] ?? files?.component)?.path ?? "");
+    const existing = existingPath(
+      (entry, path) =>
+        entry.component === name &&
+        entry.piece === piece &&
+        forTarget(entry) &&
+        (kit.styling === undefined ||
+          kit.stylingOf(entry) === kit.styling ||
+          extname(path) === kind),
+    );
+    if (existing !== undefined) return existing;
     const pattern =
-      piece === 'stylesheet'
+      piece === "stylesheet"
         ? layout.stylesheet
         : component.partOf !== undefined
           ? layout.part
           : layout.component;
     return expandPattern(pattern, {
       name,
-      'kebab-name': component.kebabName,
+      "kebab-name": component.kebabName,
       component: component.partOf ?? name,
       extension:
-        piece === 're-export' ? 'ts' : extname(files.component.path).slice(1),
-      'stylesheet-extension':
+        piece === "re-export" ? "ts" : extname(files.component.path).slice(1),
+      // What follows the component's name in the stylesheet's file name,
+      // so a name the kit's class scope gives it stays: `Button.module.css`
+      // copies as `module.css`.
+      "stylesheet-extension":
         files.stylesheet !== undefined
-          ? extname(files.stylesheet.path).slice(1)
-          : 'css',
+          ? stylesheetExtensionOf(files.stylesheet.path, name)
+          : "css",
     });
   };
 
   /** Where a shared module's file goes. */
   const sharedPath = (sharedModule, file) => {
     const existing = existingPath(
-      (entry) => entry.layer === sharedModule.name && entry.source === file.path
+      (entry) =>
+        entry.layer === sharedModule.name && entry.source === file.path,
     );
     if (existing !== undefined) return existing;
     // A module the recorded layout does not name, one a later kit version
@@ -239,14 +291,14 @@ export function planCopies(options) {
     }
     const recorded = ledgerEntries.find(
       ([, entry]) =>
-        entry.piece === 'helper' && entry.source === source && forTarget(entry)
+        entry.piece === "helper" && entry.source === source && forTarget(entry),
     );
     const file = {
       path: recorded?.[0] ?? place,
-      piece: 'helper',
+      piece: "helper",
       components: new Set([
         ...helperOwners(recorded?.[1]).filter((owner) =>
-          presentComponents.has(owner)
+          presentComponents.has(owner),
         ),
         name,
       ]),
@@ -269,8 +321,8 @@ export function planCopies(options) {
    */
   const planStylesheet = (name, files, isRequested, keptLink) => {
     const path = plan({
-      path: componentPath(name, 'stylesheet'),
-      piece: 'stylesheet',
+      path: componentPath(name, "stylesheet"),
+      piece: "stylesheet",
       component: name,
       source: files.stylesheet.path,
       requested: isRequested,
@@ -282,8 +334,8 @@ export function planCopies(options) {
           context.rewrite(
             kit.read(files.stylesheet.path),
             files.stylesheet.path,
-            context.path
-          )
+            context.path,
+          ),
         ),
     });
     const orderModule = kit.layerOrderModule;
@@ -291,8 +343,8 @@ export function planCopies(options) {
       orderModule !== undefined &&
       (files.stylesheet.imports ?? []).some(
         (specifier) =>
-          resolveSpecifier(kit, files.stylesheet.path, specifier, 'style')
-            ?.path === orderModule.path
+          resolveSpecifier(kit, files.stylesheet.path, specifier, "style")
+            ?.path === orderModule.path,
       )
     ) {
       planHelper(
@@ -300,13 +352,15 @@ export function planCopies(options) {
         orderModule.path,
         posix.join(posix.dirname(path), posix.basename(orderModule.path)),
         isRequested,
-        keptLink
+        keptLink,
       );
     }
   };
   const queue = requested.map((name) => ({ name, requested: true }));
   const processed = new Set();
   const kept = [];
+  // The stylesheets copied scripted components declare they depend on.
+  const declaredSheets = [];
 
   while (queue.length > 0) {
     // A copy present that follows this run's wider ownership is planned in
@@ -332,7 +386,7 @@ export function planCopies(options) {
     }
     const isKept = keptForm !== undefined;
     const copyComponent = isKept
-      ? keptForm === 'component'
+      ? keptForm === "component"
       : owns.component || files.component.import === undefined;
     const hasStylesheet = files.stylesheet !== undefined;
     const recordedStylesheet =
@@ -340,8 +394,8 @@ export function planCopies(options) {
       existingPath(
         (entry) =>
           entry.component === name &&
-          entry.piece === 'stylesheet' &&
-          forTarget(entry)
+          entry.piece === "stylesheet" &&
+          forTarget(entry),
       ) !== undefined;
     const before = new Set(planned.keys());
 
@@ -352,8 +406,8 @@ export function planCopies(options) {
           ? recordedStylesheet
           : owns.stylesheet || files.css?.import === undefined);
       const path = plan({
-        path: componentPath(name, 'component'),
-        piece: 'component',
+        path: componentPath(name, "component"),
+        piece: "component",
         component: name,
         source: files.component.path,
         requested: isRequested,
@@ -371,11 +425,11 @@ export function planCopies(options) {
           posix.normalize(
             posix.join(
               posix.dirname(path),
-              posix.relative(posix.dirname(files.component.path), helper.path)
-            )
+              posix.relative(posix.dirname(files.component.path), helper.path),
+            ),
           ),
           isRequested,
-          keptLink
+          keptLink,
         );
       }
       // A component that keeps its styles in its own style block loads the
@@ -387,8 +441,8 @@ export function planCopies(options) {
         (files.component.imports ?? []).some(
           (specifier) =>
             isRelative(specifier) &&
-            resolveSpecifier(kit, files.component.path, specifier, 'style')
-              ?.path === orderModule.path
+            resolveSpecifier(kit, files.component.path, specifier, "style")
+              ?.path === orderModule.path,
         )
       ) {
         planHelper(
@@ -396,7 +450,7 @@ export function planCopies(options) {
           orderModule.path,
           posix.join(posix.dirname(path), posix.basename(orderModule.path)),
           isRequested,
-          keptLink
+          keptLink,
         );
       }
       if (copySheet) {
@@ -405,48 +459,63 @@ export function planCopies(options) {
 
       // The components it imports come along when the consumer owns
       // components, except a compound's own members, which stay imports
-      // from the package unless already copied or asked for.
+      // from the package unless already copied or asked for. An html page
+      // brings the pages whose stylesheets it links ahead of its own, as a
+      // module brings the modules it imports.
+      const dependencies = [];
       for (const source of [files.component, ...(files.helpers ?? [])]) {
         for (const specifier of source.imports ?? []) {
           if (!isRelative(specifier)) continue;
-          const resolved = kit.resolveRelative(source.path, specifier, 'code');
+          const resolved = kit.resolveRelative(source.path, specifier, "code");
           const role = resolved && kit.componentFileAt(resolved, target);
           if (role === undefined || role.component === name) continue;
-          if (!['component', 'linked'].includes(role.piece)) continue;
-          const dependency = role.component;
-          if (requestedSet.has(dependency)) continue;
-          if (presentComponents.has(dependency)) {
-            const [present, entry] = ledgerEntries.find(
-              ([, candidate]) =>
-                candidate.component === dependency &&
-                ['component', 're-export'].includes(candidate.piece) &&
-                forTarget(candidate)
-            );
-            if (widens(entry)) {
-              queue.push({
-                name: dependency,
-                requested: false,
-                kept: entry.piece,
-                stylesheetLink:
-                  entry.settings?.stylesheetLink ?? stylesheetLinks[0],
-              });
-            } else if (!kept.includes(present)) {
-              kept.push(present);
-            }
-            continue;
-          }
-          const importable =
-            kit.filesOf(dependency, target)?.component.import !== undefined;
-          const sameCompound =
-            compoundOf(kit, dependency) !== undefined &&
-            compoundOf(kit, dependency) === compoundOf(kit, name);
-          if (
-            importable &&
-            (!owns.component || (sameCompound && !owns.everything))
-          )
-            continue;
-          queue.push({ name: dependency, requested: false });
+          if (!["component", "linked"].includes(role.piece)) continue;
+          dependencies.push(role.component);
         }
+      }
+      if (target === "html") {
+        dependencies.push(...(files.stylesheetDependencies ?? []));
+      } else {
+        // A scripted component brings the stylesheets it declares it
+        // depends on, not their components.
+        for (const dependency of files.stylesheetDependencies ?? []) {
+          declaredSheets.push({ name: dependency, keptLink });
+        }
+      }
+      for (const dependency of dependencies) {
+        if (dependency === name) continue;
+        if (requestedSet.has(dependency)) continue;
+        if (presentComponents.has(dependency)) {
+          const [present, entry] = ledgerEntries.find(
+            ([, candidate]) =>
+              candidate.component === dependency &&
+              ["component", "re-export"].includes(candidate.piece) &&
+              forTarget(candidate),
+          );
+          if (widens(entry)) {
+            queue.push({
+              name: dependency,
+              requested: false,
+              kept: entry.piece,
+              stylesheetLink:
+                entry.settings?.stylesheetLink ?? stylesheetLinks[0],
+            });
+          } else if (!kept.includes(present)) {
+            kept.push(present);
+          }
+          continue;
+        }
+        const importable =
+          kit.filesOf(dependency, target)?.component.import !== undefined;
+        const sameCompound =
+          compoundOf(kit, dependency) !== undefined &&
+          compoundOf(kit, dependency) === compoundOf(kit, name);
+        if (
+          importable &&
+          (!owns.component || (sameCompound && !owns.everything))
+        )
+          continue;
+        queue.push({ name: dependency, requested: false });
       }
       // Under full ownership, or for a part with no import, a root's parts
       // come along.
@@ -458,8 +527,8 @@ export function planCopies(options) {
     } else if (hasStylesheet && (isKept || owns.stylesheet)) {
       planStylesheet(name, files, isRequested, keptLink);
       plan({
-        path: componentPath(name, 're-export'),
-        piece: 're-export',
+        path: componentPath(name, "re-export"),
+        piece: "re-export",
         component: name,
         source: files.component.path,
         requested: isRequested,
@@ -468,17 +537,17 @@ export function planCopies(options) {
         make: (context) => context.reExportContent(context, name, files),
       });
       // The package's component links its own stylesheet, so both load.
-      if (isRequested && kit.manifest.stylesheetLink === 'component') {
+      if (isRequested && kit.manifest.stylesheetLink === "component") {
         const layer = kit.manifest.stylingLayer;
         notes.push(
-          `${name}: the module re-exports the package's ${name}, which loads ${kit.name}'s stylesheet for it too, beside your copy${layer?.owned !== undefined ? `; your copy's rules win, in the ${layer.owned} layer` : '; where the two set the same property, the one loaded last wins'}.`
+          `${name}: the module re-exports the package's ${name}, which loads ${kit.name}'s stylesheet for it too, beside your copy${layer?.owned !== undefined ? `; your copy's rules win, in the ${layer.owned} layer` : "; where the two set the same property, the one loaded last wins"}.`,
         );
       }
     } else if (isRequested) {
       notes.push(
         hasStylesheet
           ? `${name}: you own neither its component nor its stylesheet, so nothing is copied; import it from '${files.linked?.import ?? files.component.import}'.`
-          : `${name}: it has no separate stylesheet, and you do not own its component, so nothing is copied; import it from '${files.component.import}'.`
+          : `${name}: it has no separate stylesheet, and you do not own its component, so nothing is copied; import it from '${files.component.import}'.`,
       );
     }
 
@@ -486,14 +555,14 @@ export function planCopies(options) {
     // requested component everything this run does not write, any other
     // its re-export module once it is copied.
     const written = new Set(
-      [...planned.keys()].filter((path) => !before.has(path))
+      [...planned.keys()].filter((path) => !before.has(path)),
     );
     for (const [path, entry] of ledgerEntries) {
       if (!forTarget(entry) || written.has(path) || planned.has(path)) continue;
-      if (entry.piece === 'helper') {
+      if (entry.piece === "helper") {
         if (!isRequested || !helperOwners(entry).includes(name)) continue;
         const others = helperOwners(entry).filter(
-          (owner) => owner !== name && presentComponents.has(owner)
+          (owner) => owner !== name && presentComponents.has(owner),
         );
         if (others.length > 0) {
           releases.push({ path, component: name });
@@ -503,9 +572,21 @@ export function planCopies(options) {
         continue;
       }
       if (entry.component !== name) continue;
-      if (isRequested || (entry.piece === 're-export' && copyComponent)) {
+      if (isRequested || (entry.piece === "re-export" && copyComponent)) {
         removals.add(path);
       }
+    }
+  }
+
+  // A declared dependency's stylesheet comes along with the component that
+  // declares it, copied when the consumer owns stylesheets or the package
+  // publishes no CSS for it, else imported from the package.
+  for (const { name, keptLink } of declaredSheets) {
+    const files = kit.filesOf(name, target);
+    if (files?.stylesheet === undefined) continue;
+    if (planned.has(componentPath(name, "stylesheet"))) continue;
+    if (owns.stylesheet || files.css?.import === undefined) {
+      planStylesheet(name, files, false, keptLink);
     }
   }
 
@@ -523,15 +604,15 @@ export function planCopies(options) {
     const component = kit.component(name);
     if (component?.parts === undefined || copiedComponents.has(name)) continue;
     const rootCopied = [...planned.values()].some(
-      (file) => file.component === name && file.piece === 'component'
+      (file) => file.component === name && file.piece === "component",
     );
     if (!rootCopied) continue;
     const parts = component.parts.filter(
-      (part) => copiedComponents.has(part) && !processed.has(part)
+      (part) => copiedComponents.has(part) && !processed.has(part),
     );
     if (parts.length > 0) {
       notes.push(
-        `Your ${parts.length === 1 ? 'copy' : 'copies'} of ${parts.join(', ')} still ${parts.length === 1 ? 'imports' : 'import'} the package's ${name}: \`update\` points ${parts.length === 1 ? 'it' : 'them'} at this copy.`
+        `Your ${parts.length === 1 ? "copy" : "copies"} of ${parts.join(", ")} still ${parts.length === 1 ? "imports" : "import"} the package's ${name}: \`update\` points ${parts.length === 1 ? "it" : "them"} at this copy.`,
       );
     }
   }
@@ -543,7 +624,7 @@ export function planCopies(options) {
     if (component?.parts === undefined) continue;
     const rootFiles = kit.filesOf(name, target);
     const rootCopied = [...planned.values()].some(
-      (file) => file.component === name && file.piece === 'component'
+      (file) => file.component === name && file.piece === "component",
     );
     if (!rootCopied || rootFiles === undefined) continue;
     const left = component.parts.filter((part) => {
@@ -552,13 +633,13 @@ export function planCopies(options) {
       return (partFiles?.component.imports ?? []).some(
         (specifier) =>
           isRelative(specifier) &&
-          kit.resolveRelative(partFiles.component.path, specifier, 'code') ===
-            rootFiles.component.path
+          kit.resolveRelative(partFiles.component.path, specifier, "code") ===
+            rootFiles.component.path,
       );
     });
     if (left.length > 0) {
       notes.push(
-        `${left.join(', ')} ${left.length === 1 ? 'stays' : 'stay'} in the package, where ${left.length === 1 ? 'it imports' : 'they import'} the package's ${name}, not your copy: add ${left.length === 1 ? 'it' : 'them'} too (add ${[name, ...left].join(' ')}) to use ${left.length === 1 ? 'it' : 'them'} with the copy.`
+        `${left.join(", ")} ${left.length === 1 ? "stays" : "stay"} in the package, where ${left.length === 1 ? "it imports" : "they import"} the package's ${name}, not your copy: add ${left.length === 1 ? "it" : "them"} too (add ${[name, ...left].join(" ")}) to use ${left.length === 1 ? "it" : "them"} with the copy.`,
       );
     }
   }
@@ -569,14 +650,14 @@ export function planCopies(options) {
   const planShared = (sharedModule, file) =>
     plan({
       path: sharedPath(sharedModule, file),
-      piece: 'shared',
+      piece: "shared",
       layer: sharedModule.name,
       source: file.path,
       requested: false,
       named: false,
       make: (context) => {
         const content = kit.read(file.path);
-        return typeof content === 'string'
+        return typeof content === "string"
           ? context.rewrite(content, file.path, context.path)
           : content;
       },
@@ -584,7 +665,7 @@ export function planCopies(options) {
   for (const sharedModule of kit.manifest.shared ?? []) {
     if (
       owns.sharedModule(sharedModule.name) &&
-      sharedModule.copy !== 'reached'
+      sharedModule.copy !== "reached"
     ) {
       for (const file of sharedModule.files) planShared(sharedModule, file);
     }
@@ -595,23 +676,37 @@ export function planCopies(options) {
     visited.add(source);
     for (const { specifier, kind } of findSpecifiers(
       kit.read(source),
-      source
+      source,
     )) {
       const target = resolveSpecifier(kit, source, specifier, kind);
       if (target?.shared === undefined) continue;
       const { sharedModule, file } = target.shared;
-      if (kind === 'url' || owns.sharedModule(sharedModule.name)) {
+      if (kind === "url" || owns.sharedModule(sharedModule.name)) {
         planShared(sharedModule, file);
         reach(file.path);
       }
     }
   };
   for (const file of [...planned.values()]) {
-    if (file.piece !== 're-export') reach(file.source);
+    if (file.piece !== "re-export") reach(file.source);
   }
   for (const path of options.sharedFiles ?? []) {
     const shared = kit.sharedFileAt(path);
     if (shared !== undefined) planShared(shared.sharedModule, shared.file);
+  }
+  // Every copy links the kit's base stylesheet, so it comes along with the
+  // first one, owned as its shared module is, or is imported from the
+  // package.
+  const base = baseStylesheetOf(kit);
+  if (
+    base !== undefined &&
+    owns.sharedModule(base.sharedModule.name) &&
+    [...planned.values()].some((file) =>
+      ["component", "re-export", "stylesheet"].includes(file.piece),
+    )
+  ) {
+    planShared(base.sharedModule, base.file);
+    reach(base.file.path);
   }
 
   return {
@@ -635,7 +730,7 @@ export function planCopies(options) {
         if (removals.has(path)) continue;
         if (entry.layer === undefined && !forTarget(entry)) continue;
         const into =
-          entry.piece === 're-export' ? reExportMapping : ledgerMapping;
+          entry.piece === "re-export" ? reExportMapping : ledgerMapping;
         if (!into.has(entry.source)) into.set(entry.source, path);
       }
       for (const [source, path] of reExportMapping) {
@@ -643,12 +738,12 @@ export function planCopies(options) {
       }
       for (const [source, path] of ledgerMapping) mapping.set(source, path);
       for (const file of planned.values()) {
-        if (file.piece === 're-export') continue;
+        if (file.piece === "re-export") continue;
         mapping.set(file.source, file.path);
       }
       for (const file of planned.values()) {
         if (
-          file.piece === 're-export' &&
+          file.piece === "re-export" &&
           !planned.has(mapping.get(file.source))
         ) {
           mapping.set(file.source, file.path);
@@ -674,6 +769,18 @@ export function planCopies(options) {
       return this.files;
     },
   };
+}
+
+/**
+ * The kit's base stylesheet, if it has one: the shared module it belongs to
+ * and its file there.
+ */
+function baseStylesheetOf(kit) {
+  const base = kit.manifest.baseStylesheet;
+  const sharedModule =
+    base === undefined ? undefined : kit.sharedModule(base.module);
+  const file = sharedModule?.files.find((entry) => entry.path === base.path);
+  return file === undefined ? undefined : { sharedModule, file };
 }
 
 /** The components a helper's ledger entry records. */
@@ -707,23 +814,23 @@ export function resolveSpecifier(kit, fromPath, specifier, kind) {
       ? { path: orderModule.path }
       : { path, shared: kit.sharedFileAt(path) };
   };
-  if (kind === 'url' || isRelative(specifier)) {
+  if (kind === "url" || isRelative(specifier)) {
     return asShared(kit.resolveRelative(fromPath, specifier, kind));
   }
-  if (kind === 'style') {
-    if (specifier.startsWith('pkg:')) {
-      const shared = kit.resolvePackageSpecifier(specifier.slice(4), 'style');
+  if (kind === "style") {
+    if (specifier.startsWith("pkg:")) {
+      const shared = kit.resolvePackageSpecifier(specifier.slice(4), "style");
       return shared && { path: shared.file.path, shared };
     }
-    if (/^[a-z][a-z0-9+.-]*:/i.test(specifier) || specifier.startsWith('/'))
+    if (/^[a-z][a-z0-9+.-]*:/i.test(specifier) || specifier.startsWith("/"))
       return undefined;
     // Sass tries a URL relative to the file first, then the load paths.
-    const relative = kit.resolveRelative(fromPath, `./${specifier}`, 'style');
+    const relative = kit.resolveRelative(fromPath, `./${specifier}`, "style");
     if (relative !== undefined) return asShared(relative);
     const shared = kit.resolveLoadPath(specifier);
     return shared && { path: shared.file.path, shared, loadPath: true };
   }
-  const shared = kit.resolvePackageSpecifier(specifier, 'code');
+  const shared = kit.resolvePackageSpecifier(specifier, "code");
   return shared && { path: shared.file.path, shared };
 }
 
@@ -738,9 +845,9 @@ function createContext({
   copiedComponents,
 }) {
   const aliased = (fromPath, specifier) => {
-    if (alias === undefined || !specifier.startsWith('../')) return specifier;
+    if (alias === undefined || !specifier.startsWith("../")) return specifier;
     const absolute = posix.normalize(
-      posix.join(posix.dirname(fromPath), specifier)
+      posix.join(posix.dirname(fromPath), specifier),
     );
     for (const [prefix, replacement] of Object.entries(alias)) {
       if (absolute.startsWith(prefix))
@@ -753,7 +860,7 @@ function createContext({
   const rewrite = (content, sourcePath, consumerPath) =>
     replaceSpecifiers(content, consumerPath, (specifier, kind) => {
       if (
-        kind === 'code' &&
+        kind === "code" &&
         !isRelative(specifier) &&
         !kit.ownsSpecifier(specifier)
       ) {
@@ -762,52 +869,52 @@ function createContext({
       const resolved = resolveSpecifier(kit, sourcePath, specifier, kind);
       if (
         resolved === undefined &&
-        kind === 'style' &&
+        kind === "style" &&
         !isRelative(specifier) &&
         !/^[a-z][a-z0-9+.-]*:/i.test(specifier) &&
-        !specifier.startsWith('/')
+        !specifier.startsWith("/")
       ) {
         warnings.push(
-          `${consumerPath} loads '${specifier}' through a Sass load path, and none of ${kit.name}'s shared modules has it; your Sass load paths have to provide it`
+          `${consumerPath} loads '${specifier}' through a Sass load path, and none of ${kit.name}'s shared modules has it; your Sass load paths have to provide it`,
         );
         return undefined;
       }
       if (resolved === undefined) {
-        if (isRelative(specifier) && kind !== 'url') {
+        if (isRelative(specifier) && kind !== "url") {
           warnings.push(
-            `${consumerPath} imports '${specifier}', which is not in the kit's manifest; copied as it is`
+            `${consumerPath} imports '${specifier}', which is not in the kit's manifest; copied as it is`,
           );
         }
         return undefined;
       }
       const copy = mapping.get(resolved.path);
       if (copy !== undefined) {
-        if (kind === 'code') {
+        if (kind === "code") {
           // A component present as a re-export module is imported by the
           // module's path, without the component file's extension.
           const original =
             extname(copy) !== extname(resolved.path) &&
-            extname(specifier) !== ''
+            extname(specifier) !== ""
               ? specifier.slice(0, specifier.length - extname(specifier).length)
               : specifier;
           return aliased(
             consumerPath,
-            moduleSpecifier(consumerPath, copy, original, resolved.path)
+            moduleSpecifier(consumerPath, copy, original, resolved.path),
           );
         }
-        return kind === 'style'
+        return kind === "style"
           ? stylesheetSpecifier(consumerPath, copy)
           : relativeSpecifier(consumerPath, copy);
       }
       if (resolved.shared !== undefined) {
         const published = resolved.shared.file.import;
-        if (published === undefined || kind === 'url') {
+        if (published === undefined || kind === "url") {
           warnings.push(
-            `${consumerPath} loads '${specifier}', which is neither copied nor published by the kit; copied as it is`
+            `${consumerPath} loads '${specifier}', which is neither copied nor published by the kit; copied as it is`,
           );
           return undefined;
         }
-        return kind === 'style' ? `pkg:${published}` : published;
+        return kind === "style" ? `pkg:${published}` : published;
       }
       const role = kit.componentFileAt(resolved.path, target);
       if (role !== undefined) {
@@ -815,7 +922,7 @@ function createContext({
         // module, which loads the kit's stylesheet for it.
         const files = kit.filesOf(role.component, target);
         const file =
-          role.piece === 'component'
+          role.piece === "component"
             ? files.linked?.import !== undefined
               ? files.linked
               : files.component
@@ -824,7 +931,7 @@ function createContext({
       }
       if (isRelative(specifier)) {
         warnings.push(
-          `${consumerPath} imports '${specifier}', which is not copied and has no import in the package; copied as it is`
+          `${consumerPath} imports '${specifier}', which is not copied and has no import in the package; copied as it is`,
         );
       }
       return undefined;
@@ -832,46 +939,122 @@ function createContext({
 
   /** The specifier a copy links a stylesheet by, from a code file. */
   const linkFrom = (fromPath, toPath, extension) => {
-    if (extension === '.html')
+    if (extension === ".html")
       return posix.relative(posix.dirname(fromPath), toPath);
-    const relative = relativeSpecifier(fromPath, toPath);
-    return extension === '.vue' ? relative : aliased(fromPath, relative);
+    const relative = moduleStylesheetSpecifier(
+      relativeSpecifier(fromPath, toPath),
+    );
+    return extension === ".vue" ? relative : aliased(fromPath, relative);
   };
 
   // A copied Vue or Svelte component's own style block moves to the owned
   // layer too, as a copied stylesheet does.
   const componentContent = (context, name, files, copySheet) => {
     const content = componentText(context, name, files, copySheet);
-    return ['.vue', '.svelte'].includes(extname(files.component.path))
+    return [".vue", ".svelte"].includes(extname(files.component.path))
       ? ownedLayer(kit, content)
       : content;
   };
 
+  /**
+   * The stylesheets a component links ahead of its own, in cascade order:
+   * the kit's base stylesheet, then those of the components the manifest
+   * lists, each by its kit path and the CSS the package publishes for it.
+   */
+  const precedingOf = (files) => {
+    const entries = [];
+    const base = baseStylesheetOf(kit);
+    if (base !== undefined) {
+      entries.push({ path: base.file.path, import: base.file.import });
+    }
+    for (const dependency of files.stylesheetDependencies ?? []) {
+      const dependencyFiles = kit.filesOf(dependency, target);
+      if (dependencyFiles?.stylesheet === undefined) continue;
+      entries.push({
+        path: dependencyFiles.stylesheet.path,
+        import: dependencyFiles.css?.import,
+      });
+    }
+    return entries;
+  };
+
+  /** The specifier a kit file links a stylesheet by, as the build writes it. */
+  const builtLinkOf = (source, path) =>
+    extname(source) === ".html"
+      ? posix.relative(posix.dirname(source), path)
+      : moduleStylesheetSpecifier(relativeSpecifier(source, path));
+
   const componentText = (context, name, files, copySheet) => {
     const source = files.component.path;
     const extension = extname(source);
+    const scopeLink = kit.manifest.classScopeLink;
     const builtLink =
       files.stylesheet === undefined
         ? undefined
-        : extension === '.html'
-          ? posix.relative(posix.dirname(source), files.stylesheet.path)
-          : relativeSpecifier(source, files.stylesheet.path);
+        : builtLinkOf(source, files.stylesheet.path);
+    // The links the build wrote ahead of the component's own are dropped,
+    // and linked again to what the consumer has.
+    const preceding = precedingOf(files);
+    const unlinked =
+      preceding.length === 0
+        ? kit.read(source)
+        : unlinkPrecedingStylesheets(
+            kit.read(source),
+            extension,
+            kit.manifest.stylesheetLink === "component"
+              ? preceding.map((entry) => builtLinkOf(source, entry.path))
+              : [],
+            builtLink,
+            scopeLink,
+          );
     const stripped = relinkStylesheet(
-      kit.read(source),
+      unlinked,
       extension,
       builtLink,
-      undefined
+      undefined,
+      scopeLink,
     );
     if (stripped.warning !== undefined) {
       warnings.push(`${context.path} ${stripped.warning}`);
       return context.rewrite(stripped.content, source, context.path);
     }
     const rewritten =
-      extension === '.html'
+      extension === ".html"
         ? stripped.content
         : context.rewrite(stripped.content, source, context.path);
-    if (files.stylesheet === undefined || context.stylesheetLink === 'none')
-      return rewritten;
+    if (context.stylesheetLink === "none") return rewritten;
+    const precedingLinks = preceding.flatMap((entry) => {
+      const copy = mapping.get(entry.path);
+      if (copy !== undefined) return [linkFrom(context.path, copy, extension)];
+      if (entry.import !== undefined && extension !== ".html")
+        return [entry.import];
+      warnings.push(
+        `${context.path} links ${entry.path} ahead of its own stylesheet, which is neither copied nor published by the kit; left unlinked`,
+      );
+      return [];
+    });
+    const ownLinked = (content, ownSpecifier) =>
+      extension === ".html"
+        ? linkPrecedingStylesheets(
+            content,
+            extension,
+            precedingLinks,
+            scopeLink,
+            ownSpecifier,
+          )
+        : content;
+    // On a scripted target the preceding links go first, and the
+    // component's own closes them.
+    const withPreceding =
+      extension === ".html"
+        ? rewritten
+        : linkPrecedingStylesheets(
+            rewritten,
+            extension,
+            precedingLinks,
+            scopeLink,
+          );
+    if (files.stylesheet === undefined) return ownLinked(withPreceding);
     const sheetCopy = copySheet
       ? mapping.get(files.stylesheet.path)
       : undefined;
@@ -879,26 +1062,37 @@ function createContext({
       sheetCopy !== undefined
         ? linkFrom(context.path, sheetCopy, extension)
         : files.css?.import;
-    if (specifier === undefined) return rewritten;
-    return relinkStylesheet(rewritten, extension, undefined, specifier).content;
+    if (specifier === undefined) return ownLinked(withPreceding);
+    // A stylesheet linked in the class scope's form is linked again in it.
+    return ownLinked(
+      relinkStylesheet(
+        withPreceding,
+        extension,
+        undefined,
+        specifier,
+        scopeLink,
+        stripped.form,
+      ).content,
+      specifier,
+    );
   };
 
   const reExportContent = (context, name, files) => {
     const lines = [];
     const sheetCopy = mapping.get(files.stylesheet.path);
-    if (context.stylesheetLink !== 'none' && sheetCopy !== undefined) {
-      lines.push(`import '${linkFrom(context.path, sheetCopy, '.ts')}';`);
+    if (context.stylesheetLink !== "none" && sheetCopy !== undefined) {
+      lines.push(`import '${linkFrom(context.path, sheetCopy, ".ts")}';`);
     }
     // On the SFC targets the component is its module's default export:
     // the module re-exports it by name, and as its own default, so an
     // import written for the component file works on the module.
-    const singleFile = target === 'vue' || target === 'svelte';
+    const singleFile = target === "vue" || target === "svelte";
     const reExport = (exportName, specifier, own = false) => {
       if (singleFile) {
         lines.push(
           own
             ? `export { default, default as ${exportName} } from '${specifier}';`
-            : `export { default as ${exportName} } from '${specifier}';`
+            : `export { default as ${exportName} } from '${specifier}';`,
         );
       }
       lines.push(`export * from '${specifier}';`);
@@ -910,7 +1104,7 @@ function createContext({
       const owned =
         copiedComponents.has(part) ||
         [...planned.values()].some(
-          (file) => file.component === part && file.piece === 'component'
+          (file) => file.component === part && file.piece === "component",
         );
       const partImport =
         partFiles?.linked?.import ?? partFiles?.component.import;
@@ -918,7 +1112,7 @@ function createContext({
         reExport(part, partImport);
       }
     }
-    return `${lines.join('\n')}\n`;
+    return `${lines.join("\n")}\n`;
   };
 
   return { rewrite, componentContent, reExportContent };
@@ -931,10 +1125,10 @@ function createContext({
  */
 export function ownedLayer(kit, content) {
   const layer = kit.manifest.stylingLayer;
-  if (layer?.owned === undefined || typeof content !== 'string') return content;
-  const name = layer.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (layer?.owned === undefined || typeof content !== "string") return content;
+  const name = layer.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return content.replace(
-    new RegExp(`@layer\\s+${name}\\s*\\{`, 'g'),
-    `@layer ${layer.owned} {`
+    new RegExp(`@layer\\s+${name}\\s*\\{`, "g"),
+    `@layer ${layer.owned} {`,
   );
 }

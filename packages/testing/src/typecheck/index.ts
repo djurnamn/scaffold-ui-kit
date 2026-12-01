@@ -14,4 +14,4 @@ export {
   type KnownDiagnostic,
   type SvelteCheckDiagnostic,
   type SvelteCheckOutput,
-} from './svelte-check.js';
+} from "./svelte-check.js";

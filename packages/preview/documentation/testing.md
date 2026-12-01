@@ -64,4 +64,8 @@ required label.
 and `evaluate` of the same shape; the package does not depend on Playwright.
 Paths are relative, resolved against the test runner's base URL, or pass
 `baseUrl` to name the server. Serve the preview with `dev` or the static
-build.
+build. For a kit delivered in several stylings, `gotoPreview` and
+`openStory` take `styling`, the name of the styling whose components the
+page loads, and load the one the preview opens on without it. A story the
+styling leaves out is not among the page's stories, and `openStory` says
+so.

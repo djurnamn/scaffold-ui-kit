@@ -2,24 +2,24 @@
  * The consumer's project as every command sees it: its package root, its
  * settings for the kit, and the ledger of the copies already made.
  */
-import { existsSync, lstatSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, lstatSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   Ledger,
   hashOf,
   normalizeLineEndings,
   writeFileAtomically,
-} from './ledger.mjs';
-import { findConsumerRoot, readSettings } from './settings.mjs';
+} from "./ledger.mjs";
+import { findConsumerRoot, readSettings } from "./settings.mjs";
 
 /** This package's version, recorded in each ledger entry. */
 export const addVersion = JSON.parse(
   readFileSync(
-    fileURLToPath(new URL('../package.json', import.meta.url)),
-    'utf8'
-  )
+    fileURLToPath(new URL("../package.json", import.meta.url)),
+    "utf8",
+  ),
 ).version;
 
 /**
@@ -37,13 +37,13 @@ export function openProject(kit, workingDirectory = process.cwd()) {
     const absolute = resolve(root, path);
     const fromRoot = relative(root, absolute);
     if (
-      fromRoot === '' ||
-      fromRoot === '..' ||
+      fromRoot === "" ||
+      fromRoot === ".." ||
       fromRoot.startsWith(`..${sep}`) ||
       resolve(fromRoot) === fromRoot
     ) {
       throw new Error(
-        `${toPosix(path)} is outside the project (${root}); add writes only inside it.`
+        `${toPosix(path)} is outside the project (${root}); add writes only inside it.`,
       );
     }
     return absolute;
@@ -58,7 +58,7 @@ export function openProject(kit, workingDirectory = process.cwd()) {
     ledger: new Ledger(root, kit.consumerStem),
     /** A root-relative path as the person running the command reads it. */
     display(path) {
-      return toPosix(relative(workingDirectory, join(root, path))) || '.';
+      return toPosix(relative(workingDirectory, join(root, path))) || ".";
     },
     /** A path typed on the command line, relative to the root. */
     fromCommandLine(path) {
@@ -95,7 +95,7 @@ export function openProject(kit, workingDirectory = process.cwd()) {
       const absolute = inside(path);
       if (isSymbolicLink(absolute)) {
         throw new Error(
-          `${toPosix(path)} is a symbolic link; add writes only regular files.`
+          `${toPosix(path)} is a symbolic link; add writes only regular files.`,
         );
       }
       writeFileAtomically(absolute, content);
@@ -160,5 +160,5 @@ export function sameContent(first, second) {
 }
 
 export function toPosix(path) {
-  return path.split(sep).join('/');
+  return path.split(sep).join("/");
 }

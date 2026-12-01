@@ -64,6 +64,7 @@ export default defineTemplate({
         'data-state': { $expression: "isActive ? 'active' : 'inactive'" },
         hidden: { $expression: '!isActive' },
       },
+      naming: { component: 'Tabs', part: 'content' },
       extensions: { tailwind: { classes: ['flex-1', 'outline-none'] } },
       children: [{ type: 'slot' }],
     },

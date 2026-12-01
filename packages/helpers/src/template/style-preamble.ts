@@ -44,7 +44,7 @@ export interface PreambleDefinition<ModuleName extends string> {
  * ```
  */
 export function definePreamble<ModuleName extends string = never>(
-  definition: PreambleDefinition<ModuleName>
+  definition: PreambleDefinition<ModuleName>,
 ): (...modules: ModuleName[]) => string {
   const always = [...(definition.always ?? [])];
   const known = (definition.modules ?? {}) as Record<string, string>;
@@ -56,12 +56,12 @@ export function definePreamble<ModuleName extends string = never>(
         const names = Object.keys(known).map((moduleName) => `"${moduleName}"`);
         throw new Error(
           `stylePreamble: no module named "${name}"; the preamble knows ${
-            names.length > 0 ? names.join(', ') : 'no modules'
-          }`
+            names.length > 0 ? names.join(", ") : "no modules"
+          }`,
         );
       }
       lines.push(line);
     }
-    return lines.join('\n');
+    return lines.join("\n");
   };
 }

@@ -1,7 +1,7 @@
 // The root element of rendered markup: its tag, classes and inline custom
 // properties.
 
-import { decodeCharacterReferences } from './entities.js';
+import { decodeCharacterReferences } from "./entities.js";
 
 /** What {@link rootAttributes} reads from the root element. */
 export interface RootAttributes {
@@ -40,18 +40,18 @@ export interface RootAttributesOptions {
  */
 export function rootAttributes(
   markup: string,
-  options: RootAttributesOptions = {}
+  options: RootAttributesOptions = {},
 ): RootAttributes {
-  const prefix = options.variablePrefix ?? '--';
+  const prefix = options.variablePrefix ?? "--";
   let rest = markup;
   for (;;) {
-    rest = rest.replace(/^\s+/, '');
-    if (rest.startsWith('<!--')) {
-      const end = rest.indexOf('-->');
+    rest = rest.replace(/^\s+/, "");
+    if (rest.startsWith("<!--")) {
+      const end = rest.indexOf("-->");
       if (end === -1) break;
       rest = rest.slice(end + 3);
     } else if (/^<link[\s/>]/i.test(rest)) {
-      const end = rest.indexOf('>');
+      const end = rest.indexOf(">");
       if (end === -1) break;
       rest = rest.slice(end + 1);
     } else {
@@ -62,23 +62,23 @@ export function rootAttributes(
   if (!open) {
     throw new Error(`No root element in: ${markup.slice(0, 120)}`);
   }
-  const [, tag = '', attributeText = ''] = open;
+  const [, tag = "", attributeText = ""] = open;
 
-  const classValue = attributeValue(attributeText, 'class') ?? '';
+  const classValue = attributeValue(attributeText, "class") ?? "";
   const classes = new Set(classValue.split(/\s+/).filter(Boolean));
 
   const variables: Record<string, string> = {};
   for (const declaration of (
-    attributeValue(attributeText, 'style') ?? ''
-  ).split(';')) {
-    const colon = declaration.indexOf(':');
+    attributeValue(attributeText, "style") ?? ""
+  ).split(";")) {
+    const colon = declaration.indexOf(":");
     if (colon === -1) continue;
     const name = declaration.slice(0, colon).trim();
-    if (!name.startsWith('--') || !name.startsWith(prefix)) continue;
+    if (!name.startsWith("--") || !name.startsWith(prefix)) continue;
     variables[name] = declaration
       .slice(colon + 1)
       .trim()
-      .replace(/\s+/g, ' ');
+      .replace(/\s+/g, " ");
   }
 
   return { tag: tag.toLowerCase(), classes, variables };
@@ -87,12 +87,12 @@ export function rootAttributes(
 /** The decoded value of one attribute in an open tag's attribute text. */
 function attributeValue(
   attributeText: string,
-  name: string
+  name: string,
 ): string | undefined {
   const match = new RegExp(
     `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`,
-    'i'
+    "i",
   ).exec(attributeText);
   if (!match) return undefined;
-  return decodeCharacterReferences(match[1] ?? match[2] ?? match[3] ?? '');
+  return decodeCharacterReferences(match[1] ?? match[2] ?? match[3] ?? "");
 }

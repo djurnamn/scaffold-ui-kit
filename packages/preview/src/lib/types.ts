@@ -2,15 +2,15 @@
 // framework-agnostic - the emitters (emit/<target>.ts) translate these into
 // each framework's own syntax.
 
-import type { Template, TemplateNode } from '@js-template-engine/types';
+import type { Template, TemplateNode } from "@js-template-engine/types";
 import type {
   PreviewCanvasConfiguration,
   PreviewMountNode,
   PreviewOption,
   PreviewViewCanvasConfiguration,
-} from '../options.js';
+} from "../options.js";
 // The preview block's type, which this package gives scaffold-ui-kit's.
-import type {} from 'scaffold-ui-kit';
+import type {} from "scaffold-ui-kit";
 
 export type JsonValue =
   | string
@@ -25,15 +25,15 @@ export type JsonValue =
  *  subset it supports (`targets`); most support all three, but one bound to a
  *  single-framework library (a React-only toast package, say) supports fewer - the
  *  generator emits only those registries and the host shows only those panes. */
-export type Target = 'react' | 'vue' | 'svelte';
+export type Target = "react" | "vue" | "svelte";
 
 /** The default: a component renders in every target unless it narrows the set. */
-export const ALL_TARGETS: Target[] = ['react', 'vue', 'svelte'];
+export const ALL_TARGETS: Target[] = ["react", "vue", "svelte"];
 
 /** A control derived from one component prop. */
 export interface PropTypeSpecification {
   name: string;
-  control: 'text' | 'boolean' | 'number' | 'select' | 'color-select';
+  control: "text" | "boolean" | "number" | "select" | "color-select";
   /** For `select`: its values, each a string or a boolean, and `undefined`
    *  for the unset choice. `color-select` draws its options from the shared
    *  token list. */
@@ -120,23 +120,23 @@ export interface PreviewBinding {
  *   no named slots.
  */
 export type SlotFill =
-  | { kind: 'text'; value: string }
+  | { kind: "text"; value: string }
   | {
-      kind: 'element';
+      kind: "element";
       component: string;
       props?: Record<string, JsonValue>;
       slots?: Record<string, SlotFill>;
       children?: SlotFill;
     }
   | {
-      kind: 'html';
+      kind: "html";
       tag: string;
       props?: Record<string, JsonValue>;
       children?: SlotFill;
     }
-  | { kind: 'fragment'; children: SlotFill[] }
+  | { kind: "fragment"; children: SlotFill[] }
   | {
-      kind: 'raw';
+      kind: "raw";
       react: string;
       vue: string;
       svelte: string;
@@ -165,7 +165,7 @@ export type SlotFill =
        * same way in every target unless `reactScope` says the React side is
        * positional.
        */
-      kind: 'scoped';
+      kind: "scoped";
       /** The slot's identifier per target: the React render-prop name, the Vue scoped-slot
        *  name, the Svelte snippet name (they differ - see above). */
       slot: { react: string; vue: string; svelte: string };
@@ -187,7 +187,7 @@ export type SlotFill =
        *   is positional (a table's `renderCell(column, row, index, setField)`),
        *   where its Vue and Svelte counterparts are still one destructured object.
        */
-      reactScope?: 'object' | 'positional';
+      reactScope?: "object" | "positional";
       /** Per-target body referencing `parameters`. React is a JSX expression, or
        *  JSX content (sibling roots, text), which it returns in a fragment; Vue
        *  and Svelte are markup fragments. An empty string omits that target's
@@ -219,7 +219,7 @@ export type SlotFill =
        * The declaration rides on every call; two calls of one name must carry
        * the same one.
        */
-      kind: 'part';
+      kind: "part";
       /** The part's name: a component's name in React and Vue, the snippet's in Svelte. */
       name: string;
       /** The props the part takes, read by name in its bodies. */
@@ -246,7 +246,7 @@ export type SlotFill =
     };
 
 /** A call to a part (see the `part` slot fill). */
-export type PartFill = Extract<SlotFill, { kind: 'part' }>;
+export type PartFill = Extract<SlotFill, { kind: "part" }>;
 
 export interface SlotPlan {
   default?: SlotFill;
@@ -255,7 +255,7 @@ export interface SlotPlan {
 
 /** Content a story renders beside its component: any slot fill but a
  *  `scoped` one, which needs a slot to give it values. */
-export type AroundFill = Exclude<SlotFill, { kind: 'scoped' }>;
+export type AroundFill = Exclude<SlotFill, { kind: "scoped" }>;
 
 /** What a story renders beside its component, as its siblings: `before` it
  *  and `after` it, such as a hint element whose id the component's
@@ -514,8 +514,8 @@ export interface EnumeratedComponent {
  * the default slot. Give `props` or `propsFrom`, not both.
  */
 export interface ManualComponentSpecification
-  extends Omit<EnumeratedComponent, 'props' | 'hasDefaultSlot' | 'slotNames'> {
-  props?: EnumeratedComponent['props'];
+  extends Omit<EnumeratedComponent, "props" | "hasDefaultSlot" | "slotNames"> {
+  props?: EnumeratedComponent["props"];
   propsFrom?: string;
   /** Defaults to whether `propsFrom` declares a non-function `children`, else false. */
   hasDefaultSlot?: boolean;
@@ -619,7 +619,7 @@ export interface PreviewLabels {
  *  parameters, so a link opens the preview as it was; `'url-and-local-storage'`
  *  also remembers the global option values in the browser, per kit name,
  *  across sessions - a value in the URL winning over a remembered one. */
-export type PreviewPersistence = 'url' | 'url-and-local-storage';
+export type PreviewPersistence = "url" | "url-and-local-storage";
 
 /** A width the preview offers to lay a story's panes out at, so a component
  *  that responds to its width can be seen on a small screen or a large one. */
@@ -658,11 +658,11 @@ export interface PreviewBrowserConfiguration {
 
 /** The keys of the preview block its pages read, which must be JSON. */
 export const PREVIEW_BROWSER_KEYS = [
-  'options',
-  'canvas',
-  'themes',
-  'mount',
-  'viewCanvas',
+  "options",
+  "canvas",
+  "themes",
+  "mount",
+  "viewCanvas",
 ] as const satisfies readonly (keyof PreviewBrowserConfiguration)[];
 
 /** The kit's shell with its page named: the long form of `preview.shell`. */
@@ -734,7 +734,7 @@ export interface PreviewConfiguration {
    *  of the shell's own. */
   codeBlock?: {
     module: string;
-    framework?: 'react' | 'vue' | 'svelte' | 'dom';
+    framework?: "react" | "vue" | "svelte" | "dom";
   };
   /** Extra SCSS load paths (relative to the kit root) for per-component SCSS. */
   scssLoadPaths?: string[];
@@ -773,7 +773,7 @@ export interface PreviewConfiguration {
   landing?: PreviewLandingConfiguration;
 }
 
-declare module 'scaffold-ui-kit' {
+declare module "scaffold-ui-kit" {
   /** The preview's settings in the kit configuration, typed by this package. */
   interface KitPreviewConfiguration extends PreviewConfiguration {}
 }

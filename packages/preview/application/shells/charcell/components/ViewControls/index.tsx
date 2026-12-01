@@ -4,17 +4,17 @@
 // toggle, the events' clear). A view the shell's `popovers` names, the
 // output by default, holds its options in a charcell Popover; any other lays
 // them in the row. No options, no popover. Styled in its index.css.
-import { Button, Popover } from 'charcell/react/unlinked';
-import { Hint } from '../Hint';
-import type { ReactNode } from 'react';
-import type { CharcellView } from '../../configuration';
-import { useShellConfiguration } from '../../controller-context';
-import { OptionControls, useHasOptionControls } from '../OptionControls';
-import { SlotOutlet } from '../SlotOutlet';
-import './index.css';
+import { Button, Popover } from "charcell/react/unlinked";
+import { Hint } from "../Hint";
+import type { ReactNode } from "react";
+import type { CharcellView } from "../../configuration";
+import { useShellConfiguration } from "../../controller-context";
+import { OptionControls, useHasOptionControls } from "../OptionControls";
+import { SlotOutlet } from "../SlotOutlet";
+import "./index.css";
 
 /** The views whose options sit in a popover unless the kit says otherwise. */
-const POPOVER_VIEWS: CharcellView[] = ['output'];
+const POPOVER_VIEWS: CharcellView[] = ["output"];
 
 export function ViewControls({
   view,
@@ -26,7 +26,8 @@ export function ViewControls({
   options?: ReactNode;
   children?: ReactNode;
 }) {
-  const popover = useShellConfiguration().popovers?.[view] ?? POPOVER_VIEWS.includes(view);
+  const popover =
+    useShellConfiguration().popovers?.[view] ?? POPOVER_VIEWS.includes(view);
   const hasOptions = useHasOptionControls(view) || ownOptions !== undefined;
   const options = !hasOptions ? null : popover ? (
     <Popover

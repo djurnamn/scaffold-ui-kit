@@ -7,7 +7,7 @@
 // (build.assetsDir in the Vite configuration), one directory below the
 // preview's. The relative path is held in a variable so the build does not
 // take `new URL(..., import.meta.url)` for an asset to bundle.
-const SCRIPT_DIRECTORY_PARENT = '../';
+const SCRIPT_DIRECTORY_PARENT = "../";
 
 /** The URL the preview is served under, ending in `/`. */
 export const previewBaseUrl: string = import.meta.env.DEV

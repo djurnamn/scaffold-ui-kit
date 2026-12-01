@@ -3,5 +3,5 @@
  *
  * @packageDocumentation
  */
-export { oneOf, type OneOfCases, type StyleObject } from './one-of.js';
-export { definePreamble, type PreambleDefinition } from './style-preamble.js';
+export { oneOf, type OneOfCases, type StyleObject } from "./one-of.js";
+export { definePreamble, type PreambleDefinition } from "./style-preamble.js";

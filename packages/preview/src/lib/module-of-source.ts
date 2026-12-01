@@ -2,7 +2,7 @@
 // the generator (Node) and the controller's source printer (browser).
 
 /** The token a source's `moduleBase` names its target with. */
-export const TARGET_TOKEN = '{target}';
+export const TARGET_TOKEN = "{target}";
 
 /**
  * The module a source's components are imported from for one target: the

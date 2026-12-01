@@ -39,6 +39,7 @@ export default defineTemplate({
         'data-slot': 'dialog-title',
         id: { $expression: "baseId + '-title'" },
       },
+      naming: { component: 'Dialog', part: 'title' },
       extensions: {
         tailwind: { classes: ['text-lg', 'leading-none', 'font-semibold'] },
       },

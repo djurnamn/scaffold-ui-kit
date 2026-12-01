@@ -8,7 +8,7 @@ import {
   SegmentedControl,
   Switch,
   TextInput,
-} from 'mantine-style-kit-example/vue';
+} from 'mantine-style-kit-example/semantic/vue';
 
 // A bare v-model binds each component's two-way prop; Checkbox also takes v-model:checked.
 const email = ref('');

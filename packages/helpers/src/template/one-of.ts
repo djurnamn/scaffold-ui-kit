@@ -65,12 +65,12 @@ export interface OneOfCases {
  */
 export function oneOf(
   axis: readonly string[],
-  cases: OneOfCases
+  cases: OneOfCases,
 ): Record<string, StyleObject> {
   for (const member of Object.keys(cases)) {
-    if (member !== 'none' && !axis.includes(member)) {
+    if (member !== "none" && !axis.includes(member)) {
       throw new Error(
-        `oneOf: "${member}" is not on the axis [${axis.join(', ')}]`
+        `oneOf: "${member}" is not on the axis [${axis.join(", ")}]`,
       );
     }
   }
@@ -79,7 +79,7 @@ export function oneOf(
   const place = (selector: string, style: StyleObject) => {
     const own: StyleObject = {};
     for (const [key, value] of Object.entries(style)) {
-      if (key.startsWith('&') && value !== null && typeof value === 'object') {
+      if (key.startsWith("&") && value !== null && typeof value === "object") {
         rules[joinSelector(selector, key)] = value as StyleObject;
       } else {
         own[key] = value;
@@ -99,8 +99,8 @@ export function oneOf(
 /** The `:where(:not(...))` guard excluding every member that beats a case. */
 function guard(stronger: readonly string[]): string {
   return stronger.length > 0
-    ? `:where(:not(${stronger.map((member) => `#{&}${member}`).join(', ')}))`
-    : '';
+    ? `:where(:not(${stronger.map((member) => `#{&}${member}`).join(", ")}))`
+    : "";
 }
 
 /**
@@ -112,9 +112,9 @@ function joinSelector(selector: string, key: string): string {
   return key
     .split(/,\s*(?![^(]*\))/)
     .map((part) =>
-      part.startsWith('&__')
+      part.startsWith("&__")
         ? `${selector} > ${part}`
-        : `${selector}${part.slice(1)}`
+        : `${selector}${part.slice(1)}`,
     )
-    .join(', ');
+    .join(", ");
 }

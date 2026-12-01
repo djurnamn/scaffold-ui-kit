@@ -5,8 +5,8 @@
 // Field around it, pointed at the trigger by id; the test id is stamped on
 // the trigger. charcell's layer tokens stack the listbox above a popover panel,
 // so a select opened inside the add-content dialog needs no variant of its own.
-import { useId } from 'react';
-import { Field, Select as CharcellSelect } from 'charcell/react/unlinked';
+import { useId } from "react";
+import { Field, Select as CharcellSelect } from "charcell/react/unlinked";
 
 export interface SelectOption {
   label: string;
@@ -32,10 +32,17 @@ export function Select(props: {
     <CharcellSelect
       variant="dense"
       id={id}
-      items={options.map((option) => ({ value: option.value, label: option.label }))}
+      items={options.map((option) => ({
+        value: option.value,
+        label: option.label,
+      }))}
       value={value}
-      onValueChange={onChange === undefined ? undefined : (next) => onChange(String(next))}
-      triggerProps={testId === undefined ? undefined : { 'data-testid': testId }}
+      onValueChange={
+        onChange === undefined ? undefined : (next) => onChange(String(next))
+      }
+      triggerProps={
+        testId === undefined ? undefined : { "data-testid": testId }
+      }
     />
   );
   return label === undefined ? (

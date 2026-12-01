@@ -2,10 +2,10 @@
 // mounts. The head keeps a mark for the life of the page; the root shows a
 // note and a picture served from beside this module, which the shell mounts
 // over.
-import { fileURLToPath } from 'node:url';
-import { defineShellPage } from '@scaffold-ui-kit/preview/shell';
+import { fileURLToPath } from "node:url";
+import { defineShellPage } from "@scaffold-ui-kit/preview/shell";
 
-const mark = fileURLToPath(new URL('./mark.svg', import.meta.url));
+const mark = fileURLToPath(new URL("./mark.svg", import.meta.url));
 
 export default defineShellPage({
   head: '<meta name="svelte-shell-page" content="start" />',

@@ -1,0 +1,14 @@
+{
+  "name": "stylings-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./semantic/react": "./dist/semantic/react/index.ts",
+    "./semantic/vue": "./dist/semantic/vue/index.ts",
+    "./semantic/svelte": "./dist/semantic/svelte/index.ts",
+    "./utility/react": "./dist/utility/react/index.ts",
+    "./utility/vue": "./dist/utility/vue/index.ts",
+    "./utility/svelte": "./dist/utility/svelte/index.ts"
+  }
+}

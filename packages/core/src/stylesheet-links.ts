@@ -4,45 +4,46 @@ import {
   readFileSync,
   statSync,
   writeFileSync,
-} from 'node:fs';
-import { basename, dirname, extname, join, posix, relative } from 'node:path';
+} from "node:fs";
+import { basename, dirname, extname, join, posix, relative } from "node:path";
 
-import * as sass from 'sass';
+import * as sass from "sass";
 
-import type { TargetName } from './configuration';
+import type { TargetName } from "./configuration";
 
 /** The scripted targets, react, vue and svelte, whose components are modules a consumer imports. */
-export type ScriptedTargetName = Exclude<TargetName, 'html'>;
+export type ScriptedTargetName = Exclude<TargetName, "html">;
 
 /** The directory, inside `dist/<target>/`, the linked modules are written to. */
-export const LINKED_DIRECTORY = 'linked';
+export const LINKED_DIRECTORY = "linked";
 
 /** The directory, inside `dist/<target>/`, the unlinked barrel is written to. */
-export const UNLINKED_DIRECTORY = 'unlinked';
+export const UNLINKED_DIRECTORY = "unlinked";
 
 /** Files whose imports are followed when collecting a module's closure. */
 const codeFileExtensions = [
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.vue',
-  '.svelte',
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".vue",
+  ".svelte",
 ];
 
 /** Extensions tried, in order, when a relative import names no existing file. */
 const resolvableExtensions = [
-  '.tsx',
-  '.ts',
-  '.vue',
-  '.svelte',
-  '.jsx',
-  '.js',
-  '.mjs',
-  '.scss',
-  '.sass',
-  '.css',
+  ".tsx",
+  ".ts",
+  ".vue",
+  ".svelte",
+  ".jsx",
+  ".js",
+  ".mjs",
+  ".scss",
+  ".sass",
+  ".less",
+  ".css",
 ];
 
 /** One target's emitted stylesheets, for {@link compileLinkedStylesheets}. */
@@ -83,7 +84,7 @@ export interface CompileLinkedStylesheetsInput {
   /** Absolute sass load paths the emitted SCSS compiles against. */
   loadPaths: string[];
   /** Sass importers the emitted SCSS compiles with, beside the load paths. */
-  importers?: NonNullable<sass.Options<'sync'>['importers']>;
+  importers?: NonNullable<sass.Options<"sync">["importers"]>;
   /**
    * The absolute directory a compiled stylesheet identical on every target
    * is written to once, for all the targets' linked modules to link.
@@ -152,12 +153,12 @@ export interface CompileLinkedStylesheetsResult {
  */
 export function withLayerOrderFirst(
   css: string,
-  order: readonly string[]
+  order: readonly string[],
 ): string {
-  let prefix = '';
+  let prefix = "";
   let body = css;
-  if (body.startsWith('\uFEFF')) {
-    prefix = '\uFEFF';
+  if (body.startsWith("\uFEFF")) {
+    prefix = "\uFEFF";
     body = body.slice(1);
   }
   const charset = /^@charset\s*(?:"[^"]*"|'[^']*')\s*;/.exec(body);
@@ -175,26 +176,26 @@ export function withLayerOrderFirst(
     if (character === '"' || character === "'") {
       index += 1;
       while (index < body.length && body[index] !== character) {
-        index += body[index] === '\\' ? 2 : 1;
+        index += body[index] === "\\" ? 2 : 1;
       }
-    } else if (character === '/' && body[index + 1] === '*') {
-      const end = body.indexOf('*/', index + 2);
+    } else if (character === "/" && body[index + 1] === "*") {
+      const end = body.indexOf("*/", index + 2);
       index = end === -1 ? body.length : end + 1;
-    } else if (character === '{') {
+    } else if (character === "{") {
       depth += 1;
-    } else if (character === '}') {
+    } else if (character === "}") {
       depth -= 1;
       if (depth === 0) {
         kept.push(body.slice(start, index + 1));
         start = index + 1;
       }
-    } else if (character === ';' && depth === 0) {
+    } else if (character === ";" && depth === 0) {
       const segment = body.slice(start, index + 1);
       const statement = LAYER_ORDER_STATEMENT_PATTERN.exec(segment);
       kept.push(
         statement !== null && sameLayerNames(statement[2], order)
           ? statement[1]
-          : segment
+          : segment,
       );
       start = index + 1;
     }
@@ -202,11 +203,11 @@ export function withLayerOrderFirst(
   }
   kept.push(body.slice(start));
 
-  const rest = kept.join('').replace(/^\s+/, '');
-  if (rest === '') {
+  const rest = kept.join("").replace(/^\s+/, "");
+  if (rest === "") {
     return css;
   }
-  return `${prefix}@layer ${order.join(', ')};${rest}`;
+  return `${prefix}@layer ${order.join(", ")};${rest}`;
 }
 
 /**
@@ -218,7 +219,7 @@ const LAYER_ORDER_STATEMENT_PATTERN =
 
 /** Whether a statement's comma-separated layer names are exactly `order`. */
 function sameLayerNames(names: string, order: readonly string[]): boolean {
-  const listed = names.split(',').map((name) => name.trim());
+  const listed = names.split(",").map((name) => name.trim());
   return (
     listed.length === order.length &&
     listed.every((name, position) => name === order[position])
@@ -245,7 +246,7 @@ function sameLayerNames(names: string, order: readonly string[]): boolean {
  *   compile failures.
  */
 export function compileLinkedStylesheets(
-  input: CompileLinkedStylesheetsInput
+  input: CompileLinkedStylesheetsInput,
 ): CompileLinkedStylesheetsResult {
   const writtenPaths: string[] = [];
   const errors: string[] = [];
@@ -260,7 +261,7 @@ export function compileLinkedStylesheets(
   const link = (
     entry: TargetStylesheets,
     moduleKey: string,
-    path: string
+    path: string,
   ): void => {
     if (input.linkSpecifier === undefined) {
       links
@@ -285,7 +286,7 @@ export function compileLinkedStylesheets(
     for (const stylesheet of stylesheets) {
       const moduleKey = withoutExtension(stylesheet);
       const sourcePath = sourceOf(entry, stylesheet);
-      if (extname(stylesheet) === '.css') {
+      if (extname(stylesheet) === ".css") {
         compiledPaths.get(target)!.set(moduleKey, sourcePath);
         link(entry, moduleKey, sourcePath);
         continue;
@@ -294,7 +295,7 @@ export function compileLinkedStylesheets(
         const result = sass.compile(sourcePath, {
           loadPaths: input.loadPaths,
           importers: input.importers,
-          style: 'compressed',
+          style: "compressed",
         });
         const css =
           input.layerOrder !== undefined && input.layerOrder.length > 0
@@ -306,7 +307,7 @@ export function compileLinkedStylesheets(
         compiled.get(moduleKey)!.set(target, `${css}\n`);
       } catch (error) {
         errors.push(
-          `${entry.sources?.has(stylesheet) ? toPosix(sourcePath) : `dist/${target}/${toPosix(stylesheet)}`}: ${error instanceof Error ? error.message : String(error)}`
+          `${entry.sources?.has(stylesheet) ? toPosix(sourcePath) : `dist/${target}/${toPosix(stylesheet)}`}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
@@ -336,7 +337,7 @@ export function compileLinkedStylesheets(
         const copyPath = join(
           entry.differingDirectory ??
             join(entry.targetDirectory, LINKED_DIRECTORY),
-          `${moduleKey}.css`
+          `${moduleKey}.css`,
         );
         writeSheet(copyPath, css);
         compiledPaths.get(entry.target)!.set(moduleKey, copyPath);
@@ -371,6 +372,17 @@ export interface StylesheetLinksInput {
    * {@link compileLinkedStylesheets}'s links.
    */
   stylesheetLinks: Map<string, string>;
+  /**
+   * The key of {@link stylesheetLinks} the kit's base stylesheet is linked
+   * by, which every linked module links first.
+   */
+  baseKey?: string;
+  /**
+   * The components whose stylesheets a component links ahead of its own,
+   * by the module key of a component in the closure: each linked before
+   * that component's own sheet.
+   */
+  dependenciesOf?: (moduleKey: string) => readonly string[];
 }
 
 /** One module {@link writeStylesheetLinks} wrote: a component's linked export. */
@@ -417,11 +429,13 @@ interface RuntimeExport {
  * binding the linked module declares is included exactly when the export is
  * used. Types still travel by `export *`.
  *
- * A linked module links the stylesheets of the module's whole relative-import
- * closure, dependencies first - the order a linked build loads them in,
- * where each component imports its dependencies ahead of its own sheet. A
- * component that composes another would otherwise render the composed one
- * unstyled, since the unlinked module it imports links nothing.
+ * A linked module links the kit's base stylesheet first, then the
+ * stylesheets of the module's whole relative-import closure, dependencies
+ * first, each after the stylesheets its component declares it depends on -
+ * the order a linked build loads them in, where each component imports its
+ * dependencies ahead of its own sheet. A component that composes another
+ * would otherwise render the composed one unstyled, since the unlinked
+ * module it imports links nothing.
  *
  * The stylesheets come compiled from {@link compileLinkedStylesheets}.
  *
@@ -431,7 +445,7 @@ interface RuntimeExport {
  *   module could not bind.
  */
 export function writeStylesheetLinks(
-  input: StylesheetLinksInput
+  input: StylesheetLinksInput,
 ): StylesheetLinksResult {
   const { target, targetDirectory } = input;
   const linkedDirectory = join(targetDirectory, LINKED_DIRECTORY);
@@ -442,19 +456,31 @@ export function writeStylesheetLinks(
   const linked: StylesheetLinkOutput[] = [];
   for (const modulePath of input.modules) {
     const name = basename(modulePath, extname(modulePath));
-    const links = closureOf(targetDirectory, modulePath)
-      .map((file) => input.stylesheetLinks.get(withoutExtension(file)))
+    // The base stylesheet, then each module's sheet after the ones it
+    // declares it depends on, each once.
+    const keys = new Set<string>(
+      input.baseKey === undefined ? [] : [input.baseKey],
+    );
+    for (const file of closureOf(targetDirectory, modulePath)) {
+      const key = withoutExtension(file);
+      for (const dependency of input.dependenciesOf?.(key) ?? []) {
+        keys.add(dependency);
+      }
+      keys.add(key);
+    }
+    const links = [...keys]
+      .map((key) => input.stylesheetLinks.get(key))
       .filter((specifier): specifier is string => specifier !== undefined)
       .map((specifier) => `import '${specifier}';`);
     const scanned = runtimeExportsOf(targetDirectory, toPosix(modulePath));
     for (const specifier of scanned.unbound) {
       warnings.push(
-        `${modulePath}: warning: re-exports '${specifier}' through 'export *', which its linked module cannot bind; using only those exports leaves the linked module's stylesheets out`
+        `${modulePath}: warning: re-exports '${specifier}' through 'export *', which its linked module cannot bind; using only those exports leaves the linked module's stylesheets out`,
       );
     }
     const bindings = linkedBindings(target, name, modulePath, scanned.exports);
     const linkedPath = join(linkedDirectory, `${name}.ts`);
-    writeFileSync(linkedPath, `${[...links, ...bindings].join('\n')}\n`);
+    writeFileSync(linkedPath, `${[...links, ...bindings].join("\n")}\n`);
     writtenPaths.push(linkedPath);
     linked.push({
       name,
@@ -476,11 +502,11 @@ function linkedBindings(
   target: ScriptedTargetName,
   name: string,
   modulePath: string,
-  runtimeExports: RuntimeExport[]
+  runtimeExports: RuntimeExport[],
 ): string[] {
   const componentSpecifier = `../${moduleSpecifier(target, modulePath)}`;
   const taken = new Set(
-    runtimeExports.map((runtimeExport) => runtimeExport.name)
+    runtimeExports.map((runtimeExport) => runtimeExport.name),
   );
   const aliasOf = (base: string): string => {
     let alias = `${base}Export`;
@@ -491,7 +517,7 @@ function linkedBindings(
     return alias;
   };
 
-  const defaultAlias = target === 'react' ? undefined : aliasOf(name);
+  const defaultAlias = target === "react" ? undefined : aliasOf(name);
   const named = runtimeExports.map((runtimeExport) => ({
     ...runtimeExport,
     alias: aliasOf(runtimeExport.name),
@@ -503,14 +529,14 @@ function linkedBindings(
   }
   if (named.length > 0) {
     importClauses.push(
-      `{ ${named.map((binding) => `${binding.name} as ${binding.alias}`).join(', ')} }`
+      `{ ${named.map((binding) => `${binding.name} as ${binding.alias}`).join(", ")} }`,
     );
   }
 
   const lines: string[] = [];
   if (importClauses.length > 0) {
     lines.push(
-      `import ${importClauses.join(', ')} from '${componentSpecifier}';`
+      `import ${importClauses.join(", ")} from '${componentSpecifier}';`,
     );
   }
   lines.push(`export * from '${componentSpecifier}';`);
@@ -541,7 +567,7 @@ function linkedBindings(
 function runtimeExportsOf(
   targetDirectory: string,
   modulePath: string,
-  visited: Set<string> = new Set()
+  visited: Set<string> = new Set(),
 ): { exports: RuntimeExport[]; unbound: string[] } {
   const found = new Map<string, RuntimeExport>();
   const unbound: string[] = [];
@@ -551,60 +577,63 @@ function runtimeExportsOf(
   visited.add(modulePath);
 
   const add = (name: string, declaresType = false): void => {
-    if (name !== 'default' && !found.has(name)) {
+    if (name !== "default" && !found.has(name)) {
       found.set(name, { name, declaresType });
     }
   };
   const source = moduleScriptOf(
     modulePath,
-    readFileSync(join(targetDirectory, modulePath), 'utf8')
+    readFileSync(join(targetDirectory, modulePath), "utf8"),
   );
-  const identifier = '([A-Za-z_$][\\w$]*)';
+  const identifier = "([A-Za-z_$][\\w$]*)";
 
   for (const match of source.matchAll(
     new RegExp(
       `^export\\s+(?:async\\s+)?function\\b\\s*\\*?\\s*${identifier}`,
-      'gm'
-    )
+      "gm",
+    ),
   )) {
     add(match[1]);
   }
   for (const match of source.matchAll(
-    new RegExp(`^export\\s+(?:const|let|var)\\s+(?!enum\\b)${identifier}`, 'gm')
+    new RegExp(
+      `^export\\s+(?:const|let|var)\\s+(?!enum\\b)${identifier}`,
+      "gm",
+    ),
   )) {
     add(match[1]);
   }
   for (const match of source.matchAll(
-    new RegExp(`^export\\s+(?:abstract\\s+)?class\\s+${identifier}`, 'gm')
+    new RegExp(`^export\\s+(?:abstract\\s+)?class\\s+${identifier}`, "gm"),
   )) {
     add(match[1], true);
   }
   for (const match of source.matchAll(
-    new RegExp(`^export\\s+enum\\s+${identifier}`, 'gm')
+    new RegExp(`^export\\s+enum\\s+${identifier}`, "gm"),
   )) {
     add(match[1], true);
   }
   for (const match of source.matchAll(/^export\s*\{([^}]*)\}/gm)) {
-    for (const member of match[1].split(',')) {
+    for (const member of match[1].split(",")) {
       const trimmed = member.trim();
-      if (trimmed === '' || /^type\s/.test(trimmed)) {
+      if (trimmed === "" || /^type\s/.test(trimmed)) {
         continue;
       }
       add(
         trimmed
           .split(/\s+as\s+/)
           .pop()!
-          .trim()
+          .trim(),
       );
     }
   }
   for (const match of source.matchAll(
-    new RegExp(`^export\\s*\\*\\s*as\\s+${identifier}\\s+from`, 'gm')
+    new RegExp(`^export\\s*\\*\\s*as\\s+${identifier}\\s+from`, "gm"),
   )) {
     add(match[1]);
   }
   for (const match of source.matchAll(
-    /^export\s*\*\s*from\s*(['"])([^'"]+)\1/gm
+    /^export\s*\*\s*from\s*(['"])([^'"]+)\1/gm,
   )) {
     const specifier = match[2];
     const resolved = /^\.\.?\//.test(specifier)
@@ -631,25 +660,25 @@ function runtimeExportsOf(
  */
 function moduleScriptOf(modulePath: string, content: string): string {
   const extension = extname(modulePath);
-  if (extension !== '.svelte' && extension !== '.vue') {
+  if (extension !== ".svelte" && extension !== ".vue") {
     return content;
   }
   const blocks: string[] = [];
   for (const match of content.matchAll(
-    /<script\b([^>]*)>([\s\S]*?)<\/script>/g
+    /<script\b([^>]*)>([\s\S]*?)<\/script>/g,
   )) {
     const attributes = match[1];
     const moduleLevel =
-      extension === '.svelte'
+      extension === ".svelte"
         ? /\bcontext\s*=\s*["']module["']|(?:^|\s)module(?:\s|$)/.test(
-            attributes
+            attributes,
           )
         : !/(?:^|\s)setup(?:\s|=|$)/.test(attributes);
     if (moduleLevel) {
-      blocks.push(match[2].replace(/^\n/, ''));
+      blocks.push(match[2].replace(/^\n/, ""));
     }
   }
-  return blocks.join('\n');
+  return blocks.join("\n");
 }
 
 /**
@@ -662,9 +691,9 @@ function moduleScriptOf(modulePath: string, content: string): string {
  */
 export function moduleSpecifier(
   target: ScriptedTargetName,
-  modulePath: string
+  modulePath: string,
 ): string {
-  return target === 'react' ? withoutExtension(modulePath) : modulePath;
+  return target === "react" ? withoutExtension(modulePath) : modulePath;
 }
 
 /**
@@ -697,7 +726,7 @@ function closureOf(targetDirectory: string, modulePath: string): string[] {
  * start so a `from '...'` inside a comment or string is not an import.
  */
 function relativeImportsOf(filePath: string): string[] {
-  const content = readFileSync(filePath, 'utf8');
+  const content = readFileSync(filePath, "utf8");
   const patterns = [
     /^[ \t]*import\s+[^;'"]*?\bfrom\s*(['"])([^'"]+)\1/gm,
     /^[ \t]*export\s+(?:\*|type\s+\*|\{[^}]*\}|type\s+\{[^}]*\})\s*(?:as\s+\w+\s+)?from\s*(['"])([^'"]+)\1/gm,
@@ -728,14 +757,14 @@ function relativeImportsOf(filePath: string): string[] {
 export function resolveRelativeImport(
   targetDirectory: string,
   fromFile: string,
-  specifier: string
+  specifier: string,
 ): string | undefined {
   const base = posix.normalize(posix.join(posix.dirname(fromFile), specifier));
-  if (base.startsWith('..')) {
+  if (base.startsWith("..")) {
     return undefined;
   }
   const candidates = [base];
-  if (base.endsWith('.js')) {
+  if (base.endsWith(".js")) {
     candidates.push(`${base.slice(0, -3)}.ts`, `${base.slice(0, -3)}.tsx`);
   }
   for (const extension of resolvableExtensions) {
@@ -753,7 +782,7 @@ export function resolveRelativeImport(
 /** A relative module specifier from a directory to a file, `./`-prefixed. */
 function relativeSpecifier(fromDirectory: string, toPath: string): string {
   const specifier = toPosix(relative(fromDirectory, toPath));
-  return specifier.startsWith('.') ? specifier : `./${specifier}`;
+  return specifier.startsWith(".") ? specifier : `./${specifier}`;
 }
 
 function isCodeFile(filePath: string): boolean {
@@ -766,5 +795,5 @@ function withoutExtension(filePath: string): string {
 }
 
 function toPosix(path: string): string {
-  return path.split('\\').join('/');
+  return path.split("\\").join("/");
 }

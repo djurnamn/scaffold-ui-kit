@@ -8,7 +8,15 @@ const COLORS = ['blue', 'red', 'green', 'grape'] as const;
 const VARIANTS = ['filled', 'light', 'outline', 'subtle'] as const;
 
 beforeAll(
-  () => renderer.load('Button', 'Badge', 'TextInput', 'Checkbox', 'Switch'),
+  () =>
+    renderer.load(
+      'Button',
+      'Badge',
+      'TextInput',
+      'Checkbox',
+      'Switch',
+      'RadioGroup'
+    ),
   60_000
 );
 
@@ -98,4 +106,44 @@ describe('form fields', () => {
       expect(markup).toMatch(/--input-radius:\s*0px/);
     }
   });
+});
+
+describe("a consumer's class and style on a root that spreads rest", () => {
+  it.each(['react', 'vue', 'svelte'] as const)(
+    'RadioGroup in %s',
+    async (target) => {
+      const markup = await renderer.render(target, 'RadioGroup', {
+        error: 'Pick one',
+        classNames: { root: 'from-styles-api' },
+        [target === 'react' ? 'className' : 'class']: 'from-consumer',
+        style:
+          target === 'react'
+            ? { '--input-font-size': '2rem' }
+            : '--input-font-size: 2rem',
+        children: slot('Options'),
+      });
+      const root = rootAttributes(markup, { variablePrefix: '--input-' });
+      expect([...root.classes]).toEqual(
+        expect.arrayContaining([
+          'mk-radio-group',
+          'mk-radio-group--error',
+          'from-styles-api',
+          'from-consumer',
+        ])
+      );
+      // The consumer's class lands once: the spread leaves it out
+      // (`withoutClass(rest)`) and the class list adds it.
+      const rootClass = /class="([^"]*)"/.exec(markup)![1].split(/\s+/);
+      expect(rootClass.filter((name) => name === 'from-consumer')).toHaveLength(
+        1
+      );
+      // The consumer's value is the root's last declaration of the property,
+      // the one that applies.
+      const rootStyle = /style="([^"]*)"/.exec(markup)![1];
+      const values = [
+        ...rootStyle.matchAll(/--input-font-size:\s*([^;]+)/g),
+      ].map((match) => match[1].trim());
+      expect(values.at(-1)).toBe('2rem');
+    }
+  );
 });

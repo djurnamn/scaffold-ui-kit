@@ -2,8 +2,8 @@
 // pane's stylesheets and in Vite: the kit's own `pkg:` URLs resolve as the
 // kit's build resolves them.
 
-import { createRequire } from 'node:module';
-import type { KitPackageImporter } from 'scaffold-ui-kit';
+import { createRequire } from "node:module";
+import type { KitPackageImporter } from "scaffold-ui-kit";
 
 /**
  * The Sass importers the preview compiles a kit's SCSS with: one per
@@ -19,11 +19,11 @@ import type { KitPackageImporter } from 'scaffold-ui-kit';
  */
 export function kitImporters(
   kitRoot: string,
-  packageDirectories: readonly string[] = []
+  packageDirectories: readonly string[] = [],
 ): KitPackageImporter[] {
   const { kitPackageImporter } = createRequire(import.meta.url)(
-    'scaffold-ui-kit'
-  ) as typeof import('scaffold-ui-kit');
+    "scaffold-ui-kit",
+  ) as typeof import("scaffold-ui-kit");
   return [kitRoot, ...packageDirectories]
     .map((directory) => kitPackageImporter(directory))
     .filter((importer) => importer !== undefined);
@@ -40,6 +40,6 @@ export function kitPackageDirectories(context: {
   kitPackages?: Array<{ directoryAbsolute: string }>;
 }): string[] {
   return (context.kitPackages ?? []).map(
-    ({ directoryAbsolute }) => directoryAbsolute
+    ({ directoryAbsolute }) => directoryAbsolute,
   );
 }

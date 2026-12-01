@@ -1,16 +1,17 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { Command, InvalidArgumentError } from 'commander';
+import { Command, InvalidArgumentError, Option } from "commander";
 
-import { buildCommand } from './commands/build';
-import { initializeCommand } from './commands/initialize';
+import { buildCommand } from "./commands/build";
+import { registerImportCommand } from "./commands/import";
+import { initializeCommand } from "./commands/initialize";
 import {
   stylingNames,
   targetNames,
   type StylingName,
   type TargetName,
-} from './configuration';
+} from "./configuration";
 
 /**
  * Parses the `--targets` value: a comma-separated list of target names.
@@ -22,13 +23,13 @@ export function parseTargetList(value: string): TargetName[] {
   const names = splitList(value);
   if (names.length === 0) {
     throw new InvalidArgumentError(
-      `Name at least one target. Allowed choices are ${targetNames.join(', ')}.`
+      `Name at least one target. Allowed choices are ${targetNames.join(", ")}.`,
     );
   }
   for (const name of names) {
     if (!(targetNames as readonly string[]).includes(name)) {
       throw new InvalidArgumentError(
-        `Unknown target '${name}'. Allowed choices are ${targetNames.join(', ')}.`
+        `Unknown target '${name}'. Allowed choices are ${targetNames.join(", ")}.`,
       );
     }
   }
@@ -43,14 +44,14 @@ export function parseTargetList(value: string): TargetName[] {
  * @returns The styling extension names.
  */
 export function parseStylingList(value: string): StylingName[] {
-  if (value.trim() === 'none') {
+  if (value.trim() === "none") {
     return [];
   }
   const names = splitList(value);
   for (const name of names) {
     if (!(stylingNames as readonly string[]).includes(name)) {
       throw new InvalidArgumentError(
-        `Unknown styling extension '${name}'. Allowed choices are ${stylingNames.join(', ')}, or none.`
+        `Unknown styling extension '${name}'. Allowed choices are ${stylingNames.join(", ")}, or none.`,
       );
     }
   }
@@ -59,7 +60,7 @@ export function parseStylingList(value: string): StylingName[] {
 
 function splitList(value: string): string[] {
   return value
-    .split(',')
+    .split(",")
     .map((name) => name.trim())
     .filter((name) => name.length > 0);
 }
@@ -71,65 +72,75 @@ function splitList(value: string): string[] {
  */
 export function createProgram(): Command {
   const { version } = JSON.parse(
-    readFileSync(join(__dirname, '..', 'package.json'), 'utf8')
+    readFileSync(join(__dirname, "..", "package.json"), "utf8"),
   ) as { version: string };
 
   const program = new Command();
   program
-    .name('scaffold-ui-kit')
+    .name("scaffold-ui-kit")
     .description(
-      'Scaffold UI kits that define components once as data and build them for React, Vue, Svelte, and HTML'
+      "Scaffold UI kits that define components once as data and build them for React, Vue, Svelte, and HTML",
     )
     .version(version);
 
   program
-    .command('initialize', { isDefault: true })
-    .alias('init')
-    .description('Scaffold a new kit project (init is a deprecated alias)')
+    .command("initialize", { isDefault: true })
+    .alias("init")
+    .description("Scaffold a new kit project (init is a deprecated alias)")
     .argument(
-      '[project-name]',
-      'the kit package name (lowercase, npm-compatible)'
+      "[project-name]",
+      "the kit package name (lowercase, npm-compatible)",
     )
     .option(
-      '--targets <names>',
-      `comma-separated targets (${targetNames.join(', ')})`,
-      parseTargetList
+      "--targets <names>",
+      `comma-separated targets (${targetNames.join(", ")})`,
+      parseTargetList,
     )
     .option(
-      '--styling <names>',
-      `comma-separated styling extensions (${stylingNames.join(', ')}), applied in order, or none`,
-      parseStylingList
+      "--styling <names>",
+      `the styling extensions the new kit applies, comma-separated and in order (${stylingNames.join(", ")}), or none; a kit names the stylings it delivers in its configuration`,
+      parseStylingList,
     )
-    .option('--examples', 'include the example components (button, card)')
-    .option('--no-examples', 'skip the example components')
-    .option(
-      '--preview',
-      'set up the preview (@scaffold-ui-kit/preview with its charcell shell)'
+    .addOption(
+      new Option(
+        "--styling-class-scope <scope>",
+        "whether the stylesheets define global class names or are CSS Modules, each linked by its own component and copied with it",
+      )
+        .choices(["global", "module"])
+        .default("global"),
     )
-    .option('--no-preview', 'skip the preview')
+    .option("--examples", "include the example components (button, card)")
+    .option("--no-examples", "skip the example components")
     .option(
-      '--configuration <path>',
-      'where the kit configuration is written, relative to the kit root: a .ts, .mts, .cts, .js, .mjs or .cjs module (default scaffold-ui-kit.ts), or a .json file'
+      "--preview",
+      "set up the preview (@scaffold-ui-kit/preview with its charcell shell)",
+    )
+    .option("--no-preview", "skip the preview")
+    .option(
+      "--configuration <path>",
+      "where the kit configuration is written, relative to the kit root: a .ts, .mts, .cts, .js, .mjs or .cjs module (default scaffold-ui-kit.ts), or a .json file",
     )
     .option(
-      '-d, --directory <path>',
-      'directory the kit is created inside',
-      process.cwd()
+      "-d, --directory <path>",
+      "directory the kit is created inside",
+      process.cwd(),
     )
     .action(initializeCommand);
 
   program
-    .command('build')
+    .command("build")
     .description(
-      "Render every template in src/components/ into dist/<target>/ for the kit's configured targets"
+      "Render every template in src/components/ into dist/<target>/ for the kit's configured targets",
     )
     .option(
-      '--configuration <path>',
-      "the kit configuration file (default: the one the kit's package.json names, else scaffold-ui-kit.ts or scaffold-ui-kit.json in the kit root)"
+      "--configuration <path>",
+      "the kit configuration file (default: the one the kit's package.json names, else scaffold-ui-kit.ts or scaffold-ui-kit.json in the kit root)",
     )
     .action((options: { configuration?: string }) =>
-      buildCommand(process.cwd(), options)
+      buildCommand(process.cwd(), options),
     );
+
+  registerImportCommand(program);
 
   return program;
 }

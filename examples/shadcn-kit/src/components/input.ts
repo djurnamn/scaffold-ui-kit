@@ -46,6 +46,7 @@ export default defineTemplate({
             '(event) => setText((event.currentTarget as HTMLInputElement).value)',
         },
       ],
+      naming: {},
       extensions: {
         // React's onChange is its per-keystroke event, and a `value` without it warns; the DOM `change` the others would hear fires on blur.
         react: {

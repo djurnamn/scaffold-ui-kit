@@ -8,18 +8,18 @@
 // configuration, since it can change the port, the sources, the shell, the
 // aliases and the data the pages are served.
 
-import { realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, resolve, sep } from 'node:path';
-import type { ConfigurationLookupOptions } from 'scaffold-ui-kit';
-import { createServer, type Plugin, type ViteDevServer } from 'vite';
-import { loadPreviewContext, type PreviewContext } from './context.js';
-import { generatePreview, type GeneratePreviewResult } from './generate.js';
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve, sep } from "node:path";
+import type { ConfigurationLookupOptions } from "scaffold-ui-kit";
+import { createServer, type Plugin, type ViteDevServer } from "vite";
+import { loadPreviewContext, type PreviewContext } from "./context.js";
+import { generatePreview, type GeneratePreviewResult } from "./generate.js";
 import {
   buildViteConfiguration,
   type DevelopmentServerOverrides,
-} from './vite-configuration.js';
-import { isTemplateFile } from './lib/template-files.js';
+} from "./vite-configuration.js";
+import { isTemplateFile } from "./lib/template-files.js";
 
 /** How long a burst of saves settles before the preview regenerates. */
 export const REGENERATION_DELAY_MILLISECONDS = 100;
@@ -44,7 +44,7 @@ function kitRoots(context: PreviewContext): string[] {
 function isKitModule(
   path: string,
   context: PreviewContext,
-  roots: readonly string[]
+  roots: readonly string[],
 ): boolean {
   return (
     roots.some((root) => path.startsWith(root)) &&
@@ -63,7 +63,7 @@ function isKitModule(
 export function loadedKitModules(context: PreviewContext): string[] {
   const roots = kitRoots(context);
   return Object.keys(moduleCache).filter((path) =>
-    isKitModule(path, context, roots)
+    isKitModule(path, context, roots),
   );
 }
 
@@ -116,7 +116,7 @@ export interface KitWatchPaths {
  */
 export function kitWatchPaths(
   context: PreviewContext,
-  inputs: GenerationInputs = {}
+  inputs: GenerationInputs = {},
 ): KitWatchPaths {
   const regeneration = new Set<string>();
   for (const source of context.sources) {
@@ -139,7 +139,7 @@ export function kitWatchPaths(
 }
 
 /** What a change to a file means for the development server. */
-export type KitChange = 'regenerate' | 'restart';
+export type KitChange = "regenerate" | "restart";
 
 /**
  * What a change to `path` asks of the development server: a restart for the
@@ -156,35 +156,35 @@ export type KitChange = 'regenerate' | 'restart';
 export function classifyKitChange(
   path: string,
   context: PreviewContext,
-  inputs: GenerationInputs = {}
+  inputs: GenerationInputs = {},
 ): KitChange | undefined {
   const paths = kitWatchPaths(context, inputs);
   if (
     path === paths.kitConfiguration ||
     paths.configurationModules.includes(path)
   )
-    return 'restart';
+    return "restart";
   const directory = dirname(path);
   for (const source of context.sources) {
     if (
       directory === source.templatesDirectoryAbsolute &&
       isTemplateFile(path)
     ) {
-      return 'regenerate';
+      return "regenerate";
     }
     if (
       directory === source.storiesDirectoryAbsolute &&
-      path.endsWith('.story.ts')
+      path.endsWith(".story.ts")
     ) {
-      return 'regenerate';
+      return "regenerate";
     }
   }
   if (
     (inputs.themeSources ?? []).some(
-      (source) => path === source || path.startsWith(source + sep)
+      (source) => path === source || path.startsWith(source + sep),
     )
   ) {
-    return 'regenerate';
+    return "regenerate";
   }
   const files = new Set(
     paths.regeneration.filter(
@@ -192,11 +192,11 @@ export function classifyKitChange(
         !context.sources.some(
           (source) =>
             each === source.templatesDirectoryAbsolute ||
-            each === source.storiesDirectoryAbsolute
-        )
-    )
+            each === source.storiesDirectoryAbsolute,
+        ),
+    ),
   );
-  return files.has(path) ? 'regenerate' : undefined;
+  return files.has(path) ? "regenerate" : undefined;
 }
 
 /** What the kit-watching plugin is told to do beyond regenerating. */
@@ -228,11 +228,11 @@ export interface KitWatchOptions {
  */
 export function kitWatchPlugin(
   context: PreviewContext,
-  options: KitWatchOptions
+  options: KitWatchOptions,
 ): Plugin {
   const delay = options.delayMilliseconds ?? REGENERATION_DELAY_MILLISECONDS;
   return {
-    name: 'preview-kit-watch',
+    name: "preview-kit-watch",
     configureServer(server) {
       const logger = server.config.logger;
       let inputs: GenerationInputs = {
@@ -251,7 +251,8 @@ export function kitWatchPlugin(
         ]);
         const dropped = [...watched].filter(
           (path) =>
-            !next.has(path) && !server.moduleGraph?.getModulesByFile(path)?.size
+            !next.has(path) &&
+            !server.moduleGraph?.getModulesByFile(path)?.size,
         );
         if (dropped.length > 0) server.watcher.unwatch(dropped);
         server.watcher.add([...next].filter((path) => !watched.has(path)));
@@ -270,35 +271,35 @@ export function kitWatchPlugin(
         try {
           const { written, removed, themeSources } = await generatePreview(
             context,
-            { clean: false }
+            { clean: false },
           );
           inputs = { loadedModules: loadedKitModules(context), themeSources };
           watch();
           const changed = written.length + removed.length;
           logger.info(
             changed === 0
-              ? '[preview] regenerated: no generated files changed'
-              : `[preview] regenerated: ${changed} ${changed === 1 ? 'file' : 'files'} changed`,
-            { timestamp: true }
+              ? "[preview] regenerated: no generated files changed"
+              : `[preview] regenerated: ${changed} ${changed === 1 ? "file" : "files"} changed`,
+            { timestamp: true },
           );
           // The theme stylesheets are served as files, outside the module
           // graph: a changed one reloads the pages here. The html pane's
           // markup is printed on request from the templates just loaded, and
           // a change to a template's markup writes no generated file, so
           // that kit reloads here when nothing was written for Vite to act on.
-          const publicRoot = resolve(context.generatedRoot, 'public') + sep;
+          const publicRoot = resolve(context.generatedRoot, "public") + sep;
           if (
             (context.buildsHtml && changed === 0) ||
             written.some((path) => path.startsWith(publicRoot))
           ) {
-            server.ws.send({ type: 'full-reload', path: '*' });
+            server.ws.send({ type: "full-reload", path: "*" });
           }
         } catch (error) {
           const detail =
             error instanceof Error ? (error.stack ?? error.message) : error;
           logger.error(
             `[preview] regeneration failed; the preview keeps its last output until a save loads:\n${String(detail)}`,
-            { timestamp: true }
+            { timestamp: true },
           );
         }
       };
@@ -326,17 +327,17 @@ export function kitWatchPlugin(
         });
       };
 
-      server.watcher.on('all', (event, path) => {
+      server.watcher.on("all", (event, path) => {
         if (closed) return;
-        if (event !== 'add' && event !== 'change' && event !== 'unlink') return;
+        if (event !== "add" && event !== "change" && event !== "unlink") return;
         const change = classifyKitChange(path, context, inputs);
         if (!change) return;
-        if (change === 'restart') pendingRestart = true;
+        if (change === "restart") pendingRestart = true;
         else pendingRegeneration = true;
         if (timer) clearTimeout(timer);
         timer = setTimeout(settle, delay);
       });
-      server.httpServer?.once('close', () => {
+      server.httpServer?.once("close", () => {
         closed = true;
         if (timer) clearTimeout(timer);
       });
@@ -371,14 +372,14 @@ export interface DevelopmentServer {
 export async function startDevelopmentServer(
   kitRoot: string,
   overrides: DevelopmentServerOverrides = {},
-  options: ConfigurationLookupOptions = {}
+  options: ConfigurationLookupOptions = {},
 ): Promise<DevelopmentServer> {
   let server: ViteDevServer;
   let restarting: Promise<void> | undefined;
 
   const listen = async (
     context: PreviewContext,
-    generated: GeneratePreviewResult
+    generated: GeneratePreviewResult,
   ): Promise<ViteDevServer> => {
     const configuration = buildViteConfiguration(context, overrides);
     configuration.plugins = [
@@ -408,11 +409,11 @@ export async function startDevelopmentServer(
     } catch (error) {
       logger.error(
         `[preview] the kit configuration changed but did not load; the server keeps its previous configuration until a save loads:\n${error instanceof Error ? error.message : String(error)}`,
-        { timestamp: true }
+        { timestamp: true },
       );
       return;
     }
-    logger.info('[preview] the kit configuration changed: restarting', {
+    logger.info("[preview] the kit configuration changed: restarting", {
       timestamp: true,
     });
     await server.close();
@@ -421,7 +422,7 @@ export async function startDevelopmentServer(
     } catch (error) {
       logger.error(
         `[preview] the server did not restart:\n${error instanceof Error ? error.message : String(error)}`,
-        { timestamp: true }
+        { timestamp: true },
       );
       process.exitCode = 1;
     }

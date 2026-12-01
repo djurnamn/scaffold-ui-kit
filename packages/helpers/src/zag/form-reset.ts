@@ -21,10 +21,10 @@
  */
 export function clearingOnReset(
   input: () => HTMLElement | null,
-  clear: () => void
+  clear: () => void,
 ): () => void {
   const form = (input() as HTMLInputElement | null)?.form;
   if (!form) return () => {};
-  form.addEventListener('reset', clear);
-  return () => form.removeEventListener('reset', clear);
+  form.addEventListener("reset", clear);
+  return () => form.removeEventListener("reset", clear);
 }

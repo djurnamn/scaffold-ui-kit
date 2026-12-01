@@ -7,10 +7,10 @@
 // in the browser.
 
 /** Words that stand before an operand, so a word after them is no text. */
-const PREFIX_KEYWORDS = new Set(['typeof', 'void', 'new', 'await', 'delete']);
+const PREFIX_KEYWORDS = new Set(["typeof", "void", "new", "await", "delete"]);
 
 /** Words that stand between operands, so the words beside them are no text. */
-const INFIX_KEYWORDS = new Set(['in', 'instanceof', 'as', 'satisfies']);
+const INFIX_KEYWORDS = new Set(["in", "instanceof", "as", "satisfies"]);
 
 /**
  * A React body as one JSX expression: JSX content that is not one already in
@@ -35,8 +35,8 @@ const INFIX_KEYWORDS = new Set(['in', 'instanceof', 'as', 'satisfies']);
  */
 export function singleJsxRoot(body: string): string {
   const trimmed = body.trim();
-  if (trimmed === '') return body;
-  if (trimmed.startsWith('<')) {
+  if (trimmed === "") return body;
+  if (trimmed.startsWith("<")) {
     const roots = countRoots(trimmed);
     return roots !== undefined && roots > 1 ? `<>${trimmed}</>` : body;
   }
@@ -54,7 +54,7 @@ function readsAsText(content: string): boolean {
   let index = 0;
   while (index < content.length) {
     const character = content[index];
-    if (character === '"' || character === "'" || character === '`') {
+    if (character === '"' || character === "'" || character === "`") {
       const end = stringEnd(content, index);
       // A quote that never closes is an apostrophe in text.
       if (end === undefined) return true;
@@ -82,8 +82,8 @@ function readsAsText(content: string): boolean {
         index++;
         continue;
       }
-      if (previousWord !== undefined && character === '{') return true;
-      if (character === '<' && /[A-Za-z>]/.test(content[index + 1] ?? '')) {
+      if (previousWord !== undefined && character === "{") return true;
+      if (character === "<" && /[A-Za-z>]/.test(content[index + 1] ?? "")) {
         const elementClose = elementEnd(content, index);
         if (elementClose !== undefined) {
           // A tag after a word is text beside an element; after an operator
@@ -97,8 +97,8 @@ function readsAsText(content: string): boolean {
       // expression, not text.
       previousWord = undefined;
     }
-    if (character === '(' || character === '[' || character === '{') depth++;
-    else if (character === ')' || character === ']' || character === '}')
+    if (character === "(" || character === "[" || character === "{") depth++;
+    else if (character === ")" || character === "]" || character === "}")
       depth--;
     index++;
   }
@@ -116,9 +116,9 @@ function countRoots(content: string): number | undefined {
       continue;
     }
     const end =
-      character === '<'
+      character === "<"
         ? elementEnd(content, index)
-        : character === '{'
+        : character === "{"
           ? braceEnd(content, index)
           : textEnd(content, index);
     if (end === undefined) return undefined;
@@ -133,8 +133,8 @@ function textEnd(content: string, start: number): number {
   let index = start;
   while (
     index < content.length &&
-    content[index] !== '<' &&
-    content[index] !== '{'
+    content[index] !== "<" &&
+    content[index] !== "{"
   )
     index++;
   return index;
@@ -146,20 +146,20 @@ function elementEnd(content: string, start: number): number | undefined {
   let index = start;
   while (index < content.length) {
     const character = content[index];
-    if (character === '{') {
+    if (character === "{") {
       const end = braceEnd(content, index);
       if (end === undefined) return undefined;
       index = end;
       continue;
     }
-    if (character !== '<') {
+    if (character !== "<") {
       index++;
       continue;
     }
-    const closing = content[index + 1] === '/';
+    const closing = content[index + 1] === "/";
     const end = tagEnd(content, index);
     if (end === undefined) return undefined;
-    const selfClosing = !closing && content[end - 2] === '/';
+    const selfClosing = !closing && content[end - 2] === "/";
     if (closing) depth--;
     else if (!selfClosing) depth++;
     index = end;
@@ -174,14 +174,14 @@ function tagEnd(content: string, start: number): number | undefined {
   let index = start + 1;
   while (index < content.length) {
     const character = content[index];
-    if (character === '>') return index + 1;
+    if (character === ">") return index + 1;
     if (character === '"' || character === "'") {
       const end = content.indexOf(character, index + 1);
       if (end === -1) return undefined;
       index = end + 1;
       continue;
     }
-    if (character === '{') {
+    if (character === "{") {
       const end = braceEnd(content, index);
       if (end === undefined) return undefined;
       index = end;
@@ -198,14 +198,14 @@ function braceEnd(content: string, start: number): number | undefined {
   let index = start;
   while (index < content.length) {
     const character = content[index];
-    if (character === '"' || character === "'" || character === '`') {
+    if (character === '"' || character === "'" || character === "`") {
       const end = stringEnd(content, index);
       if (end === undefined) return undefined;
       index = end;
       continue;
     }
-    if (character === '{') depth++;
-    else if (character === '}') {
+    if (character === "{") depth++;
+    else if (character === "}") {
       depth--;
       if (depth === 0) return index + 1;
     }
@@ -221,12 +221,12 @@ function stringEnd(content: string, start: number): number | undefined {
   let index = start + 1;
   while (index < content.length) {
     const character = content[index];
-    if (character === '\\') {
+    if (character === "\\") {
       index += 2;
       continue;
     }
     if (character === quote) return index + 1;
-    if (quote === '`' && character === '$' && content[index + 1] === '{') {
+    if (quote === "`" && character === "$" && content[index + 1] === "{") {
       const end = braceEnd(content, index + 1);
       if (end === undefined) return undefined;
       index = end;

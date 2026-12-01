@@ -19,24 +19,35 @@
 //
 // Views and targets follow the narrow layout's one-at-a-time rule
 // (stage-toggles.ts). Styled in its index.css.
-import { Button, Popover } from 'charcell/react/unlinked';
-import { Hint } from '../Hint';
-import { useEffect, useState } from 'react';
-import { usePreviewController } from '../../controller-context';
-import { NAVIGATION_OPTION, WRAP_OPTION } from '../../shell-options';
-import { toggleTarget, toggleView, useNarrow, VIEW_OPTIONS } from '../../stage-toggles';
-import './index.css';
+import { Button, Popover } from "charcell/react/unlinked";
+import { Hint } from "../Hint";
+import { useEffect, useState } from "react";
+import { usePreviewController } from "../../controller-context";
+import { NAVIGATION_OPTION, WRAP_OPTION } from "../../shell-options";
+import {
+  toggleTarget,
+  toggleView,
+  useNarrow,
+  VIEW_OPTIONS,
+} from "../../stage-toggles";
+import "./index.css";
 
 /** The keys, as the list shows them. */
 function keys(targets: number): [string, string][] {
   return [
-    ['/', 'find a component'],
-    ['n', 'show or hide the navigation'],
-    ['s o c e', 'show or hide the scenario, output, code and events views'],
-    [targets > 1 ? `1-${targets}` : '1', targets > 1 ? 'show or hide the targets' : 'show or hide the target'],
-    ['w', 'wrap the code panes’ lines, or not'],
-    ['enter', 'on a split handle, put the split back where it started (or double-click it)'],
-    ['?', 'this list'],
+    ["/", "find a component"],
+    ["n", "show or hide the navigation"],
+    ["s o c e", "show or hide the scenario, output, code and events views"],
+    [
+      targets > 1 ? `1-${targets}` : "1",
+      targets > 1 ? "show or hide the targets" : "show or hide the target",
+    ],
+    ["w", "wrap the code panes’ lines, or not"],
+    [
+      "enter",
+      "on a split handle, put the split back where it started (or double-click it)",
+    ],
+    ["?", "this list"],
   ];
 }
 
@@ -44,7 +55,12 @@ function keys(targets: number): [string, string][] {
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
-  if (target.closest('input, textarea, select, [role="listbox"], [role="combobox"], [role="dialog"], [role="tree"]')) return true;
+  if (
+    target.closest(
+      'input, textarea, select, [role="listbox"], [role="combobox"], [role="dialog"], [role="tree"]',
+    )
+  )
+    return true;
   return false;
 }
 
@@ -54,30 +70,47 @@ export function KeyHints() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
+      if (
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.defaultPrevented
+      )
+        return;
       if (typing(event.target)) return;
       const state = controller.getState();
       const viewKey = { s: 0, o: 1, c: 2, e: 3 }[event.key];
-      if (event.key === '/') {
+      if (event.key === "/") {
         // The component combobox, its text selected: typing replaces the
         // current name and opens the list, narrowed to the matches.
-        const find = document.querySelector<HTMLInputElement>('[data-testid="select-component"]');
+        const find = document.querySelector<HTMLInputElement>(
+          '[data-testid="select-component"]',
+        );
         if (!find) return;
         find.focus();
         find.select();
-      } else if (event.key === '?') setOpen((shown) => !shown);
-      else if (viewKey !== undefined) toggleView(controller, VIEW_OPTIONS[viewKey], narrow);
+      } else if (event.key === "?") setOpen((shown) => !shown);
+      else if (viewKey !== undefined)
+        toggleView(controller, VIEW_OPTIONS[viewKey], narrow);
       else if (/^[1-9]$/.test(event.key)) {
         const target = controller.catalog.targets[Number(event.key) - 1];
         if (!target) return;
         toggleTarget(controller, target, narrow);
-      } else if (event.key === 'n') controller.actions.setOption(NAVIGATION_OPTION, state.options[NAVIGATION_OPTION] === false);
-      else if (event.key === 'w') controller.actions.setOption(WRAP_OPTION, state.options[WRAP_OPTION] === false);
+      } else if (event.key === "n")
+        controller.actions.setOption(
+          NAVIGATION_OPTION,
+          state.options[NAVIGATION_OPTION] === false,
+        );
+      else if (event.key === "w")
+        controller.actions.setOption(
+          WRAP_OPTION,
+          state.options[WRAP_OPTION] === false,
+        );
       else return;
       event.preventDefault();
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [controller, narrow]);
   return (
     <span className="KeyHints">

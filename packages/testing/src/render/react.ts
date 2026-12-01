@@ -4,13 +4,13 @@ import {
   hostPropsWithoutChildren,
   type HostComponent,
   type RenderOptions,
-} from './host.js';
+} from "./host.js";
 import {
   SLOT_FILL_CLASS,
   partitionProps,
   scopedFillAttributes,
   type RenderProps,
-} from './slots.js';
+} from "./slots.js";
 
 interface ReactRuntime {
   createElement(
@@ -43,11 +43,11 @@ interface ReactServer {
 export async function renderReact(
   component: unknown,
   props: RenderProps = {},
-  { host }: RenderOptions<HostComponent> = {}
+  { host }: RenderOptions<HostComponent> = {},
 ): Promise<string> {
-  const { createElement } = (await import('react')) as unknown as ReactRuntime;
+  const { createElement } = (await import("react")) as unknown as ReactRuntime;
   const { renderToStaticMarkup } = (await import(
-    'react-dom/server'
+    "react-dom/server"
   )) as unknown as ReactServer;
   const element = createElement(component, reactProps(props, createElement));
   if (!host) return renderToStaticMarkup(element);
@@ -55,34 +55,34 @@ export async function renderReact(
     createElement(
       host.component,
       reactProps(hostPropsWithoutChildren(host), createElement),
-      element
-    )
+      element,
+    ),
   );
 }
 
 /** Props with each slot fill as React takes it. */
 function reactProps(
   props: RenderProps,
-  createElement: ReactRuntime['createElement']
+  createElement: ReactRuntime["createElement"],
 ): RenderProps {
   const { plain, slots, scopedSlots } = partitionProps(props);
   const resolved: RenderProps = { ...plain };
   for (const [name, fill] of Object.entries(slots)) {
     resolved[name] = createElement(
-      'em',
+      "em",
       { className: SLOT_FILL_CLASS },
-      fill.slotFillText
+      fill.slotFillText,
     );
   }
   for (const [name, fill] of Object.entries(scopedSlots)) {
     resolved[name] = (scope: unknown) =>
       createElement(
-        'button',
+        "button",
         {
           ...scopedFillAttributes(fill, scope),
           className: SLOT_FILL_CLASS,
         },
-        fill.scopedSlotText
+        fill.scopedSlotText,
       );
   }
   return resolved;

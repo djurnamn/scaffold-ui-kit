@@ -1,6 +1,6 @@
 // How a strict React consumer sees the kit. `npm run typecheck:consumer` compiles it.
 import { useRef } from 'react';
-import { Button, NumberInput, TextInput, type ButtonProps } from '../dist/react';
+import { Button, NumberInput, TextInput, type ButtonProps } from '../dist/semantic/react';
 
 export function Consumer(props: ButtonProps) {
   const input = useRef<HTMLInputElement>(null);

@@ -5,7 +5,7 @@ import {
   readFileSync,
   statSync,
   writeFileSync,
-} from 'node:fs';
+} from "node:fs";
 import {
   basename,
   dirname,
@@ -15,37 +15,61 @@ import {
   relative,
   resolve,
   sep,
-} from 'node:path';
+} from "node:path";
 
 import {
-  LAYER_ORDER_MODULE_FILE,
   process as processTemplate,
   validateTemplate,
-} from '@js-template-engine/core';
-import type { StyleLayer, Template } from '@js-template-engine/types';
+} from "@js-template-engine/core";
+import { SASS_LAYER_ORDER_FILE as LAYER_ORDER_MODULE_FILE } from "@js-template-engine/extension-sass";
+import type { StyleLayer, Template } from "@js-template-engine/types";
 
 import {
+  baseStylesheetModuleName,
   resolveKitConfiguration,
+  withBaseStylesheet,
   type ConfigurationLookupOptions,
   type KitConfiguration,
   type KitStylesheetLink,
+  type ResolvedKitConfiguration,
   type TargetName,
-} from '../configuration';
+} from "../configuration";
+import { stylingDeliveriesOf } from "../stylings";
+import {
+  cascadeOrderOf,
+  stylesheetDependenciesOf,
+  stylesheetGraphOf,
+  type StylesheetGraph,
+} from "../stylesheet-dependencies";
+import {
+  buildStylings,
+  stylingSelection,
+  type StylingBuild,
+} from "./build-stylings";
 import {
   hashOf,
   readBuildRecord,
   removeStaleOutput,
   writeBuildRecord,
-} from '../build-record';
-import { createDiagnosticLog, type DiagnosticLog } from '../diagnostics';
-import { kitSassImporters, type KitSassImporters } from '../package-importer';
-import { buildExtensions, everyTargetExtension } from '../extensions';
+  type BuildRecord,
+} from "../build-record";
+import { createDiagnosticLog, type DiagnosticLog } from "../diagnostics";
+import { kitSassImporters, type KitSassImporters } from "../package-importer";
+import {
+  buildExtensions,
+  everyTargetExtension,
+  loadKitTailwindCompiler,
+  stylingExtensionsOf,
+  type LoadedExtensionOptions,
+} from "../extensions";
 import {
   createKitManifest,
   importsOf,
   KIT_MANIFEST_PATH,
+  tailwindWritesApply,
   type BuiltComponentFiles,
-} from '../kit-manifest';
+  type KitManifest,
+} from "../kit-manifest";
 import {
   isBareSpecifier,
   packageNameOf,
@@ -56,13 +80,19 @@ import {
   writeTargetPackage,
   type KitLayout,
   type KitPackage,
-} from '../kit-packages';
-import { importOf } from '../package-exports';
-import { hasConsumerCli, writeConsumerCli } from '../scaffold';
+} from "../kit-packages";
+import { importOf } from "../package-exports";
+import {
+  attachSiblingStylesheet,
+  stylesheetStylingOf,
+  uncarriedStyleWarnings,
+  type SiblingStylesheetOptions,
+} from "../sibling-stylesheet";
+import { hasConsumerCli, writeConsumerCli } from "../scaffold";
 import {
   createSvelteWarningCheck,
   type SvelteWarningCheck,
-} from '../svelte-warnings';
+} from "../svelte-warnings";
 import {
   compileLinkedStylesheets,
   moduleSpecifier,
@@ -72,10 +102,46 @@ import {
   type ScriptedTargetName,
   type StylesheetLinkOutput,
   type TargetStylesheets,
-} from '../stylesheet-links';
+} from "../stylesheet-links";
 
 /** Where a 'both' build writes the compiled stylesheets its targets share. */
-const defaultCompiledStylesheetDirectory = join('dist', 'stylesheets');
+const defaultCompiledStylesheetDirectory = join("dist", "stylesheets");
+
+/**
+ * The compiled theme stylesheet a kit converting through the Tailwind
+ * compiler ships, written into the compiled stylesheet directory.
+ */
+const TAILWIND_THEME_FILE = "tailwind-theme.css";
+
+/** The shared module the manifest lists that stylesheet as. */
+const TAILWIND_THEME_MODULE = "tailwind-theme";
+
+/** What a consumer is told after an add, since no component imports it. */
+const TAILWIND_THEME_NOTE = `Load ${TAILWIND_THEME_FILE} once in your app, such as from its entry stylesheet: the components read their theme variables from it.`;
+
+/**
+ * What a consumer is told after an add from a kit whose stylesheets hold
+ * `@apply` statements: their Tailwind build has to process the copied
+ * stylesheets.
+ *
+ * @param reference - The stylesheet the statements resolve against, as the
+ *   kit's `tailwind.reference` names it, or `false` when they name none.
+ * @returns The note.
+ */
+function tailwindApplyNote(reference: string | false): string {
+  const lead =
+    "The stylesheets of these components hold Tailwind @apply statements, so your build has to run Tailwind (version 4) over them: its Vite plugin and its PostCSS plugin process every CSS file your app imports.";
+  return reference === false
+    ? `${lead} They name no @reference, so import them into your Tailwind entry stylesheet, or add an @reference to that stylesheet at the top of each.`
+    : `${lead} Each ends with @reference "${reference}"; point it at your own Tailwind entry stylesheet where the components should resolve against your theme and custom variants.`;
+}
+
+/**
+ * What a consumer is told after an add from a kit that keeps the utilities
+ * it cannot convert as classes.
+ */
+const TAILWIND_KEPT_CLASS_NOTE =
+  "Most styles of these components are plain CSS, and the utilities the kit could not convert stay Tailwind classes in the markup: where a component carries them, your Tailwind build has to scan the directory you copied it into.";
 
 /** The html target's pages, rendered unlinked under 'both'. */
 interface LinkedPages {
@@ -98,16 +164,27 @@ import {
   listComponentTemplates,
   listDriverFiles,
   loadTemplate,
-} from '../template-sources';
+} from "../template-sources";
 
 /** The extensions of the stylesheets `separate-file` emits or an import names. */
-const stylesheetExtensions = ['.css', '.scss', '.sass'];
+const stylesheetExtensions = [".css", ".scss", ".sass", ".less"];
+
+/**
+ * Whether an emitted file is a component's stylesheet: one of the
+ * stylesheet languages' files, or a vanilla-extract stylesheet module,
+ * `<Name>.css.ts`.
+ */
+function isStylesheetFile(path: string): boolean {
+  return (
+    stylesheetExtensions.includes(extname(path)) || path.endsWith(".css.ts")
+  );
+}
 
 /** The file extension of each scripted target's component file. */
-const componentFileExtensions: Record<Exclude<TargetName, 'html'>, string> = {
-  react: '.tsx',
-  vue: '.vue',
-  svelte: '.svelte',
+const componentFileExtensions: Record<Exclude<TargetName, "html">, string> = {
+  react: ".tsx",
+  vue: ".vue",
+  svelte: ".svelte",
 };
 
 /**
@@ -123,12 +200,21 @@ const componentFileExtensions: Record<Exclude<TargetName, 'html'>, string> = {
  * `unlinked/index.ts` re-exports the modules themselves. The html target
  * renders unlinked too, and each page then links its compiled stylesheet.
  *
+ * With `tailwind.compiler` under `tailwind.output: 'styles'`, the kit's
+ * `tailwindcss` is loaded once, with the configured theme stylesheet, and
+ * converts the utilities for every target; the compiled theme the converted
+ * components read is then written to
+ * `<compiledStylesheetDirectory>/tailwind-theme.css` (in the styles package
+ * of a kit built into packages), for a page to load beside the components,
+ * and the manifest lists it as the shared module `tailwind-theme`, with a
+ * note telling a consumer to load it.
+ *
  * Each build records the files it wrote in
  * `node_modules/.cache/scaffold-ui-kit/build-record.json` and removes what the previous build
  * wrote and this one did not, such as the output of a deleted template.
  * Files the kit put in `dist/` itself, and recorded files changed since, are
  * left alone; a build with a failure removes nothing. Its barrels and
- * `_index.scss` name this build's modules and, from the last build's, each
+ * stylesheet indexes name this build's modules and, from the last build's, each
  * failed component's whose files are still in place (see
  * {@link withLastEntries}).
  *
@@ -142,6 +228,13 @@ const componentFileExtensions: Record<Exclude<TargetName, 'html'>, string> = {
  * not stop the remaining work; any failure makes the process exit
  * non-zero.
  *
+ * A kit whose configuration sets `stylings` is built once per styling, each
+ * as a kit with that styling alone builds, into `dist/<styling>/<target>/`
+ * with its compiled stylesheets in `dist/<styling>/stylesheets/`; a
+ * styling that converts through the Tailwind compiler loads its own. The
+ * stylings share one manifest and one build record (see
+ * {@link buildStylings}).
+ *
  * @param kitDirectory - The kit root directory; defaults to the working
  *   directory.
  * @param options - The configuration file to read in place of the one the
@@ -149,22 +242,43 @@ const componentFileExtensions: Record<Exclude<TargetName, 'html'>, string> = {
  */
 export async function buildCommand(
   kitDirectory: string = process.cwd(),
-  options: ConfigurationLookupOptions = {}
+  options: ConfigurationLookupOptions = {},
+): Promise<void> {
+  await buildKit(kitDirectory, options);
+}
+
+/**
+ * Builds a kit, or, given one, a single styling of a kit delivered in
+ * several: the styling's configuration and output directory stand in for
+ * the kit's, and its manifest and the files it wrote are handed back for
+ * the build of every styling to finish.
+ */
+async function buildKit(
+  kitDirectory: string,
+  options: ConfigurationLookupOptions,
+  styling?: StylingBuild<LoadedTemplates>,
 ): Promise<void> {
   let configuration: KitConfiguration;
   let configurationName: string;
   let templatePaths: string[];
+  let resolved: ResolvedKitConfiguration;
   try {
-    const resolved = resolveKitConfiguration(kitDirectory, options);
-    configuration = resolved.configuration;
+    resolved =
+      styling?.resolved ?? resolveKitConfiguration(kitDirectory, options);
+    configuration = styling?.delivery.configuration ?? resolved.configuration;
+    // The base stylesheet is a shared module, copied, owned and imported as
+    // every other is; a kit of several stylings registers each styling's.
+    if (configuration.stylings === undefined) {
+      configuration = withBaseStylesheet(configuration);
+    }
     configurationName = resolved.file.name;
-    for (const warning of resolved.warnings) {
+    for (const warning of styling === undefined ? resolved.warnings : []) {
       console.error(warning);
     }
     templatePaths = listComponentTemplates(kitDirectory);
   } catch (error) {
     console.error(
-      `error: ${error instanceof Error ? error.message : String(error)}`
+      `error: ${error instanceof Error ? error.message : String(error)}`,
     );
     process.exitCode = 1;
     return;
@@ -172,43 +286,96 @@ export async function buildCommand(
 
   if (templatePaths.length === 0) {
     console.error(
-      'error: no component templates found in src/components; add a template and rerun'
+      "error: no component templates found in src/components; add a template and rerun",
     );
     process.exitCode = 1;
     return;
   }
 
   if (
-    configuration.scriptingStrategy !== undefined ||
-    configuration.scriptingLanguage !== undefined
+    styling === undefined &&
+    (configuration.scriptingStrategy !== undefined ||
+      configuration.scriptingLanguage !== undefined)
   ) {
     console.error(
       `${configurationName}: warning: scriptingStrategy and scriptingLanguage are deprecated, ` +
-        'have no effect and will be removed in 3.0.0; the html target writes events as comments and emits no script.'
+        "have no effect and will be removed in 3.0.0; the html target writes events as comments and emits no script.",
+    );
+  }
+
+  if (
+    configuration.stylingClassScope === "module" &&
+    configuration.targets.includes("html")
+  ) {
+    console.error(
+      `${configurationName}: note: the html target has no build step to resolve CSS Modules, so it is built under the global class scope: ` +
+        "its pages and stylesheets carry the class names as written",
+    );
+  }
+
+  if (configuration.stylingLanguage === "vanilla-extract") {
+    console.error(
+      `${configurationName}: note: each stylesheet is written as a vanilla-extract module, '<Name>.css.ts', which this build does not compile: ` +
+        "a consumer of the kit installs '@vanilla-extract/css' and builds with a vanilla-extract bundler integration, and a package that publishes the modules lists '**/*.css.ts' in its 'sideEffects'" +
+        (configuration.targets.includes("html")
+          ? "; the html target, which has no build step to resolve a module, is built in css"
+          : ""),
     );
   }
 
   const deprecatedSharedKeys = (configuration.add?.shared ?? []).flatMap(
     (layer, index) =>
-      (['destination', 'specifier'] as const)
+      (["destination", "specifier"] as const)
         .filter((key) => layer[key] !== undefined)
-        .map((key) => `add.shared[${index}].${key}`)
+        .map((key) => `add.shared[${index}].${key}`),
   );
-  if (deprecatedSharedKeys.length > 0) {
+  if (styling === undefined && deprecatedSharedKeys.length > 0) {
     console.error(
-      `${configurationName}: warning: ${deprecatedSharedKeys.join(', ')} ${deprecatedSharedKeys.length === 1 ? 'is' : 'are'} deprecated, ` +
-        `ha${deprecatedSharedKeys.length === 1 ? 's' : 've'} no effect and will be removed in 3.0.0; a shared module's import comes from package.json exports, and a consumer's settings place it by its 'name'.`
+      `${configurationName}: warning: ${deprecatedSharedKeys.join(", ")} ${deprecatedSharedKeys.length === 1 ? "is" : "are"} deprecated, ` +
+        `ha${deprecatedSharedKeys.length === 1 ? "s" : "ve"} no effect and will be removed in 3.0.0; a shared module's import comes from package.json exports, and a consumer's settings place it by its 'name'.`,
     );
   }
 
+  // A kit delivered in several stylings builds each in turn, and ends as
+  // any build does.
+  if (styling === undefined && configuration.stylings !== undefined) {
+    const built = await buildStylings<LoadedTemplates>(
+      kitDirectory,
+      resolved,
+      (each) => buildKit(kitDirectory, options, each),
+    );
+    finishBuild(
+      kitDirectory,
+      built.writtenPaths,
+      readBuildRecord(kitDirectory),
+      built.failed,
+      [kitDirectory],
+    );
+    return;
+  }
+  // Where the targets are built, relative to the kit root.
+  const distDirectory = styling?.delivery.distDirectory ?? "dist";
+
   const { layout, errors: layoutErrors } = readKitLayout(
     kitDirectory,
-    configuration
+    configuration,
   );
   if (layoutErrors.length > 0) {
     for (const error of layoutErrors) {
       console.error(error);
     }
+    process.exitCode = 1;
+    return;
+  }
+  // The base stylesheet every face and page links has to exist.
+  const baseStylesheet =
+    configuration.baseStylesheet === undefined
+      ? undefined
+      : resolve(kitDirectory, configuration.baseStylesheet);
+  if (baseStylesheet !== undefined && !existsSync(baseStylesheet)) {
+    console.error(
+      `${configurationName}: error: ${styling === undefined ? "" : `stylings.${styling.delivery.name}.`}baseStylesheet names '${configuration.baseStylesheet}', which does not exist in the kit`,
+    );
     process.exitCode = 1;
     return;
   }
@@ -219,15 +386,124 @@ export async function buildCommand(
   ];
 
   const loadPaths = (configuration.loadPaths ?? []).map((path) =>
-    join(kitDirectory, path)
+    join(kitDirectory, path),
   );
   const sassImporters = kitSassImporters(kitDirectory, outputRoots.slice(1));
 
+  // The Tailwind compiler is loaded once and converts for every target.
+  let loadedExtensions: LoadedExtensionOptions;
+  try {
+    loadedExtensions = {
+      tailwindCompiler: await loadKitTailwindCompiler(
+        kitDirectory,
+        configuration,
+      ),
+    };
+  } catch (error) {
+    console.error(
+      `${configurationName}: error: tailwind.compiler: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   const diagnostics = createDiagnosticLog();
   const svelteWarnings = svelteWarningCheckOf(kitDirectory, configuration);
-  const loaded = await loadTemplates(kitDirectory, templatePaths, diagnostics);
+  // What a template's sibling stylesheet is attached with: the classes this
+  // build's styling extensions give the nodes.
+  const stylesheets: SiblingStylesheetOptions = {
+    extensions: stylingExtensionsOf(configuration, loadedExtensions),
+    loadPaths,
+    sassImporters,
+    layered: stylingLayerOf(configuration) !== undefined,
+    stylesheetStyling: stylesheetStylingOf(styling?.delivery),
+  };
+  let loaded: LoadedTemplates;
+  if (styling === undefined) {
+    loaded = await loadTemplates(
+      kitDirectory,
+      templatePaths,
+      diagnostics,
+      stylesheets,
+    );
+  } else {
+    // The stylings share the templates as authored, loaded once, so a
+    // template that fails to load is reported once; each styling attaches
+    // the sibling stylesheets of the components it keeps, by its own
+    // classes.
+    const authored =
+      styling.loaded ??
+      (await loadTemplates(kitDirectory, templatePaths, diagnostics));
+    styling.loaded = authored;
+    loaded = await attachStylesheets(
+      { ...authored, templates: styling.select(authored.templates) },
+      stylesheets,
+      diagnostics,
+    );
+  }
   const templates = loaded.templates;
   let failed = loaded.failed;
+  // What each component's stylesheets depend on: the components it renders
+  // and the ones it declares.
+  const templatesByName = new Map(
+    templates.map((entry) => [
+      componentNameOf(entry.template, entry.templatePath),
+      entry,
+    ]),
+  );
+  const stylesheetGraph = stylesheetGraphOf(
+    new Map(
+      [...templatesByName].map(([name, entry]) => [name, entry.template]),
+    ),
+  );
+  const driverNames = new Set(
+    configuration.targets.flatMap((target) =>
+      listDriverFiles(kitDirectory, target)
+        .filter((driver) =>
+          isDriverModule(target, normalizeRelativePath(driver.relativePath)),
+        )
+        .map((driver) =>
+          basename(driver.relativePath, extname(driver.relativePath)),
+        ),
+    ),
+  );
+  for (const [name, dependencies] of stylesheetGraph.declared) {
+    for (const [index, dependency] of dependencies.entries()) {
+      if (templatesByName.has(dependency) || driverNames.has(dependency)) {
+        continue;
+      }
+      failed = true;
+      diagnostics.record(
+        templatesByName.get(name)!.label,
+        "error",
+        `stylesheetDependencies names '${dependency}', which is not a component of the kit (at stylesheetDependencies[${index}])`,
+      );
+    }
+  }
+  // The order a stylesheet index takes the sheets in: the base stylesheet,
+  // then each component after what it renders and declares.
+  // In a kit built into packages the index lies in the styles package,
+  // which reaches the base stylesheet only when it holds it: a path into
+  // another package leads outside it once installed, and the styles package
+  // depends on no other package of the kit to import it by name.
+  const baseInStylesPackage =
+    baseStylesheet !== undefined &&
+    (layout === undefined ||
+      packageOfPath(layout.packages, baseStylesheet)?.package ===
+        layout.styles);
+  if (baseStylesheet !== undefined && !baseInStylesPackage) {
+    console.error(
+      `${configurationName}: note: baseStylesheet '${configuration.baseStylesheet}' lies outside the styles package, so the stylesheet indexes there leave it out; place it in the styles package to have each index take it first`,
+    );
+  }
+  const indexOrdering: IndexOrdering = {
+    graph: stylesheetGraph,
+    ...(baseInStylesPackage ? { baseStylesheet } : {}),
+  };
+  // Under 'component' each face and page links what precedes its own
+  // stylesheet itself; otherwise the build links it, or nothing does.
+  const linksInRender =
+    (configuration.stylesheetLink ?? "component") === "component";
   // The components whose template failed to load or validate, so no target
   // rendered them; each target adds the ones that failed to render there.
   const failedEverywhere = new Set(loaded.failedComponents);
@@ -236,9 +512,15 @@ export async function buildCommand(
 
   // Every file this build writes, so the output of the previous build that
   // this one no longer produces can be told apart and removed.
-  const writtenPaths = new Set<string>();
+  const writtenPaths = styling?.writtenPaths ?? new Set<string>();
   const linkedTargets: LinkedTarget[] = [];
   let linkedPages: LinkedPages | undefined;
+  // The key the compiled base stylesheet is linked under: its shared
+  // module's name.
+  const baseStylesheetKey =
+    baseStylesheet === undefined
+      ? undefined
+      : (baseStylesheetModuleName(configuration) ?? "base");
   // Every target's emitted stylesheets, compiled once all have rendered.
   const stylesheetTargets: TargetStylesheets[] = [];
   // In a kit built into packages, each emitted stylesheet's content per
@@ -255,7 +537,7 @@ export async function buildCommand(
   const writeLayerOrderModule = (
     target: TargetName,
     directory: string,
-    content: string
+    content: string,
   ): void => {
     const path = join(directory, LAYER_ORDER_MODULE_FILE);
     if (!writtenPaths.has(path)) {
@@ -269,6 +551,11 @@ export async function buildCommand(
       layerOrderModulesByTarget.set(target, [...paths, path]);
     }
   };
+  // Each target's components' stylesheet dependencies, by component.
+  const stylesheetDependenciesByTarget = new Map<
+    TargetName,
+    (name: string) => string[]
+  >();
   // Each component's files per target, for the kit manifest.
   const builtComponents = new Map<
     string,
@@ -277,7 +564,7 @@ export async function buildCommand(
   const recordBuilt = (
     name: string,
     target: TargetName,
-    files: BuiltComponentFiles
+    files: BuiltComponentFiles,
   ): void => {
     builtComponents.set(name, {
       ...builtComponents.get(name),
@@ -289,37 +576,63 @@ export async function buildCommand(
   try {
     for (const target of configuration.targets) {
       const targetPackage =
-        target === 'html' ? undefined : layout?.targets.get(target);
+        target === "html" ? undefined : layout?.targets.get(target);
       const targetDirectory =
         targetPackage === undefined
-          ? join(kitDirectory, 'dist', target)
-          : join(targetPackage.directory, 'dist');
+          ? join(kitDirectory, distDirectory, target)
+          : join(targetPackage.directory, "dist");
       const barrelModules: string[] = [];
+      // A CSS Modules stylesheet is read by the component that imports it
+      // and by nothing else, so no index gathers the target's sheets.
+      const aggregatesNothing =
+        configuration.stylingClassScope === "module" ||
+        configuration.stylingLanguage === "vanilla-extract";
       const generatedPaths = new Set<string>();
       const stylesheetPaths: string[] = [];
       // Under 'both' every target renders unlinked: the scripted targets get
       // linked modules, and a static page - which no module imports - links
       // its compiled stylesheet once the build has compiled them all.
       const writesLinks =
-        configuration.stylesheetLink === 'both' && target !== 'html';
+        configuration.stylesheetLink === "both" && target !== "html";
       const linksPages =
-        configuration.stylesheetLink === 'both' && target === 'html';
+        configuration.stylesheetLink === "both" && target === "html";
       const pagePaths: string[] = [];
       const failedComponents = new Set(failedEverywhere);
       const kept = new Set<string>();
       keptByTarget.set(target, kept);
 
-      for (const { templatePath, label, template } of templates) {
-        try {
-          const result = renderTemplate(
-            { templatePath, label, template },
+      const renders = createTargetRenders({
+        target,
+        templatesByName,
+        graph: stylesheetGraph,
+        render: (entry, precedingStylesheets, log, checksSvelte) =>
+          renderTemplate(
+            entry,
             target,
             configuration,
+            loadedExtensions,
             loadPaths,
             sassImporters,
+            log,
+            checksSvelte ? svelteWarnings : undefined,
+            normalizeRelativePath(relative(kitDirectory, targetDirectory)),
+            precedingStylesheets,
+          ),
+        // A face or page links the base stylesheet by its path from the
+        // target's directory.
+        baseSpecifier:
+          linksInRender && baseStylesheet !== undefined
+            ? linkSpecifierFrom(target, targetDirectory, baseStylesheet)
+            : undefined,
+        linksInRender,
+      });
+      stylesheetDependenciesByTarget.set(target, renders.dependenciesOf);
+
+      for (const { templatePath, label, template } of templates) {
+        try {
+          const result = renders.resultOf(
+            { templatePath, label, template },
             diagnostics,
-            svelteWarnings,
-            normalizeRelativePath(relative(kitDirectory, targetDirectory))
           );
           // Its files are written all the same, to be read; the component
           // stays in the target's indexes, since this build wrote it.
@@ -335,13 +648,13 @@ export async function buildCommand(
               generatedPaths.add(normalizeRelativePath(file.path));
               if (
                 layout === undefined ||
-                (configuration.stylesheetPlacement ?? 'in-file') !==
-                  'separate-file'
+                (configuration.stylesheetPlacement ?? "in-file") !==
+                  "separate-file"
               ) {
                 writeLayerOrderModule(
                   target,
                   join(targetDirectory, dirname(file.path)),
-                  file.content
+                  file.content,
                 );
               }
               continue;
@@ -355,8 +668,8 @@ export async function buildCommand(
                 sheetPath,
                 (emittedSheets.get(sheetPath) ?? new Map()).set(
                   target,
-                  file.content
-                )
+                  file.content,
+                ),
               );
               stylesheetPaths.push(sheetPath);
               continue;
@@ -366,10 +679,10 @@ export async function buildCommand(
             writeFileSync(filePath, file.content);
             writtenPaths.add(filePath);
             generatedPaths.add(normalizeRelativePath(file.path));
-            if (stylesheetExtensions.includes(extname(file.path))) {
+            if (isStylesheetFile(file.path)) {
               stylesheetPaths.push(normalizeRelativePath(file.path));
             }
-            if (extname(file.path) === '.html') {
+            if (extname(file.path) === ".html") {
               pagePaths.push(normalizeRelativePath(file.path));
             }
             console.log(`wrote ${relative(kitDirectory, filePath)}`);
@@ -381,27 +694,28 @@ export async function buildCommand(
           }
           const componentFile =
             componentModule ??
-            result.files.find((file) => extname(file.path) === '.html')?.path;
+            result.files.find((file) => extname(file.path) === ".html")?.path;
           // The component's own stylesheet, never the layer order module a
           // style block loads beside it.
           const stylesheetFile = result.files.find(
             (file) =>
-              stylesheetExtensions.includes(extname(file.path)) &&
-              basename(file.path) !== LAYER_ORDER_MODULE_FILE
+              isStylesheetFile(file.path) &&
+              basename(file.path) !== LAYER_ORDER_MODULE_FILE,
           )?.path;
           if (componentFile !== undefined) {
             // A component is known by the module it renders to, which its
             // template's name gives.
-            recordBuilt(
-              basename(componentFile, extname(componentFile)),
-              target,
-              {
-                component: join(targetDirectory, componentFile),
-                ...(stylesheetFile === undefined
-                  ? {}
-                  : { stylesheet: join(targetDirectory, stylesheetFile) }),
-              }
-            );
+            const name = basename(componentFile, extname(componentFile));
+            const dependencies = renders.dependenciesOf(name);
+            recordBuilt(name, target, {
+              component: join(targetDirectory, componentFile),
+              ...(stylesheetFile === undefined
+                ? {}
+                : { stylesheet: join(targetDirectory, stylesheetFile) }),
+              ...(dependencies.length === 0
+                ? {}
+                : { stylesheetDependencies: dependencies }),
+            });
           }
         } catch (error) {
           failed = true;
@@ -414,21 +728,30 @@ export async function buildCommand(
       // components they compose. The html target has no drivers (its output
       // is static previews, barrel-less); drivers belong to the scripted
       // targets.
-      if (target !== 'html') {
-        // The stylesheet index lands here for a target with SCSS sheets, or
-        // with a failed component whose last entry it keeps, unless the
-        // styles package takes it.
-        const writesStylesheetIndex =
+      if (target !== "html") {
+        // A stylesheet index lands here for a target with SCSS or CSS
+        // sheets, or with a failed component whose last entry it keeps,
+        // unless the styles package takes it.
+        const writesStylesheetIndex = (extension: IndexedExtension): boolean =>
           layout === undefined &&
-          (stylesheetPaths.some((path) => extname(path) === '.scss') ||
+          !aggregatesNothing &&
+          (stylesheetPaths.some((path) => extname(path) === extension) ||
             (failedComponents.size > 0 &&
-              configuration.stylingLanguage === 'scss'));
+              `.${configuration.stylingLanguage ?? "css"}` === extension));
         for (const driver of listDriverFiles(kitDirectory, target)) {
           const relativePath = normalizeRelativePath(driver.relativePath);
+          // A hand-written component the styling leaves out is not copied.
+          if (
+            styling !== undefined &&
+            isDriverModule(target, relativePath) &&
+            styling.excludes(basename(relativePath, extname(relativePath)))
+          ) {
+            continue;
+          }
           if (generatedPaths.has(relativePath)) {
             failed = true;
             console.error(
-              `drivers/${target}/${driver.relativePath}: error: collides with generated dist/${target}/${driver.relativePath}; a driver must compose its Visual under a distinct name, never restate it`
+              `drivers/${target}/${driver.relativePath}: error: collides with generated ${distDirectory}/${target}/${driver.relativePath}; a driver must compose its Visual under a distinct name, never restate it`,
             );
             continue;
           }
@@ -436,12 +759,12 @@ export async function buildCommand(
           const reserved = reservedOutputPath(
             relativePath,
             writesLinks,
-            writesStylesheetIndex
+            writesStylesheetIndex,
           );
           if (reserved !== undefined) {
             failed = true;
             console.error(
-              `drivers/${target}/${driver.relativePath}: error: collides with ${reserved} the build writes at ${normalizeRelativePath(relative(kitDirectory, destinationPath))}; rename the driver`
+              `drivers/${target}/${driver.relativePath}: error: collides with ${reserved} the build writes at ${normalizeRelativePath(relative(kitDirectory, destinationPath))}; rename the driver`,
             );
             continue;
           }
@@ -468,14 +791,16 @@ export async function buildCommand(
           failedComponents,
           kept,
         });
-      } else {
+      } else if (!aggregatesNothing) {
         writeIndexOf(
           kitDirectory,
           targetDirectory,
           stylesheetPaths.map((path) => join(targetDirectory, path)),
           failedComponents,
           kept,
-          writtenPaths
+          writtenPaths,
+          stylingLayerOf(configuration)?.order,
+          indexOrdering,
         );
       }
 
@@ -488,8 +813,8 @@ export async function buildCommand(
           target,
           targetDirectory,
           stylesheets: stylesheetPaths,
-          ...(configuration.stylesheetLink === 'both'
-            ? target === 'html'
+          ...(configuration.stylesheetLink === "both"
+            ? target === "html"
               ? { linkDirectory: targetDirectory }
               : {}
             : {
@@ -506,12 +831,12 @@ export async function buildCommand(
         };
       }
 
-      if (target === 'html' || barrelModules.length === 0) {
+      if (target === "html" || barrelModules.length === 0) {
         continue;
       }
 
       if (!writesLinks) {
-        const barrelPath = join(targetDirectory, 'index.ts');
+        const barrelPath = join(targetDirectory, "index.ts");
         writeBarrel(
           kitDirectory,
           barrelPath,
@@ -522,12 +847,12 @@ export async function buildCommand(
               barrelEntry(
                 target,
                 basename(modulePath, extname(modulePath)),
-                `./${moduleSpecifier(target, modulePath)}`
-              )
+                `./${moduleSpecifier(target, modulePath)}`,
+              ),
             ),
             failedComponents,
-            kept
-          )
+            kept,
+          ),
         );
         continue;
       }
@@ -544,14 +869,79 @@ export async function buildCommand(
     }
   } finally {
     for (const line of diagnostics.lines(configuration.targets)) {
-      console.error(line);
+      console.error(
+        styling === undefined ? line : `${styling.delivery.name}: ${line}`,
+      );
     }
     if (
-      configuration.targets.includes('svelte') &&
-      svelteWarnings === undefined
+      configuration.targets.includes("svelte") &&
+      svelteWarnings === undefined &&
+      styling?.delivery.isDefault !== false
     ) {
       console.error(SVELTE_CHECK_SKIPPED_NOTE);
     }
+  }
+
+  // The theme variables and base rules the converted components read, once
+  // every target has converted its utilities.
+  let manifestConfiguration = configuration;
+  // A compiler loaded only to tell which classes are utilities converts
+  // nothing, so its build has no theme stylesheet to load.
+  const tailwindTheme =
+    configuration.tailwind?.output === "styles"
+      ? (loadedExtensions.tailwindCompiler?.themeCss() ?? "")
+      : "";
+  if (tailwindTheme !== "") {
+    const themePath = join(
+      layout?.styles.directory ?? kitDirectory,
+      configuration.compiledStylesheetDirectory ??
+        defaultCompiledStylesheetDirectory,
+      TAILWIND_THEME_FILE,
+    );
+    mkdirSync(dirname(themePath), { recursive: true });
+    writeFileSync(themePath, tailwindTheme);
+    writtenPaths.add(themePath);
+    console.log(
+      `wrote ${normalizeRelativePath(relative(kitDirectory, themePath))}`,
+    );
+    // The manifest lists it as a shared module, so a consumer who owns the
+    // kit's shared modules gets it with the first component they add.
+    manifestConfiguration = {
+      ...configuration,
+      add: {
+        ...configuration.add,
+        shared: [
+          ...(configuration.add?.shared ?? []),
+          {
+            name: TAILWIND_THEME_MODULE,
+            source: normalizeRelativePath(relative(kitDirectory, themePath)),
+          },
+        ],
+        // Nothing imports the stylesheet, so add says to load it.
+        notes: [...(configuration.add?.notes ?? []), TAILWIND_THEME_NOTE],
+      },
+    };
+  }
+
+  // A kit whose output still needs the consumer's Tailwind build says so.
+  const tailwindNotes = [
+    ...(tailwindWritesApply(configuration)
+      ? [tailwindApplyNote(configuration.tailwind?.reference ?? "tailwindcss")]
+      : []),
+    ...(configuration.styling.includes("tailwind") &&
+    configuration.tailwind?.output === "styles" &&
+    configuration.tailwind.unconvertible === "keep-class"
+      ? [TAILWIND_KEPT_CLASS_NOTE]
+      : []),
+  ];
+  if (tailwindNotes.length > 0) {
+    manifestConfiguration = {
+      ...manifestConfiguration,
+      add: {
+        ...manifestConfiguration.add,
+        notes: [...(manifestConfiguration.add?.notes ?? []), ...tailwindNotes],
+      },
+    };
   }
 
   if (layout !== undefined) {
@@ -564,7 +954,8 @@ export async function buildCommand(
       writtenPaths,
       layerOrderModule === undefined
         ? undefined
-        : { content: layerOrderModule, write: writeLayerOrderModule }
+        : { content: layerOrderModule, write: writeLayerOrderModule },
+      indexOrdering,
     );
     stylesheetTargets.push(...placed);
     // Each component's stylesheet is where the styles package holds it.
@@ -573,7 +964,7 @@ export async function buildCommand(
         const built = perTarget[entry.target];
         if (built?.stylesheet === undefined) continue;
         const sheet = normalizeRelativePath(
-          relative(entry.targetDirectory, built.stylesheet)
+          relative(entry.targetDirectory, built.stylesheet),
         );
         built.stylesheet = entry.sources?.get(sheet) ?? built.stylesheet;
       }
@@ -581,7 +972,7 @@ export async function buildCommand(
   }
 
   const emitsStylesheets = stylesheetTargets.some(
-    (entry) => entry.stylesheets.length > 0
+    (entry) => entry.stylesheets.length > 0,
   );
   if (
     emitsStylesheets ||
@@ -593,15 +984,31 @@ export async function buildCommand(
     // stylesheet, which a kit offers by declaring partial ownership. A kit
     // that declares nothing compiles no more than its linked modules need.
     const compilesSheets =
-      configuration.stylesheetLink === 'both' ||
-      configuration.add?.ownership === 'partial';
+      configuration.stylesheetLink === "both" ||
+      configuration.add?.ownership === "partial";
+    // Under 'both' the linked modules and pages link the base stylesheet
+    // too, compiled as the components' sheets are.
+    const compiledTargets =
+      configuration.stylesheetLink === "both" && baseStylesheetKey !== undefined
+        ? stylesheetTargets.map((entry) => ({
+            ...entry,
+            stylesheets: [
+              ...entry.stylesheets,
+              `${baseStylesheetKey}${extname(baseStylesheet!)}`,
+            ],
+            sources: new Map(entry.sources ?? []).set(
+              `${baseStylesheetKey}${extname(baseStylesheet!)}`,
+              baseStylesheet!,
+            ),
+          }))
+        : stylesheetTargets;
     const compiled = compileLinkedStylesheets({
       targets: compilesSheets
-        ? stylesheetTargets
-        : stylesheetTargets.map((entry) => ({
+        ? compiledTargets
+        : compiledTargets.map((entry) => ({
             ...entry,
             stylesheets: entry.stylesheets.filter(
-              (path) => extname(path) === '.css'
+              (path) => extname(path) === ".css",
             ),
           })),
       loadPaths,
@@ -610,19 +1017,23 @@ export async function buildCommand(
       sharedDirectory: join(
         layout?.styles.directory ?? kitDirectory,
         configuration.compiledStylesheetDirectory ??
-          defaultCompiledStylesheetDirectory
+          defaultCompiledStylesheetDirectory,
       ),
       // In a kit built into packages, a linked module imports its stylesheet
       // from the styles package, by the specifier that package publishes it
-      // under.
-      ...(layout !== undefined && configuration.stylesheetLink === 'both'
+      // under, and the base stylesheet from the package that holds it.
+      ...(layout !== undefined && configuration.stylesheetLink === "both"
         ? {
-            linkSpecifier: (path: string) =>
-              importOf(
-                layout.styles.name,
-                layout.styles.packageJson.exports,
-                normalizeRelativePath(relative(layout.styles.directory, path))
-              ),
+            linkSpecifier: (path: string) => {
+              const found = packageOfPath(layout.packages, path);
+              return found === undefined
+                ? undefined
+                : importOf(
+                    found.package.name,
+                    found.package.packageJson.exports,
+                    found.path,
+                  );
+            },
           }
         : {}),
     });
@@ -636,13 +1047,13 @@ export async function buildCommand(
     }
     if (layout !== undefined && compiled.unlinked.length > 0) {
       failed = true;
-      const stylesPackage = join(layout.styles.directory, 'package.json');
+      const stylesPackage = join(layout.styles.directory, "package.json");
       const paths = compiled.unlinked.map((path) =>
-        normalizeRelativePath(relative(layout.styles.directory, path))
+        normalizeRelativePath(relative(layout.styles.directory, path)),
       );
       const directory = posix.dirname(paths[0]);
       console.error(
-        `${normalizeRelativePath(relative(kitDirectory, stylesPackage))}: error: no export reaches ${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}, which the linked modules import; for example, add "./${directory.replace(/^dist\/?/, '') || 'stylesheets'}/*.css": "./${directory}/*.css" to "exports"`
+        `${normalizeRelativePath(relative(kitDirectory, stylesPackage))}: error: no export reaches ${paths.slice(0, 3).join(", ")}${paths.length > 3 ? ` and ${paths.length - 3} more` : ""}, which the linked modules import; for example, add "./${directory.replace(/^dist\/?/, "") || "stylesheets"}/*.css": "./${directory}/*.css" to "exports"`,
       );
     }
     for (const linkedTarget of linkedTargets) {
@@ -650,7 +1061,14 @@ export async function buildCommand(
         kitDirectory,
         linkedTarget,
         compiled.links.get(linkedTarget.target) ?? new Map(),
-        writtenPaths
+        writtenPaths,
+        distDirectory,
+        {
+          baseKey: baseStylesheetKey,
+          dependenciesOf:
+            stylesheetDependenciesByTarget.get(linkedTarget.target) ??
+            (() => []),
+        },
       );
       for (const output of linked) {
         const built = builtComponents.get(output.name)?.[linkedTarget.target];
@@ -660,7 +1078,12 @@ export async function buildCommand(
       }
     }
     if (linkedPages !== undefined) {
-      linkPages(linkedPages, compiled.links.get('html') ?? new Map());
+      linkPages(
+        linkedPages,
+        compiled.links.get("html") ?? new Map(),
+        baseStylesheetKey,
+        stylesheetDependenciesByTarget.get("html") ?? (() => []),
+      );
     }
     for (const [target, paths] of compiled.compiledPaths) {
       for (const [moduleKey, css] of paths) {
@@ -681,12 +1104,22 @@ export async function buildCommand(
   if (!failed && layout === undefined) {
     failed = !writeKitManifest(
       kitDirectory,
-      configuration,
+      manifestConfiguration,
       configurationName,
       templates,
       builtComponents,
       [...new Set([...layerOrderModulesByTarget.values()].flat())],
-      writtenPaths
+      writtenPaths,
+      undefined,
+      styling?.printed,
+      styling === undefined
+        ? undefined
+        : {
+            distDirectory,
+            collect: (manifest) => {
+              styling.manifest = manifest;
+            },
+          },
     );
   } else if (!failed && layout !== undefined) {
     for (const [target, targetPackage] of layout.targets) {
@@ -697,7 +1130,7 @@ export async function buildCommand(
         stylesheets: stylesheetTargets.find((entry) => entry.target === target),
         writtenPaths,
         previousRecord,
-        stylesheetLink: configuration.stylesheetLink ?? 'component',
+        stylesheetLink: configuration.stylesheetLink ?? "component",
       });
       if (danglingImports.length > 0) {
         for (const error of danglingImports) {
@@ -713,7 +1146,7 @@ export async function buildCommand(
         imports: packageImportsOf(
           kitDirectory,
           targetPackage.directory,
-          writtenPaths
+          writtenPaths,
         ),
       });
       for (const error of result.errors) {
@@ -726,11 +1159,11 @@ export async function buildCommand(
       targetPackage.packageJson = result.packageJson;
       if (result.written) {
         console.log(
-          `wrote ${normalizeRelativePath(relative(kitDirectory, join(targetPackage.directory, 'package.json')))}`
+          `wrote ${normalizeRelativePath(relative(kitDirectory, join(targetPackage.directory, "package.json")))}`,
         );
       }
       const directoryLabel = normalizeRelativePath(
-        relative(kitDirectory, targetPackage.directory)
+        relative(kitDirectory, targetPackage.directory),
       );
       writeConsumerCli(targetPackage.directory, {
         report: (line) => console.log(`${directoryLabel}: ${line}`),
@@ -743,14 +1176,14 @@ export async function buildCommand(
         failed =
           !writeKitManifest(
             kitDirectory,
-            configuration,
+            manifestConfiguration,
             configurationName,
             templates,
             builtComponents,
             layerOrderModulesByTarget.get(target) ?? [],
             writtenPaths,
             { layout, target },
-            printed
+            printed,
           ) || failed;
       }
     }
@@ -758,13 +1191,51 @@ export async function buildCommand(
 
   for (const [target, kept] of keptByTarget) {
     if (kept.size > 0) {
-      const names = [...kept].join(', ');
+      const names = [...kept].join(", ");
       console.error(
-        `dist/${target}: warning: ${names} failed to build, so ${kept.size === 1 ? 'its' : 'their'} files from the last build stay, and the target's index files keep naming them until a build succeeds`
+        `${distDirectory}/${target}: warning: ${names} failed to build, so ${kept.size === 1 ? "its" : "their"} files from the last build stay, and the target's index files keep naming them until a build succeeds`,
       );
     }
   }
 
+  // One styling of several hands its result back: the stylings share the
+  // manifest, the build record and the consumer command.
+  if (styling !== undefined) {
+    styling.failed = failed;
+    return;
+  }
+
+  finishBuild(
+    kitDirectory,
+    writtenPaths,
+    previousRecord,
+    failed,
+    outputRoots,
+    layout,
+  );
+}
+
+/**
+ * Ends a build: records the files it wrote, removes what the previous build
+ * wrote and this one did not, keeps the kit's consumer command current, and
+ * sets a failing exit code for a build that failed.
+ *
+ * @param kitDirectory - The kit root directory.
+ * @param writtenPaths - Every file the build wrote.
+ * @param previousRecord - The previous build's record.
+ * @param failed - Whether the build failed anywhere.
+ * @param outputRoots - Every package directory the build writes into, the
+ *   kit root first.
+ * @param layout - The layout of a kit built into packages.
+ */
+function finishBuild(
+  kitDirectory: string,
+  writtenPaths: Set<string>,
+  previousRecord: BuildRecord,
+  failed: boolean,
+  outputRoots: string[],
+  layout?: KitLayout,
+): void {
   // A build that failed somewhere may not have written everything it owns -
   // a template that failed to load still has its output from the last good
   // build - so it removes nothing and keeps the previous record's entries.
@@ -775,14 +1246,14 @@ export async function buildCommand(
       kitDirectory,
       previousRecord,
       writtenPaths,
-      outputRoots
+      outputRoots,
     );
     for (const path of stale.removed) {
       console.log(`removed ${path}`);
     }
     for (const path of stale.kept) {
       console.error(
-        `${path}: warning: no longer built, but changed since the build wrote it; left in place`
+        `${path}: warning: no longer built, but changed since the build wrote it; left in place`,
       );
     }
     for (const [directory, paths] of groupedByDirectory(stale.outside)) {
@@ -791,7 +1262,7 @@ export async function buildCommand(
           ? `the file the last build wrote there (${paths[0]}) is`
           : `the ${paths.length} files the last build wrote there (${paths[0]} and ${paths.length - 1} more) are`;
       console.error(
-        `${directory}: warning: the build no longer writes into this directory, so ${files} left in place and no longer tracked`
+        `${directory}: warning: the build no longer writes into this directory, so ${files} left in place and no longer tracked`,
       );
     }
     writeBuildRecord(kitDirectory, writtenPaths);
@@ -813,8 +1284,8 @@ export async function buildCommand(
       ]
         .map((target) => targetCommandName(layout.kitName, target))
         .join(
-          ', '
-        )}); remove bin/add.mjs and its "bin" entry from the kit root's package.json`
+          ", ",
+        )}); remove bin/add.mjs and its "bin" entry from the kit root's package.json`,
     );
   }
 
@@ -840,7 +1311,8 @@ function writeKitManifest(
   layerOrderModules: string[],
   writtenPaths: Set<string>,
   packages?: { layout: KitLayout; target: ScriptedTargetName },
-  printed: Set<string> = new Set()
+  printed: Set<string> = new Set(),
+  styling?: { distDirectory: string; collect: (manifest: KitManifest) => void },
 ): boolean {
   const parts = new Map<string, string[]>();
   const templateNames = new Set<string>();
@@ -857,11 +1329,11 @@ function writeKitManifest(
   for (const [root, rootParts] of Object.entries(configuration.parts ?? {})) {
     if (templateNames.has(root)) {
       configurationErrors.push(
-        `${configurationName}: error: parts names '${root}', which has a template; list its parts in the template's parts instead`
+        `${configurationName}: error: parts names '${root}', which has a template; list its parts in the template's parts instead`,
       );
     } else if (!builtComponents.has(root)) {
       configurationErrors.push(
-        `${configurationName}: error: parts names '${root}', which is not a component of the kit`
+        `${configurationName}: error: parts names '${root}', which is not a component of the kit`,
       );
     } else {
       parts.set(root, rootParts);
@@ -879,6 +1351,7 @@ function writeKitManifest(
     parts,
     layerOrderModules,
     ...(packages === undefined ? {} : { packages }),
+    ...(styling === undefined ? {} : { distDirectory: styling.distDirectory }),
   });
   const errors = [...configurationErrors, ...manifestErrors];
   // Each target's manifest of a kit built into packages reports what they
@@ -891,9 +1364,14 @@ function writeKitManifest(
   if (errors.length > 0) {
     return false;
   }
+  // One styling of several: its manifest is joined with the others'.
+  if (styling !== undefined) {
+    styling.collect(manifest);
+    return true;
+  }
   const manifestPath = join(
     packages?.layout.targets.get(packages.target)?.directory ?? kitDirectory,
-    KIT_MANIFEST_PATH
+    KIT_MANIFEST_PATH,
   );
   mkdirSync(dirname(manifestPath), { recursive: true });
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -910,22 +1388,33 @@ interface LoadedTemplate {
   template: Template;
 }
 
+/** A kit's templates as loaded, and the ones that failed to load. */
+interface LoadedTemplates {
+  templates: LoadedTemplate[];
+  failed: boolean;
+  failedComponents: string[];
+}
+
 /**
  * Loads and validates each template once, as it is the same for every
  * target: one that fails is reported once, not once per target, and is left
  * out. Each is validated for every scripted target, as a kit builds them
  * all. Two templates whose component names are the same, or differ only by
  * case, would write the same files, so the second is an error.
+ *
+ * A template with a stylesheet beside it (`card.styles.css` beside
+ * `card.ts`) takes that stylesheet's rules onto its nodes here, so every
+ * target renders it as a template that carries the styles itself; a
+ * stylesheet that cannot be attached is the template's error. Without
+ * `stylesheets` the templates are loaded as authored, for a caller that
+ * attaches them itself ({@link attachStylesheets}).
  */
 async function loadTemplates(
   kitDirectory: string,
   templatePaths: string[],
-  diagnostics: DiagnosticLog
-): Promise<{
-  templates: LoadedTemplate[];
-  failed: boolean;
-  failedComponents: string[];
-}> {
+  diagnostics: DiagnosticLog,
+  stylesheets?: SiblingStylesheetOptions,
+): Promise<LoadedTemplates> {
   let failed = false;
   const templates: LoadedTemplate[] = [];
   const failedComponents: string[] = [];
@@ -933,15 +1422,19 @@ async function loadTemplates(
   for (const templatePath of templatePaths) {
     const label = relative(kitDirectory, templatePath);
     try {
-      const template = await loadTemplate(templatePath);
-      validateTemplate(template, { extensions: everyTargetExtension() });
+      const authored = await loadTemplate(templatePath);
+      validateTemplate(authored, { extensions: everyTargetExtension() });
+      const template =
+        stylesheets === undefined
+          ? authored
+          : await attachSiblingStylesheet(authored, templatePath, stylesheets);
       const name = componentNameOf(template, templatePath);
       const first = firstByFoldedName.get(name.toLowerCase());
       if (first !== undefined) {
         throw new Error(
           first.name === name
             ? `The component name '${name}' is also ${first.label}'s, and the two would write the same files; give one another name`
-            : `The component name '${name}' differs from ${first.label}'s '${first.name}' only by case, and the two would write the same files where file names ignore case; give one another name`
+            : `The component name '${name}' differs from ${first.label}'s '${first.name}' only by case, and the two would write the same files where file names ignore case; give one another name`,
         );
       }
       firstByFoldedName.set(name.toLowerCase(), { name, label });
@@ -955,10 +1448,64 @@ async function loadTemplates(
   return { templates, failed, failedComponents };
 }
 
+/**
+ * Attaches each loaded template's sibling stylesheet, by the classes one
+ * build's styling extensions give its nodes: what a kit delivered in
+ * several stylings does once per styling, over templates loaded once. A
+ * stylesheet that cannot be attached, such as one whose rule names a class
+ * the styling gives no node, is that template's error, and the template is
+ * left out.
+ */
+async function attachStylesheets(
+  authored: LoadedTemplates,
+  stylesheets: SiblingStylesheetOptions,
+  diagnostics: DiagnosticLog,
+): Promise<LoadedTemplates> {
+  let failed = authored.failed;
+  const failedComponents = [...authored.failedComponents];
+  const templates: LoadedTemplate[] = [];
+  // A stylesheet written for another styling may name the classes of the
+  // components a slot receives, re-spelled through theirs.
+  const options: SiblingStylesheetOptions =
+    stylesheets.stylesheetStyling === undefined
+      ? stylesheets
+      : {
+          ...stylesheets,
+          otherComponents: Object.fromEntries(
+            authored.templates.map(({ template, templatePath }) => [
+              componentNameOf(template, templatePath),
+              template,
+            ]),
+          ),
+        };
+  for (const { templatePath, label, template } of authored.templates) {
+    try {
+      const attached = await attachSiblingStylesheet(
+        template,
+        templatePath,
+        options,
+      );
+      for (const warning of uncarriedStyleWarnings(
+        attached,
+        componentNameOf(attached, templatePath),
+        options,
+      )) {
+        diagnostics.record(label, "warning", warning);
+      }
+      templates.push({ templatePath, label, template: attached });
+    } catch (error) {
+      failed = true;
+      failedComponents.push(componentNameFromFilePath(templatePath));
+      diagnostics.recordError(label, error);
+    }
+  }
+  return { templates, failed, failedComponents };
+}
+
 /** What the build says when the kit builds the Svelte target and has no
  *  Svelte 5 or later to compile its components with. */
 const SVELTE_CHECK_SKIPPED_NOTE =
-  'note: the Svelte components were not compile-checked, because Svelte 5 or later is not installed in this kit. Install Svelte 5 or later as a devDependency to check them.';
+  "note: the Svelte components were not compile-checked, because Svelte 5 or later is not installed in this kit. Install Svelte 5 or later as a devDependency to check them.";
 
 /**
  * The check of the Svelte target's components against the kit's own Svelte
@@ -967,9 +1514,9 @@ const SVELTE_CHECK_SKIPPED_NOTE =
  */
 function svelteWarningCheckOf(
   kitDirectory: string,
-  configuration: KitConfiguration
+  configuration: KitConfiguration,
 ): SvelteWarningCheck | undefined {
-  return configuration.targets.includes('svelte')
+  return configuration.targets.includes("svelte")
     ? createSvelteWarningCheck(kitDirectory, configuration.svelte?.mode)
     : undefined;
 }
@@ -980,10 +1527,10 @@ function svelteWarningCheckOf(
  */
 function componentNameOf(template: Template, templatePath: string): string {
   const declared =
-    !Array.isArray(template) && template.type === 'component'
+    !Array.isArray(template) && template.type === "component"
       ? template.name
       : undefined;
-  return typeof declared === 'string' && declared !== ''
+  return typeof declared === "string" && declared !== ""
     ? declared
     : componentNameFromFilePath(templatePath);
 }
@@ -1001,65 +1548,269 @@ function renderTemplate(
   { templatePath, label, template }: LoadedTemplate,
   target: TargetName,
   configuration: KitConfiguration,
+  loadedExtensions: LoadedExtensionOptions,
   loadPaths: string[],
   sassImporters: KitSassImporters,
   diagnostics: DiagnosticLog,
   svelteWarnings?: SvelteWarningCheck,
-  outputDirectory = `dist/${target}`
+  outputDirectory = `dist/${target}`,
+  precedingStylesheets: string[] = [],
 ): ReturnType<typeof processTemplate> & { compiles: boolean } {
   const result = processTemplate(template, {
     componentName: componentNameFromFilePath(templatePath),
-    extensions: buildExtensions(target, configuration),
+    // The stylesheet language and the class scope are extensions among
+    // them, each built from the kit's configuration.
+    extensions: buildExtensions(target, configuration, {
+      ...loadedExtensions,
+      sass: { loadPaths, importers: sassImporters },
+    }),
     // A kit is built for every target, so each target's build reserves
     // every target's names and gives a prop the same alias.
     reserveNamesOf: everyTargetExtension(),
     styling: {
-      placement: configuration.stylesheetPlacement ?? 'in-file',
-      language: configuration.stylingLanguage ?? 'css',
+      placement: configuration.stylesheetPlacement ?? "in-file",
+      nesting: configuration.stylingNesting ?? "flat",
       stylesheetLink:
-        configuration.stylesheetLink === 'both'
-          ? 'none'
-          : (configuration.stylesheetLink ?? 'component'),
-      loadPaths,
-      sassImporters,
+        configuration.stylesheetLink === "both"
+          ? "none"
+          : (configuration.stylesheetLink ?? "component"),
       layer: stylingLayerOf(configuration),
+      ...(precedingStylesheets.length === 0 ? {} : { precedingStylesheets }),
     },
   });
   for (const warning of result.warnings) {
     const location =
-      warning.nodePath === undefined || warning.nodePath === ''
-        ? ''
+      warning.nodePath === undefined || warning.nodePath === ""
+        ? ""
         : ` (at ${warning.nodePath})`;
     diagnostics.record(
       label,
-      'warning',
+      "warning",
       `${warning.message}${location}`,
-      target
+      target,
     );
   }
   let compiles = true;
-  if (target === 'svelte' && svelteWarnings !== undefined) {
+  if (target === "svelte" && svelteWarnings !== undefined) {
     for (const file of result.files) {
-      if (extname(file.path) !== '.svelte') {
+      if (extname(file.path) !== ".svelte") {
         continue;
       }
       const emittedPath = `${outputDirectory}/${normalizeRelativePath(file.path)}`;
       for (const warning of svelteWarnings(file.content, file.path)) {
         const position =
           warning.line === undefined
-            ? ''
-            : `:${warning.line}${warning.column === undefined ? '' : `:${warning.column}`}`;
+            ? ""
+            : `:${warning.line}${warning.column === undefined ? "" : `:${warning.column}`}`;
         diagnostics.record(
           label,
           warning.severity,
           `${warning.code}: ${warning.message} (at ${emittedPath}${position})`,
-          target
+          target,
         );
-        compiles = compiles && warning.severity !== 'error';
+        compiles = compiles && warning.severity !== "error";
       }
     }
   }
   return { ...result, compiles };
+}
+
+/** One template's render for a target, as the build wrote it. */
+type RenderResult = ReturnType<typeof renderTemplate>;
+
+/** What {@link createTargetRenders} needs. */
+interface TargetRendersInput {
+  target: TargetName;
+  /** Each component's loaded template, by component name. */
+  templatesByName: ReadonlyMap<string, LoadedTemplate>;
+  graph: StylesheetGraph;
+  /**
+   * Renders a template with the stylesheets it links ahead of its own,
+   * recording its diagnostics in the log, and its Svelte compiler checks
+   * when asked.
+   */
+  render: (
+    entry: LoadedTemplate,
+    precedingStylesheets: string[],
+    log: DiagnosticLog,
+    checksSvelte: boolean,
+  ) => RenderResult;
+  /** The specifier a face or page links the base stylesheet by. */
+  baseSpecifier: string | undefined;
+  /** Whether the faces and pages link what precedes their own stylesheet. */
+  linksInRender: boolean;
+}
+
+/** A target's renders, each made once, in the order the links need. */
+interface TargetRenders {
+  /**
+   * A template's render, its diagnostics recorded into the build's log now,
+   * so they keep the templates' order whatever order they rendered in.
+   *
+   * @throws The render's error.
+   */
+  resultOf: (entry: LoadedTemplate, diagnostics: DiagnosticLog) => RenderResult;
+  /** The components whose stylesheets a component links ahead of its own. */
+  dependenciesOf: (name: string) => string[];
+}
+
+/**
+ * Renders a target's templates as their stylesheet links need: a component
+ * links the stylesheets of the components it depends on that have one,
+ * so each of those renders first. A component in a cycle is rendered once
+ * more without its links, to tell whether it has a stylesheet. Each render's
+ * diagnostics wait in a buffer until {@link TargetRenders.resultOf} asks
+ * for it.
+ */
+function createTargetRenders(input: TargetRendersInput): TargetRenders {
+  const { target, templatesByName, graph } = input;
+  const renders = new Map<
+    string,
+    {
+      result?: RenderResult;
+      error?: unknown;
+      replay: (log: DiagnosticLog) => void;
+    }
+  >();
+  // Each component's emitted stylesheet, relative to the target directory,
+  // or `undefined` for one with none.
+  const sheets = new Map<string, string | undefined>();
+  const dependencies = new Map<string, string[]>();
+  const rendering = new Set<string>();
+
+  const sheetOfResult = (result: RenderResult): string | undefined =>
+    result.files.find(
+      (file) =>
+        isStylesheetFile(file.path) &&
+        basename(file.path) !== LAYER_ORDER_MODULE_FILE,
+    )?.path;
+
+  const sheetOf = (name: string): string | undefined => {
+    if (sheets.has(name)) return sheets.get(name);
+    const entry = templatesByName.get(name);
+    if (entry === undefined) return undefined;
+    if (rendering.has(name)) {
+      // A cycle leads back here: whether it has a stylesheet does not
+      // depend on what it links.
+      try {
+        const provisional = input.render(
+          entry,
+          [],
+          bufferedDiagnosticLog().log,
+          false,
+        );
+        sheets.set(name, sheetOfResult(provisional));
+      } catch {
+        sheets.set(name, undefined);
+      }
+      return sheets.get(name);
+    }
+    renderOf(name);
+    return sheets.get(name);
+  };
+
+  const dependenciesOf = (name: string): string[] => {
+    const known = dependencies.get(name);
+    if (known !== undefined) return known;
+    const resolved = stylesheetDependenciesOf(name, graph, {
+      followComposed: target === "html",
+      hasStylesheet: (component) => sheetOf(component) !== undefined,
+    });
+    dependencies.set(name, resolved);
+    return resolved;
+  };
+
+  const renderOf = (name: string): void => {
+    if (renders.has(name)) return;
+    const entry = templatesByName.get(name)!;
+    rendering.add(name);
+    const preceding = input.linksInRender
+      ? [
+          ...(input.baseSpecifier === undefined ? [] : [input.baseSpecifier]),
+          ...dependenciesOf(name).map((dependency) =>
+            dependencySpecifier(target, sheetOf(dependency)!),
+          ),
+        ]
+      : [];
+    const buffered = bufferedDiagnosticLog();
+    try {
+      const result = input.render(entry, preceding, buffered.log, true);
+      renders.set(name, { result, replay: buffered.replay });
+      sheets.set(name, sheetOfResult(result));
+    } catch (error) {
+      renders.set(name, { error, replay: buffered.replay });
+      sheets.set(name, undefined);
+    }
+    rendering.delete(name);
+  };
+
+  return {
+    resultOf(entry, diagnostics) {
+      const name = componentNameOf(entry.template, entry.templatePath);
+      renderOf(name);
+      const rendered = renders.get(name)!;
+      rendered.replay(diagnostics);
+      if (rendered.result === undefined) throw rendered.error;
+      return rendered.result;
+    },
+    dependenciesOf(name) {
+      return templatesByName.has(name) ? dependenciesOf(name) : [];
+    },
+  };
+}
+
+/**
+ * A log that holds what is recorded in it, for a caller to record into
+ * another log later, in its own order.
+ */
+function bufferedDiagnosticLog(): {
+  log: DiagnosticLog;
+  replay: (into: DiagnosticLog) => void;
+} {
+  const recorded: Array<(into: DiagnosticLog) => void> = [];
+  const log: DiagnosticLog = {
+    record: (...entry) => {
+      recorded.push((into) => into.record(...entry));
+    },
+    recordError: (...entry) => {
+      recorded.push((into) => into.recordError(...entry));
+    },
+    lines: () => [],
+    entries: () => [],
+  };
+  return {
+    log,
+    replay: (into) => {
+      for (const record of recorded) record(into);
+    },
+  };
+}
+
+/**
+ * The specifier a face or page links another component's stylesheet by, in
+ * the target's form for its own: the file's name on the html target, a
+ * `./`-prefixed path on a scripted one, without the `.ts` of a stylesheet
+ * that is a script module.
+ */
+function dependencySpecifier(target: TargetName, sheet: string): string {
+  const path = normalizeRelativePath(sheet);
+  if (target === "html") return path;
+  const specifier = path.endsWith(".css.ts") ? path.slice(0, -3) : path;
+  return specifier.startsWith(".") ? specifier : `./${specifier}`;
+}
+
+/**
+ * The specifier a file in a target's directory links a file elsewhere in
+ * the kit by: its relative path, `./`-prefixed on a scripted target.
+ */
+function linkSpecifierFrom(
+  target: TargetName,
+  fromDirectory: string,
+  file: string,
+): string {
+  const path = normalizeRelativePath(relative(fromDirectory, file));
+  if (target === "html") return path;
+  return path.startsWith(".") ? path : `./${path}`;
 }
 
 /** What building a kit's components reports, without the build. */
@@ -1094,16 +1845,16 @@ export interface KitDiagnostics {
  */
 export async function diagnoseKit(
   kitDirectory: string,
-  options: ConfigurationLookupOptions = {}
+  options: ConfigurationLookupOptions = {},
 ): Promise<KitDiagnostics> {
   // Template paths are imported by path, which a relative one is not.
   kitDirectory = resolve(kitDirectory);
-  let configuration: KitConfiguration;
+  let resolvedConfiguration: KitConfiguration;
   let templatePaths: string[];
   try {
-    configuration = resolveKitConfiguration(
+    resolvedConfiguration = resolveKitConfiguration(
       kitDirectory,
-      options
+      options,
     ).configuration;
     templatePaths = listComponentTemplates(kitDirectory);
   } catch (error) {
@@ -1112,22 +1863,106 @@ export async function diagnoseKit(
       warnings: [],
     };
   }
+  // A kit delivered in several stylings is diagnosed once per styling, each
+  // line named with its styling.
+  const deliveries = stylingDeliveriesOf(resolvedConfiguration);
+  // The templates as authored, loaded once: what fails here is reported
+  // once, whichever styling it would have been built for.
+  const loading = createDiagnosticLog();
+  const authored = await loadTemplates(kitDirectory, templatePaths, loading);
+  const found: KitDiagnostics = { errors: [], warnings: [] };
+  for (const entry of loading.entries(resolvedConfiguration.targets)) {
+    (entry.severity === "error" ? found.errors : found.warnings).push(
+      entry.line,
+    );
+  }
+  if (deliveries.length === 0) {
+    const whole = await diagnoseStyling(
+      kitDirectory,
+      resolvedConfiguration,
+      authored,
+    );
+    return {
+      errors: [...found.errors, ...whole.errors],
+      warnings: [...found.warnings, ...whole.warnings],
+    };
+  }
+  for (const delivery of deliveries) {
+    const each = await diagnoseStyling(
+      kitDirectory,
+      delivery.configuration,
+      authored,
+      delivery.distDirectory,
+      // What the styling leaves out is not rendered, a compound's parts
+      // with their root.
+      stylingSelection(delivery, "scaffold-ui-kit").select,
+      stylesheetStylingOf(delivery),
+    );
+    found.errors.push(
+      ...each.errors.map((line) => `${delivery.name}: ${line}`),
+    );
+    found.warnings.push(
+      ...each.warnings.map((line) => `${delivery.name}: ${line}`),
+    );
+  }
+  return found;
+}
+
+/**
+ * Diagnoses a kit's templates under one configuration: the kit's own, or
+ * one styling's of a kit delivered in several, built into its directory.
+ */
+async function diagnoseStyling(
+  kitDirectory: string,
+  configuration: KitConfiguration,
+  authored: LoadedTemplates,
+  distDirectory = "dist",
+  select: (templates: LoadedTemplate[]) => LoadedTemplate[] = (templates) =>
+    templates,
+  stylesheetStyling?: SiblingStylesheetOptions["stylesheetStyling"],
+): Promise<KitDiagnostics> {
   const loadPaths = (configuration.loadPaths ?? []).map((path) =>
-    join(kitDirectory, path)
+    join(kitDirectory, path),
   );
   const sassImporters = kitSassImporters(
     kitDirectory,
     Object.entries(configuration.packages ?? {}).map(([, entry]) =>
-      resolve(kitDirectory, entry.directory)
-    )
+      resolve(kitDirectory, entry.directory),
+    ),
   );
+  let loadedExtensions: LoadedExtensionOptions;
+  try {
+    loadedExtensions = {
+      tailwindCompiler: await loadKitTailwindCompiler(
+        kitDirectory,
+        configuration,
+      ),
+    };
+  } catch (error) {
+    return {
+      errors: [
+        `tailwind.compiler: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+      warnings: [],
+    };
+  }
   const diagnostics = createDiagnosticLog();
   const svelteWarnings = svelteWarningCheckOf(kitDirectory, configuration);
-  const { templates } = await loadTemplates(
-    kitDirectory,
-    templatePaths,
-    diagnostics
+  const loaded = await attachStylesheets(
+    {
+      ...authored,
+      templates: select(authored.templates),
+    },
+    {
+      extensions: stylingExtensionsOf(configuration, loadedExtensions),
+      loadPaths,
+      sassImporters,
+      layered: stylingLayerOf(configuration) !== undefined,
+      stylesheetStyling,
+    },
+    diagnostics,
   );
+  const templates = loaded.templates;
   for (const target of configuration.targets) {
     for (const loaded of templates) {
       try {
@@ -1135,11 +1970,17 @@ export async function diagnoseKit(
           loaded,
           target,
           configuration,
+          loadedExtensions,
           loadPaths,
           sassImporters,
           diagnostics,
           svelteWarnings,
-          targetOutputDirectory(kitDirectory, configuration, target)
+          targetOutputDirectory(
+            kitDirectory,
+            configuration,
+            target,
+            distDirectory,
+          ),
         );
       } catch (error) {
         diagnostics.recordError(loaded.label, error, target);
@@ -1149,10 +1990,10 @@ export async function diagnoseKit(
   const entries = diagnostics.entries(configuration.targets);
   return {
     errors: entries
-      .filter((entry) => entry.severity === 'error')
+      .filter((entry) => entry.severity === "error")
       .map((entry) => entry.line),
     warnings: entries
-      .filter((entry) => entry.severity === 'warning')
+      .filter((entry) => entry.severity === "warning")
       .map((entry) => entry.line),
   };
 }
@@ -1164,18 +2005,30 @@ export async function diagnoseKit(
  */
 function linkPages(
   linkedPages: LinkedPages,
-  stylesheetLinks: Map<string, string>
+  stylesheetLinks: Map<string, string>,
+  baseKey: string | undefined,
+  dependenciesOf: (name: string) => string[],
 ): void {
   for (const page of linkedPages.pages) {
-    const specifier = stylesheetLinks.get(page.slice(0, -extname(page).length));
-    if (specifier === undefined) {
+    const name = page.slice(0, -extname(page).length);
+    // The base stylesheet, the sheets of what it depends on, then its own:
+    // one run of links, as a linked page writes them.
+    const hrefs = [
+      ...(baseKey === undefined ? [] : [baseKey]),
+      ...dependenciesOf(basename(name)),
+      name,
+    ]
+      .map((key) => stylesheetLinks.get(key))
+      .filter((specifier): specifier is string => specifier !== undefined)
+      .map((specifier) => specifier.replace(/^\.\//, ""));
+    if (hrefs.length === 0) {
       continue;
     }
     const pagePath = join(linkedPages.targetDirectory, page);
-    const href = specifier.replace(/^\.\//, '');
+    const links = hrefs.map((href) => `<link rel="stylesheet" href="${href}">`);
     writeFileSync(
       pagePath,
-      `<link rel="stylesheet" href="${href}">\n\n${readFileSync(pagePath, 'utf8')}`
+      `${links.join("\n")}\n\n${readFileSync(pagePath, "utf8")}`,
     );
   }
 }
@@ -1191,22 +2044,33 @@ function writeLinks(
   kitDirectory: string,
   { target, targetDirectory, modules, failedComponents, kept }: LinkedTarget,
   stylesheetLinks: Map<string, string>,
-  writtenPaths: Set<string>
+  writtenPaths: Set<string>,
+  distDirectory = "dist",
+  preceding?: {
+    baseKey: string | undefined;
+    dependenciesOf: (name: string) => string[];
+  },
 ): StylesheetLinkOutput[] {
   const links = writeStylesheetLinks({
     target,
     targetDirectory,
     modules,
     stylesheetLinks,
+    ...(preceding === undefined
+      ? {}
+      : {
+          baseKey: preceding.baseKey,
+          dependenciesOf: preceding.dependenciesOf,
+        }),
   });
   for (const writtenPath of links.writtenPaths) {
     writtenPaths.add(writtenPath);
     console.log(`wrote ${relative(kitDirectory, writtenPath)}`);
   }
   for (const warning of links.warnings) {
-    console.error(`dist/${target}/${warning}`);
+    console.error(`${distDirectory}/${target}/${warning}`);
   }
-  const linkedBarrel = join(targetDirectory, 'index.ts');
+  const linkedBarrel = join(targetDirectory, "index.ts");
   writeBarrel(
     kitDirectory,
     linkedBarrel,
@@ -1217,14 +2081,14 @@ function writeLinks(
         barrelEntry(
           target,
           output.name,
-          `./${output.path.replace(/\.ts$/, '')}`
-        )
+          `./${output.path.replace(/\.ts$/, "")}`,
+        ),
       ),
       failedComponents,
-      kept
-    )
+      kept,
+    ),
   );
-  const unlinkedBarrel = join(targetDirectory, UNLINKED_DIRECTORY, 'index.ts');
+  const unlinkedBarrel = join(targetDirectory, UNLINKED_DIRECTORY, "index.ts");
   writeBarrel(
     kitDirectory,
     unlinkedBarrel,
@@ -1235,12 +2099,12 @@ function writeLinks(
         barrelEntry(
           target,
           basename(modulePath, extname(modulePath)),
-          `../${moduleSpecifier(target, modulePath)}`
-        )
+          `../${moduleSpecifier(target, modulePath)}`,
+        ),
       ),
       failedComponents,
-      kept
-    )
+      kept,
+    ),
   );
   return links.linked;
 }
@@ -1251,8 +2115,8 @@ function specifierOf(line: string): string | undefined {
 }
 
 /**
- * An index's entries - a barrel's `export` entries or `_index.scss`'s
- * `@use` lines - followed by the last build's entries for the components
+ * An index's entries - a barrel's `export` entries, `_index.scss`'s
+ * `@use` lines or `_index.css`'s `@import` lines - followed by the last build's entries for the components
  * that failed this time, from the index on disk. A failed build removes
  * nothing, so a failed component's last good files stay; its entry stays
  * beside them, so what imports it through the index still resolves. An
@@ -1270,23 +2134,23 @@ function withLastEntries(
   indexPath: string,
   entries: string[],
   failedComponents: ReadonlySet<string>,
-  kept: Set<string>
+  kept: Set<string>,
 ): string[] {
   if (failedComponents.size === 0 || !existsSync(indexPath)) {
     return entries;
   }
   const current = new Set(
-    entries.flatMap((entry) => entry.split('\n').map(specifierOf))
+    entries.flatMap((entry) => entry.split("\n").map(specifierOf)),
   );
   const keptLines = new Map<string, string[]>();
-  for (const line of readFileSync(indexPath, 'utf8').split('\n')) {
+  for (const line of readFileSync(indexPath, "utf8").split("\n")) {
     const specifier = specifierOf(line);
     if (specifier === undefined || current.has(specifier)) {
       continue;
     }
-    const name = basename(specifier).split('.')[0];
+    const name = basename(specifier).split(".")[0];
     const exists = importedFiles(indexPath, specifier).some((file) =>
-      existsSync(file)
+      existsSync(file),
     );
     if (!failedComponents.has(name) || !exists) {
       continue;
@@ -1296,24 +2160,24 @@ function withLastEntries(
   }
   return [
     ...entries,
-    ...[...keptLines.values()].map((lines) => lines.join('\n')),
+    ...[...keptLines.values()].map((lines) => lines.join("\n")),
   ];
 }
 
 /**
  * The files an index entry's specifier can resolve to, the ones the index
  * actually imports: for `_index.scss` the sheet or its `_`-prefixed
- * partial; for a barrel the module itself - the file named, when the
+ * partial; for `_index.css` the sheet named; for a barrel the module itself - the file named, when the
  * specifier carries an extension (`.vue`, `.svelte`), else its `.tsx` or
  * `.ts` - never a stylesheet of the same name.
  */
 function importedFiles(indexPath: string, specifier: string): string[] {
   const file = join(dirname(indexPath), specifier);
-  if (extname(indexPath) === '.scss') {
-    const stem = file.endsWith('.scss') ? file.slice(0, -'.scss'.length) : file;
+  if (extname(indexPath) === ".scss") {
+    const stem = file.endsWith(".scss") ? file.slice(0, -".scss".length) : file;
     return [`${stem}.scss`, join(dirname(stem), `_${basename(stem)}.scss`)];
   }
-  return extname(specifier) === '' ? [`${file}.tsx`, `${file}.ts`] : [file];
+  return extname(specifier) === "" ? [`${file}.tsx`, `${file}.ts`] : [file];
 }
 
 /**
@@ -1324,13 +2188,13 @@ function importedFiles(indexPath: string, specifier: string): string[] {
  * @returns The layer, or `undefined` when the kit configures none.
  */
 function stylingLayerOf(
-  configuration: KitConfiguration
+  configuration: KitConfiguration,
 ): StyleLayer | undefined {
   const layer = configuration.stylingLayer;
   if (layer === undefined) {
     return undefined;
   }
-  return typeof layer === 'string' ? { name: layer } : layer;
+  return typeof layer === "string" ? { name: layer } : layer;
 }
 
 /**
@@ -1340,9 +2204,9 @@ function stylingLayerOf(
  */
 function componentModuleOf(
   target: TargetName,
-  files: Array<{ path: string }>
+  files: Array<{ path: string }>,
 ): string | undefined {
-  if (target === 'html') {
+  if (target === "html") {
     return undefined;
   }
   const extension = componentFileExtensions[target];
@@ -1359,19 +2223,26 @@ function componentModuleOf(
  *   forward slashes.
  * @param writesLinks - Whether this build writes the linked modules.
  * @param writesStylesheetIndex - Whether this build writes the target's
- *   `_index.scss` into the target directory.
+ *   stylesheet index of the sheets of an extension into the target
+ *   directory.
  * @returns A description of the file the build writes there, or `undefined`
  *   when the path is free.
  */
 function reservedOutputPath(
   relativePath: string,
   writesLinks: boolean,
-  writesStylesheetIndex: boolean
+  writesStylesheetIndex: (extension: IndexedExtension) => boolean,
 ): string | undefined {
-  if (relativePath === 'index.ts') {
+  if (relativePath === "index.ts") {
     return "the target's index";
   }
-  if (writesStylesheetIndex && relativePath === STYLESHEET_INDEX_FILE) {
+  if (
+    indexedExtensions.some(
+      (extension) =>
+        writesStylesheetIndex(extension) &&
+        relativePath === STYLESHEET_INDEX_FILES[extension],
+    )
+  ) {
     return "the target's stylesheet index";
   }
   if (writesLinks) {
@@ -1379,7 +2250,7 @@ function reservedOutputPath(
       return "the target's unlinked index";
     }
     if (relativePath.startsWith(`${LINKED_DIRECTORY}/`)) {
-      return 'the linked modules';
+      return "the linked modules";
     }
   }
   return undefined;
@@ -1406,17 +2277,18 @@ function groupedByDirectory(keys: string[]): Map<string, string[]> {
 function targetOutputDirectory(
   kitDirectory: string,
   configuration: KitConfiguration,
-  target: TargetName
+  target: TargetName,
+  distDirectory = "dist",
 ): string {
   const entry =
-    target === 'html' ? undefined : configuration.packages?.[target];
+    target === "html" ? undefined : configuration.packages?.[target];
   return entry === undefined
-    ? `dist/${target}`
+    ? `${distDirectory}/${target}`
     : normalizeRelativePath(
         relative(
           kitDirectory,
-          join(resolve(kitDirectory, entry.directory), 'dist')
-        )
+          join(resolve(kitDirectory, entry.directory), "dist"),
+        ),
       );
 }
 
@@ -1427,8 +2299,8 @@ function targetOutputDirectory(
  */
 function isDriverModule(target: TargetName, relativePath: string): boolean {
   return (
-    target !== 'html' &&
-    dirname(relativePath) === '.' &&
+    target !== "html" &&
+    dirname(relativePath) === "." &&
     extname(relativePath) === componentFileExtensions[target]
   );
 }
@@ -1452,9 +2324,9 @@ function isDriverModule(target: TargetName, relativePath: string): boolean {
 function barrelEntry(
   target: ScriptedTargetName,
   name: string,
-  specifier: string
+  specifier: string,
 ): string {
-  return target === 'react'
+  return target === "react"
     ? `export * from '${specifier}';`
     : `export { default as ${name} } from '${specifier}';\nexport * from '${specifier}';`;
 }
@@ -1464,82 +2336,179 @@ function writeBarrel(
   kitDirectory: string,
   barrelPath: string,
   writtenPaths: Set<string>,
-  entries: string[]
+  entries: string[],
 ): void {
   mkdirSync(dirname(barrelPath), { recursive: true });
-  writeFileSync(barrelPath, `${entries.join('\n')}\n`);
+  writeFileSync(barrelPath, `${entries.join("\n")}\n`);
   writtenPaths.add(barrelPath);
   console.log(`wrote ${relative(kitDirectory, barrelPath)}`);
 }
 
-/** The generated index of a target's SCSS component sheets. */
-const STYLESHEET_INDEX_FILE = '_index.scss';
+/**
+ * The generated index of a target's component sheets, by the language of the
+ * sheets it gathers: an SCSS kit's sheets are `@use`d by `_index.scss`, a CSS
+ * kit's `@import`ed by `_index.css`. The leading underscore keeps each clear
+ * of every component's file name.
+ */
+const STYLESHEET_INDEX_FILES = {
+  ".scss": "_index.scss",
+  ".css": "_index.css",
+} as const;
+
+/** The language of the sheets a stylesheet index gathers, by extension. */
+type IndexedExtension = keyof typeof STYLESHEET_INDEX_FILES;
+
+/** Every extension a stylesheet index is written for. */
+const indexedExtensions = Object.keys(
+  STYLESHEET_INDEX_FILES,
+) as IndexedExtension[];
 
 /**
- * Writes `_index.scss` beside a target's SCSS component sheets: a sorted
- * `@use` of every one, so a kit's own stylesheet takes them all with
- * `@use "<path to dist>/<target>"` (Sass resolves a directory to its
- * `_index.scss`). Each sheet carries its own layer, so the index wraps
- * nothing; the leading underscore keeps it clear of every component's file
- * name. Nothing is written for a target with no SCSS sheets.
+ * Writes the index of a target's component sheets beside them, for each
+ * language among them. `_index.scss` is a `@use` of every SCSS sheet, so a
+ * kit's own stylesheet takes them all with `@use "<path to dist>/<target>"`
+ * (Sass resolves a directory to its `_index.scss`). `_index.css` is an
+ * `@import` of every CSS sheet, so a page without a build links them all
+ * with one `<link>`, and a bundler inlines them in the same order. Each
+ * index takes the sheets in cascade order, as a page links them: the kit's
+ * base stylesheet first, when it is in the index's language, then each
+ * component after the components it renders and the ones it declares
+ * stylesheet dependencies on, alphabetical order deciding the rest. Each sheet carries its own layer, so
+ * neither index wraps anything; under a `stylingLayer` with an `order`,
+ * `_index.css` states the order ahead of its imports, where the CSS grammar
+ * allows a layer statement, so the order holds before any sheet loads.
+ * Nothing is written for a language with no sheets.
  *
  * A kit built into packages writes each target's index into the styles
- * package, beside the sheets that differ for the target, `@use`-ing the
- * sheets every target shares from their directory.
+ * package, beside the sheets that differ for the target, naming the sheets
+ * every target shares from their directory.
  *
  * @param kitDirectory - The kit root, for the log line.
  * @param indexDirectory - The directory the index is written into.
  * @param stylesheets - The stylesheets the target emitted, absolute.
  * @param writtenPaths - The build's written files, the index joining them.
+ * @param layerOrder - The kit's declared layer order, if any.
  */
 function writeStylesheetIndex(
   kitDirectory: string,
   indexDirectory: string,
   stylesheets: string[],
-  writtenPaths: Set<string>
+  writtenPaths: Set<string>,
+  layerOrder: readonly string[] | undefined,
+  ordering?: IndexOrdering,
 ): void {
-  const sheets = stylesheets
-    .filter((path) => extname(path) === '.scss')
-    .map((path) => indexSpecifier(indexDirectory, path))
-    .sort();
-  if (sheets.length === 0) {
-    return;
+  for (const extension of indexedExtensions) {
+    const componentSheets = inCascadeOrder(
+      [
+        ...new Set(
+          stylesheets
+            .filter((path) => extname(path) === extension)
+            .map((path) => indexSpecifier(indexDirectory, path, extension)),
+        ),
+      ],
+      ordering?.graph,
+    );
+    const base = ordering?.baseStylesheet;
+    const sheets =
+      componentSheets.length > 0 &&
+      base !== undefined &&
+      extname(base) === extension
+        ? [indexSpecifier(indexDirectory, base, extension), ...componentSheets]
+        : componentSheets;
+    if (sheets.length === 0) {
+      continue;
+    }
+    const lines =
+      extension === ".scss"
+        ? [
+            "// Generated by scaffold-ui-kit build - do not edit.",
+            "// Every component stylesheet of this target, for a stylesheet that takes them all.",
+            "",
+            // The namespace only has to be unique; nothing reads the
+            // sheets' members.
+            ...sheets.map(
+              (sheet) =>
+                `@use "${sheet}" as ${sheet
+                  .replace(/^(\.\.?\/)+/, "")
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")};`,
+            ),
+          ]
+        : [
+            "/* Generated by scaffold-ui-kit build - do not edit.",
+            " * Every component stylesheet of this target, for a page that links them all. */",
+            "",
+            ...(layerOrder !== undefined && layerOrder.length > 0
+              ? [`@layer ${layerOrder.join(", ")};`]
+              : []),
+            ...sheets.map((sheet) => `@import "${sheet}";`),
+          ];
+    const indexPath = join(indexDirectory, STYLESHEET_INDEX_FILES[extension]);
+    mkdirSync(indexDirectory, { recursive: true });
+    writeFileSync(indexPath, [...lines, ""].join("\n"));
+    writtenPaths.add(indexPath);
+    console.log(`wrote ${relative(kitDirectory, indexPath)}`);
   }
-  // The namespace only has to be unique; nothing reads the sheets' members.
-  const uses = sheets.map(
-    (sheet) =>
-      `@use "${sheet}" as ${sheet
-        .replace(/^(\.\.?\/)+/, '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')};`
-  );
-  const indexPath = join(indexDirectory, STYLESHEET_INDEX_FILE);
-  mkdirSync(indexDirectory, { recursive: true });
-  writeFileSync(
-    indexPath,
-    [
-      '// Generated by scaffold-ui-kit build - do not edit.',
-      '// Every component stylesheet of this target, for a stylesheet that takes them all.',
-      '',
-      ...uses,
-      '',
-    ].join('\n')
-  );
-  writtenPaths.add(indexPath);
-  console.log(`wrote ${relative(kitDirectory, indexPath)}`);
 }
 
-/** A stylesheet's `@use` specifier from an index's directory, without `.scss`. */
-function indexSpecifier(indexDirectory: string, sheetPath: string): string {
-  const specifier = normalizeRelativePath(
-    relative(indexDirectory, sheetPath)
-  ).slice(0, -'.scss'.length);
-  return specifier.startsWith('.') ? specifier : `./${specifier}`;
+/** What a stylesheet index orders its sheets by. */
+interface IndexOrdering {
+  /** What each component's stylesheets depend on. */
+  graph: StylesheetGraph;
+  /**
+   * The kit's base stylesheet, absolute, when the index can reach it from
+   * where it lies.
+   */
+  baseStylesheet?: string;
 }
 
 /**
- * Writes a target's `_index.scss`, keeping the last build's entry for each
- * component that failed this time, as the barrels keep its module.
+ * An index's component sheet specifiers in cascade order: each component
+ * after the components it renders and declares, by the component a sheet's
+ * file is named after, and alphabetical order deciding the rest. Without a
+ * graph, alphabetical alone.
+ */
+function inCascadeOrder(
+  specifiers: string[],
+  graph: StylesheetGraph | undefined,
+): string[] {
+  const sorted = [...specifiers].sort();
+  if (graph === undefined) {
+    return sorted;
+  }
+  const componentOf = (specifier: string): string =>
+    posix.basename(specifier).split(".")[0];
+  const order = cascadeOrderOf([...new Set(sorted.map(componentOf))], graph);
+  const position = new Map(order.map((name, index) => [name, index]));
+  return sorted.sort(
+    (left, right) =>
+      position.get(componentOf(left))! - position.get(componentOf(right))! ||
+      (left < right ? -1 : left > right ? 1 : 0),
+  );
+}
+
+/**
+ * A stylesheet's specifier from an index's directory: without `.scss` in
+ * `_index.scss`, with `.css` in `_index.css`.
+ */
+function indexSpecifier(
+  indexDirectory: string,
+  sheetPath: string,
+  extension: IndexedExtension,
+): string {
+  const relativePath = normalizeRelativePath(
+    relative(indexDirectory, sheetPath),
+  );
+  const specifier =
+    extension === ".scss"
+      ? relativePath.slice(0, -".scss".length)
+      : relativePath;
+  return specifier.startsWith(".") ? specifier : `./${specifier}`;
+}
+
+/**
+ * Writes a target's stylesheet indexes, keeping the last build's entry for
+ * each component that failed this time, as the barrels keep its module.
  */
 function writeIndexOf(
   kitDirectory: string,
@@ -1547,20 +2516,34 @@ function writeIndexOf(
   stylesheets: string[],
   failedComponents: ReadonlySet<string>,
   kept: Set<string>,
-  writtenPaths: Set<string>
+  writtenPaths: Set<string>,
+  layerOrder: readonly string[] | undefined,
+  ordering?: IndexOrdering,
 ): void {
-  const indexPath = join(indexDirectory, STYLESHEET_INDEX_FILE);
-  const ownUses = stylesheets
-    .filter((path) => extname(path) === '.scss')
-    .map((path) => `@use "${indexSpecifier(indexDirectory, path)}"`);
-  const keptSheets = withLastEntries(indexPath, ownUses, failedComponents, kept)
-    .slice(ownUses.length)
-    .map((line) => join(indexDirectory, `${specifierOf(line)}.scss`));
+  const keptSheets = indexedExtensions.flatMap((extension) => {
+    const indexPath = join(indexDirectory, STYLESHEET_INDEX_FILES[extension]);
+    const ownEntries = stylesheets
+      .filter((path) => extname(path) === extension)
+      .map(
+        (path) =>
+          `${extension === ".scss" ? "@use" : "@import"} "${indexSpecifier(indexDirectory, path, extension)}"`,
+      );
+    return withLastEntries(indexPath, ownEntries, failedComponents, kept)
+      .slice(ownEntries.length)
+      .map((line) =>
+        join(
+          indexDirectory,
+          `${specifierOf(line)}${extension === ".scss" ? ".scss" : ""}`,
+        ),
+      );
+  });
   writeStylesheetIndex(
     kitDirectory,
     indexDirectory,
     [...stylesheets, ...keptSheets],
-    writtenPaths
+    writtenPaths,
+    layerOrder,
+    ordering,
   );
 }
 
@@ -1581,7 +2564,8 @@ interface PackagedStylesheets {
  * the compiled stylesheet directory beside its compiled CSS; one that
  * differs between targets is written to the target's own directory,
  * `dist/<target>/`, where its compiled CSS goes too. Each target's
- * `_index.scss` is written into its own directory, and the layer order
+ * stylesheet index (`_index.scss` or `_index.css`) is written into its own
+ * directory, and the layer order
  * module, when the sheets load one, into every directory an SCSS sheet is
  * written to.
  *
@@ -1598,15 +2582,16 @@ function placeStylesheets(
   layerOrderModule?: {
     content: string;
     write: (target: TargetName, directory: string, content: string) => void;
-  }
+  },
+  ordering?: IndexOrdering,
 ): TargetStylesheets[] {
   const sharedDirectory = join(
     layout.styles.directory,
     configuration.compiledStylesheetDirectory ??
-      defaultCompiledStylesheetDirectory
+      defaultCompiledStylesheetDirectory,
   );
   const ownDirectoryOf = (target: TargetName): string =>
-    join(layout.styles.directory, 'dist', target);
+    join(layout.styles.directory, "dist", target);
   const sources = new Map<TargetName, Map<string, string>>();
   for (const [sheet, perTarget] of emittedSheets) {
     const shared = new Set(perTarget.values()).size === 1;
@@ -1619,19 +2604,19 @@ function placeStylesheets(
         writeFileSync(destination, content);
         writtenPaths.add(destination);
         console.log(
-          `wrote ${normalizeRelativePath(relative(kitDirectory, destination))}`
+          `wrote ${normalizeRelativePath(relative(kitDirectory, destination))}`,
         );
       }
       sources.set(
         target,
-        (sources.get(target) ?? new Map()).set(sheet, destination)
+        (sources.get(target) ?? new Map()).set(sheet, destination),
       );
       // An SCSS sheet loads the order module from its own directory.
-      if (layerOrderModule !== undefined && extname(sheet) === '.scss') {
+      if (layerOrderModule !== undefined && extname(sheet) === ".scss") {
         layerOrderModule.write(
           target,
           dirname(destination),
-          layerOrderModule.content
+          layerOrderModule.content,
         );
       }
     }
@@ -1643,11 +2628,13 @@ function placeStylesheets(
       ownDirectoryOf(entry.target),
       entry.stylesheets.map(
         (sheet) =>
-          targetSources.get(sheet) ?? join(entry.targetDirectory, sheet)
+          targetSources.get(sheet) ?? join(entry.targetDirectory, sheet),
       ),
       entry.failedComponents,
       entry.kept,
-      writtenPaths
+      writtenPaths,
+      stylingLayerOf(configuration)?.order,
+      ordering,
     );
     return {
       target: entry.target,
@@ -1666,7 +2653,7 @@ function placeStylesheets(
 function packageImportsOf(
   kitDirectory: string,
   packageDirectory: string,
-  writtenPaths: Set<string>
+  writtenPaths: Set<string>,
 ): Map<string, string> {
   const imports = new Map<string, string>();
   for (const path of [...writtenPaths].sort()) {
@@ -1688,25 +2675,25 @@ function packageImportsOf(
 
 /** What a relative specifier may leave off, as a bundler fills it in. */
 const impliedImportEndings = [
-  '.ts',
-  '.tsx',
-  '.d.ts',
-  '.mts',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.vue',
-  '.svelte',
-  '.json',
-  '.css',
-  '.scss',
-  '.sass',
-  '/index.ts',
-  '/index.tsx',
-  '/index.d.ts',
-  '/index.mts',
-  '/index.js',
-  '/index.jsx',
+  ".ts",
+  ".tsx",
+  ".d.ts",
+  ".mts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".vue",
+  ".svelte",
+  ".json",
+  ".css",
+  ".scss",
+  ".sass",
+  "/index.ts",
+  "/index.tsx",
+  "/index.d.ts",
+  "/index.mts",
+  "/index.js",
+  "/index.jsx",
 ];
 
 /**
@@ -1716,7 +2703,7 @@ const impliedImportEndings = [
 function sassPartialForms(location: string): string[] {
   const directory = dirname(location);
   const name = basename(location, extname(location));
-  return ['.scss', '.sass', '.css'].flatMap((extension) => [
+  return [".scss", ".sass", ".css"].flatMap((extension) => [
     join(directory, `_${name}${extension}`),
     join(directory, name, `_index${extension}`),
     join(directory, name, `index${extension}`),
@@ -1762,7 +2749,7 @@ function danglingRelativeImportsOf(input: DanglingImportsInput): string[] {
     if (!existsSync(path) || !statSync(path).isFile()) return false;
     // What the last build wrote is removed after this one, as written.
     const recorded = input.previousRecord.get(
-      normalizeRelativePath(relative(kitDirectory, path))
+      normalizeRelativePath(relative(kitDirectory, path)),
     );
     return recorded === undefined || hashOf(path) !== recorded;
   };
@@ -1778,13 +2765,13 @@ function danglingRelativeImportsOf(input: DanglingImportsInput): string[] {
     const sassSpecifiers = new Set(importsOf(path, { sassOnly: true }));
     for (const specifier of importsOf(path)) {
       if (!/^\.\.?(\/|$)/.test(specifier)) continue;
-      const location = resolve(dirname(path), specifier.replace(/[?#].*$/, ''));
+      const location = resolve(dirname(path), specifier.replace(/[?#].*$/, ""));
       // A TypeScript module may be imported by the name it compiles to.
       const candidates = [
         location,
-        location.replace(/\.(m?)js(x?)$/, '.$1ts$2'),
-        location.replace(/\.js$/, '.tsx'),
-        location.replace(/\.js$/, '.d.ts'),
+        location.replace(/\.(m?)js(x?)$/, ".$1ts$2"),
+        location.replace(/\.js$/, ".tsx"),
+        location.replace(/\.js$/, ".d.ts"),
         ...impliedImportEndings.map((ending) => `${location}${ending}`),
         ...(sassSpecifiers.has(specifier) ? sassPartialForms(location) : []),
       ];
@@ -1799,19 +2786,19 @@ function danglingRelativeImportsOf(input: DanglingImportsInput): string[] {
                 withoutExtension(sheet) ===
                 withoutExtension(
                   normalizeRelativePath(
-                    relative(stylesheets.targetDirectory, location)
-                  )
-                )
+                    relative(stylesheets.targetDirectory, location),
+                  ),
+                ),
             )?.[1];
       if (moved === undefined) {
         errors.push(
-          `${importer}: error: imports '${specifier}', which leads to no file in the package ${targetPackage.name}, and a package is published alone; point it at a file the package holds, or import it from a package by name`
+          `${importer}: error: imports '${specifier}', which leads to no file in the package ${targetPackage.name}, and a package is published alone; point it at a file the package holds, or import it from a package by name`,
         );
         continue;
       }
-      if (input.stylesheetLink === 'both') {
+      if (input.stylesheetLink === "both") {
         errors.push(
-          `${importer}: error: imports '${specifier}', a stylesheet the build writes into the styles package ${layout.styles.name}, so nothing is there to import; remove the import, as the linked module brings the stylesheet`
+          `${importer}: error: imports '${specifier}', a stylesheet the build writes into the styles package ${layout.styles.name}, so nothing is there to import; remove the import, as the linked module brings the stylesheet`,
         );
         continue;
       }
@@ -1821,12 +2808,12 @@ function danglingRelativeImportsOf(input: DanglingImportsInput): string[] {
         normalizeRelativePath(
           relative(
             layout.styles.directory,
-            `${withoutExtension(moved)}${extname(location)}`
-          )
-        )
+            `${withoutExtension(moved)}${extname(location)}`,
+          ),
+        ),
       );
       errors.push(
-        `${importer}: error: imports '${specifier}', a stylesheet the build writes into the styles package ${layout.styles.name}, so nothing is there to import; remove the import, or ${published === undefined ? 'add an export of the styles package that reaches it and import it by that' : `import it as '${published}'`}`
+        `${importer}: error: imports '${specifier}', a stylesheet the build writes into the styles package ${layout.styles.name}, so nothing is there to import; remove the import, or ${published === undefined ? "add an export of the styles package that reaches it and import it by that" : `import it as '${published}'`}`,
       );
     }
   }
@@ -1838,5 +2825,5 @@ function danglingRelativeImportsOf(input: DanglingImportsInput): string[] {
  * compare equal regardless of the platform's path separator.
  */
 function normalizeRelativePath(path: string): string {
-  return path.split(sep).join('/');
+  return path.split(sep).join("/");
 }

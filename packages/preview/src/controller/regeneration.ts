@@ -3,7 +3,7 @@
 // a static build has no endpoint, so a controller created without a transport
 // reports regeneration as unavailable. Browser-safe.
 
-import type { JsonValue, SlotPlan, StoryAround } from '../lib/types.js';
+import type { JsonValue, SlotPlan, StoryAround } from "../lib/types.js";
 
 /** The scratch story to regenerate: the root component, its props and its slot content. */
 export interface RegenerationPayload {
@@ -15,6 +15,9 @@ export interface RegenerationPayload {
   slots?: SlotPlan;
   /** The content beside the root, as its siblings: `before` and `after` it. */
   around?: StoryAround;
+  /** For a kit delivered in several stylings, the styling whose scratch
+   *  story to write, when it is not the one the preview opens on. */
+  styling?: string;
 }
 
 /**
@@ -23,11 +26,11 @@ export interface RegenerationPayload {
  * controller reports the rejection's message.
  */
 export type RegenerationTransport = (
-  payload: RegenerationPayload
+  payload: RegenerationPayload,
 ) => Promise<void>;
 
 /** The path the preview's development server answers regeneration requests on. */
-export const REGENERATION_ENDPOINT = '/__preview_regenerate';
+export const REGENERATION_ENDPOINT = "/__preview_regenerate";
 
 /**
  * A transport that POSTs the payload as JSON to the development server's
@@ -40,15 +43,15 @@ export const REGENERATION_ENDPOINT = '/__preview_regenerate';
  */
 export function createFetchRegenerationTransport(
   endpoint: string = REGENERATION_ENDPOINT,
-  fetchImplementation: typeof fetch = (...parameters) => fetch(...parameters)
+  fetchImplementation: typeof fetch = (...parameters) => fetch(...parameters),
 ): RegenerationTransport {
   return async (payload) => {
     const response = await fetchImplementation(endpoint, {
-      method: 'POST',
+      method: "POST",
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
-      const text = await response.text().catch(() => '');
+      const text = await response.text().catch(() => "");
       throw new Error(text || `HTTP ${response.status}`);
     }
   };

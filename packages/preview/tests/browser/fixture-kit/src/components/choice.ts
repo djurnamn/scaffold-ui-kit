@@ -3,44 +3,44 @@
 // `null`, so every pane starts the select at its first option, as the story's
 // code does. Unlisted, so the other tests' navigation is unchanged.
 export default {
-  type: 'component',
-  name: 'Choice',
+  type: "component",
+  name: "Choice",
   props: {
     value: {
-      type: 'string',
+      type: "string",
       bindable: {
-        current: 'selected',
-        setter: 'setValue',
-        defaultProp: 'defaultValue',
-        changeProp: 'onValueChange',
+        current: "selected",
+        setter: "setValue",
+        defaultProp: "defaultValue",
+        changeProp: "onValueChange",
       },
     },
-    defaultValue: { type: 'string' },
-    onValueChange: { type: '(value: string) => void' },
+    defaultValue: { type: "string" },
+    onValueChange: { type: "(value: string) => void" },
   },
   script:
-    'function handleChange(event: { target: EventTarget | null }) {\n  setValue((event.target as HTMLSelectElement).value);\n}',
+    "function handleChange(event: { target: EventTarget | null }) {\n  setValue((event.target as HTMLSelectElement).value);\n}",
   children: [
     {
-      type: 'element',
-      tag: 'select',
+      type: "element",
+      tag: "select",
       attributes: {
-        class: ['FixtureChoice'],
-        value: { $expression: 'selected' },
+        class: ["FixtureChoice"],
+        value: { $expression: "selected" },
       },
-      events: [{ name: 'change', handler: 'handleChange' }],
+      events: [{ name: "change", handler: "handleChange" }],
       children: [
         {
-          type: 'element',
-          tag: 'option',
-          attributes: { value: 'first' },
-          children: [{ type: 'text', content: 'First' }],
+          type: "element",
+          tag: "option",
+          attributes: { value: "first" },
+          children: [{ type: "text", content: "First" }],
         },
         {
-          type: 'element',
-          tag: 'option',
-          attributes: { value: 'second' },
-          children: [{ type: 'text', content: 'Second' }],
+          type: "element",
+          tag: "option",
+          attributes: { value: "second" },
+          children: [{ type: "text", content: "Second" }],
         },
       ],
     },

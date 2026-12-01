@@ -27,8 +27,15 @@ export interface StackedCodeRow {
  * @example
  * stackedRowMinimums([4.2, undefined, 30], 10); // [5, 10, 10]
  */
-export function stackedRowMinimums(wanted: readonly (number | undefined)[], least: number): number[] {
-  return wanted.map((cells) => (cells === undefined ? least : Math.max(1, Math.min(least, Math.ceil(cells)))));
+export function stackedRowMinimums(
+  wanted: readonly (number | undefined)[],
+  least: number,
+): number[] {
+  return wanted.map((cells) =>
+    cells === undefined
+      ? least
+      : Math.max(1, Math.min(least, Math.ceil(cells))),
+  );
 }
 
 /**
@@ -64,13 +71,24 @@ export function stackedRowCells({
   code?: StackedCodeRow;
 }): number[] {
   const count = wanted.length;
-  const outputLeast = stackedRowMinimums(wanted, least).reduce((all, cells) => all + cells, 0);
-  const space = Math.max(Math.floor(total), outputLeast + (code ? code.least : 0));
+  const outputLeast = stackedRowMinimums(wanted, least).reduce(
+    (all, cells) => all + cells,
+    0,
+  );
+  const space = Math.max(
+    Math.floor(total),
+    outputLeast + (code ? code.least : 0),
+  );
   const codeCells = code
-    ? Math.max(code.least, Math.min(Math.round((code.share / 100) * space), space - outputLeast))
+    ? Math.max(
+        code.least,
+        Math.min(Math.round((code.share / 100) * space), space - outputLeast),
+      )
     : 0;
   const output = space - codeCells;
-  const wants = wanted.map((cells) => Math.max(1, Math.ceil(cells ?? Number.POSITIVE_INFINITY)));
+  const wants = wanted.map((cells) =>
+    Math.max(1, Math.ceil(cells ?? Number.POSITIVE_INFINITY)),
+  );
   const sum = wants.reduce((all, cells) => all + cells, 0);
   let cells: number[];
   if (sum <= output) {
@@ -86,10 +104,15 @@ export function stackedRowCells({
   // Since the space holds every row's least, a row wanting more than
   // `least` is left at least `least` this way.
   cells = new Array<number>(count).fill(0);
-  const order = wants.map((_, index) => index).sort((first, second) => wants[first] - wants[second]);
+  const order = wants
+    .map((_, index) => index)
+    .sort((first, second) => wants[first] - wants[second]);
   let left = output;
   order.forEach((index, position) => {
-    const share = position === count - 1 ? left : Math.min(wants[index], Math.floor(left / (count - position)));
+    const share =
+      position === count - 1
+        ? left
+        : Math.min(wants[index], Math.floor(left / (count - position)));
     cells[index] = share;
     left -= share;
   });
@@ -112,6 +135,9 @@ export function stackedLeastCells(
   code?: StackedCodeRow,
 ): number {
   const rows = wanted.length + (code ? 1 : 0);
-  const output = stackedRowMinimums(wanted, least).reduce((all, cells) => all + cells, 0);
+  const output = stackedRowMinimums(wanted, least).reduce(
+    (all, cells) => all + cells,
+    0,
+  );
   return output + (code ? code.least : 0) + (rows - 1);
 }

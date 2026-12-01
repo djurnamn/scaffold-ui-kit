@@ -3,13 +3,13 @@ import {
   COLOR_TYPE,
   SIZE_TYPE,
   SIZES,
-  modifiersFor,
+  variantFor,
   part,
   stylesApiProps,
   when,
 } from '../template-helpers/kit';
 
-/** Modeled on Mantine's Radio, as a part of RadioGroup: reads the group's value, name and setter from its context. */
+/** Modeled on Mantine's Radio, as a part of RadioGroup: reads the group's value, name, setter and error state from its context. */
 export default defineTemplate({
   type: 'component',
   name: 'Radio',
@@ -34,7 +34,7 @@ export default defineTemplate({
         "import { RadioGroupContext } from './RadioGroup';",
       ],
       script:
-        'const group = useContext(RadioGroupContext);\nconst isChecked = group.selected === value;\nconst choose = () => group.select(value);',
+        'const group = useContext(RadioGroupContext);\nconst isChecked = group.selected === value;\nconst isInvalid = group.invalid;\nconst choose = () => group.select(value);',
     },
     vue: {
       imports: [
@@ -42,7 +42,7 @@ export default defineTemplate({
         "import { radioGroupKey } from './RadioGroup.vue';",
       ],
       script:
-        'const group = inject(radioGroupKey)!;\nconst isChecked = computed(() => group.selected.value === value);\nconst choose = () => group.select(value);',
+        'const group = inject(radioGroupKey)!;\nconst isChecked = computed(() => group.selected.value === value);\nconst isInvalid = computed(() => group.invalid);\nconst choose = () => group.select(value);',
     },
     svelte: {
       imports: [
@@ -51,7 +51,7 @@ export default defineTemplate({
         "import { radioGroupKey } from './RadioGroup.svelte';",
       ],
       script:
-        'const group = getContext<{ selected: Readable<string>; select: (value: string) => void; readonly name: string }>(radioGroupKey);\nconst selected = group.selected;\nconst isChecked = $derived($selected === value);\nconst choose = () => group.select(value);',
+        'const group = getContext<{ selected: Readable<string>; select: (value: string) => void; readonly name: string; readonly invalid: boolean }>(radioGroupKey);\nconst selected = group.selected;\nconst isChecked = $derived($selected === value);\nconst isInvalid = $derived(group.invalid);\nconst choose = () => group.select(value);',
     },
   },
   children: [
@@ -59,7 +59,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'label',
       passthrough: true,
-      extensions: { bem: { block: 'mk-radio' } },
       attributes: {
         ...part('root', {
           '--radio-size': {
@@ -72,14 +71,14 @@ export default defineTemplate({
           gap: '0.75rem',
           cursor: 'pointer',
           fontSize: 'var(--mk-font-size-sm)',
-          '&.mk-radio--disabled': { cursor: 'not-allowed', opacity: 0.6 },
         }),
       },
-      conditionalAttributes: [
-        ...modifiersFor('mk-radio', 'size', SIZES),
+      variants: [
+        variantFor('size', SIZES),
         {
           condition: 'disabled',
-          attributes: { class: ['mk-radio--disabled'] },
+          modifier: 'disabled',
+          style: { cursor: 'not-allowed', opacity: 0.6 },
         },
       ],
       children: [
@@ -98,7 +97,7 @@ export default defineTemplate({
             ],
             handle: 'routed',
           },
-          extensions: { bem: { element: 'radio' } },
+          naming: { part: 'radio' },
           attributes: {
             type: 'radio',
             name: { $expression: 'group.name' },
@@ -124,17 +123,19 @@ export default defineTemplate({
                 outline: '2px solid var(--radio-color)',
                 outlineOffset: '2px',
               },
-              '.mk-radio-group--error &': {
-                borderColor: 'var(--mk-color-error)',
-              },
+              // A compound of two classes, so the rule outranks `:checked`
+              // as an error should.
+              '&.is-error': { borderColor: 'var(--mk-color-error)' },
             }),
           },
+          // The group's error, read from its context.
+          variants: [{ condition: 'isInvalid', class: 'is-error' }],
           events: [{ name: 'change', handler: 'choose' }],
         },
         when('label', {
           type: 'element',
           tag: 'span',
-          extensions: { bem: { element: 'label' } },
+          naming: { part: 'label' },
           attributes: { ...part('label', {}) },
           children: [{ type: 'text', expression: 'label' }],
         }),

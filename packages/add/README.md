@@ -39,9 +39,9 @@ it again to change your answers; it offers your current settings as the
 defaults. The target's default, with no settings yet, is the one framework
 your `package.json` lists among the kit's targets, or the kit's first target
 when none or several match. `--yes` takes the defaults without asking, and a
-flag sets each answer for a script: `--target`, `--layout`, `--component-pattern`,
-`--stylesheet-pattern`, `--part-pattern`, `--shared <name=path>`,
-`--alias <prefix=alias>` and `--own`. When your package root is above the
+flag sets each answer for a script: `--target`, `--styling`, `--layout`,
+`--component-pattern`, `--stylesheet-pattern`, `--part-pattern`,
+`--shared <name=path>`, `--alias <prefix=alias>` and `--own`. When your package root is above the
 directory you ran it from, `initialize` prints the file's full path and says
 why it went there.
 
@@ -61,6 +61,9 @@ why it went there.
 
 - `target` - `react`, `vue`, `svelte` or `html`, among those the kit is
   built for. `--target` overrides it for one run.
+- `styling` - for a kit delivered in several stylings, the one your copies
+  are made in, by the name the kit gives it. See
+  [A kit with several stylings](#a-kit-with-several-stylings).
 - `layout` - where each piece goes, as a path from your package root.
   `component` places a component, `stylesheet` its stylesheet, `part` a
   compound's part (a dialog's trigger, say), and `shared` each of the kit's
@@ -134,6 +137,46 @@ compiles ahead of what its other modules emit, is copied the same way,
 beside the first copied stylesheet, or beside the first copied Vue or Svelte
 component whose own style block loads it, so your copies compile with your
 own sass as the kit's do.
+
+A copy links the stylesheets its component links ahead of its own, each to
+what you have, in the kit's order and its own last: the kit's base
+stylesheet, which comes with the first copy and is owned as a shared module
+is (see below), and the stylesheets of the components it depends on. A
+copied html page brings the pages it renders and their stylesheets, as a
+module brings the modules it imports, since a page's styles reach it only
+through its links; a part such as `TableTd`, which carries its root's
+classes, brings `Table.css` on every target, and its root's page too on
+html:
+
+```
+added src/components/ui/TableTd.tsx
+added src/components/ui/Table.css
+added src/components/ui/base.css
+```
+
+```tsx
+import './base.css';
+import './Table.css';
+```
+
+A stylesheet you do not own is linked from the package instead
+(`import 'acme-ui/react/Table.css';`), and so is a base stylesheet whose
+shared module you do not own.
+
+These links need `@scaffold-ui-kit/add` 2.4.0 or later. An older one reads
+the same manifest but knows none of them: it copies an html page's links to
+the base stylesheet and to the sheets of what it depends on unchanged,
+pointing into the kit, without the pages and sheets they name, and copies a
+component from a kit that builds it unlinked without them, mostly without a
+warning. The kit's build keeps the kit's dependency on
+`@scaffold-ui-kit/add` at its own version, so run the kit's command after
+installing the kit, and update the two together.
+
+A copied React component imports its stylesheet for its side effect
+(`import './index.css';`). A project that type-checks with
+`noUncheckedSideEffectImports` and has no bundler types declaring
+stylesheets (`vite/client`, Next.js) reports TS2307 there; a `.d.ts` file
+holding `declare module '*.css';` (or `'*.scss'`) settles it.
 
 **Only the stylesheet** (`own: ["stylesheet"]`). The stylesheet is copied,
 and beside it a module that loads it and re-exports the component from the
@@ -344,21 +387,69 @@ non-zero; replace the link with the file it points to and run it again.
 A copy `add` removes when its form changes is removed even as a link: the
 link goes, and the file it points to stays.
 
+## A kit with several stylings
+
+A kit can deliver its components in more than one styling, such as one with
+semantic classes and a stylesheet and one with Tailwind utility classes.
+`add --help` and `add --list` name them, with the components each has; a
+styling may leave a component out, and `add` then says which styling
+offers it.
+
+`initialize` asks which styling you copy in and writes it to your settings
+as `styling`; `--yes` takes the kit's default, and a kit with one styling
+is never asked about. `add --styling <name>` copies in another styling for
+one run. With no styling in your settings and no flag, `add` copies in the
+styling your copies are already in, and writes it to your settings; with no
+copies yet, in the kit's default styling. When your copies are in several
+stylings it asks you to say which. Each styling brings its own files, imports and closing notes: a
+utility styling's note about your Tailwind build is printed only for it.
+
+Every copy records the styling it was made in. `status` shows it beside
+each copy, and `update` brings each copy to what the installed kit writes
+in that same styling, whatever your settings say now and whichever styling
+the kit makes its default later. A copy made before the kit had several
+stylings counts as its default styling, and `update` records that with it.
+When a kit drops a styling, `status` says which copies were made in it and
+`update` leaves them as they are, with the `add` command that copies each
+again in a styling the kit has; settings that still name the dropped
+styling stop `add` with the names to choose from. Changing `styling` in
+your settings therefore moves nothing by itself. To move a copy, add it
+again, with the new styling in your settings or as `--styling`:
+
+```sh
+npx <kit-name> add button --styling utility
+```
+
+The copy is replaced in place when you have not edited it (`--force`
+replaces an edited one), a piece the new styling has no use for, such as
+its stylesheet, is removed, and a piece it adds is copied. While a project
+holds copies of two stylings, `add` names the ones made in the other
+styling and the command that moves them.
+
 ## Options
 
 - `add [component...]` - by name in any case or by kebab-case name
   (`text-input` for `TextInput`); asked for when left out.
+- `--styling <name>` - the styling to copy in for this run, for a kit
+  delivered in several.
 - `--target <target>`, `-o, --output-directory <path>`, `--own <list>` - as
   above. An output directory or a layout pattern that leads outside your
   project is refused.
 - `--stylesheet-link component|none` - whether each copied component links
-  its stylesheet. Default `component`; `none` leaves loading the
-  stylesheets to you.
+  its stylesheet, and the base stylesheet and the sheets of what it depends
+  on ahead of it. Default `component`; `none` drops every one of those
+  links and leaves loading the stylesheets to you. A kit built with CSS Modules takes only `component`:
+  each of its components reads its classes from the stylesheet it links,
+  which is copied beside it as `<Name>.module.css`. So does a kit built with
+  vanilla-extract stylesheets, whose components import the `<Name>.css.ts`
+  copied beside them as `./<Name>.css`; your bundler needs a vanilla-extract
+  integration, and `@vanilla-extract/css` installed.
 - `--force` - replace the named components' files, edited or not. Anything
   else that differs stays and is named in the output. A copy that is not where
   this run writes, one made with another `--output-directory` and not in the
   ledger, stays too: pass that directory to replace it.
-- `--list` - the components per target, each compound with its parts.
+- `--list` - the components per target, each compound with its parts; per
+  styling too, for a kit delivered in several.
 
 ## In a kit
 

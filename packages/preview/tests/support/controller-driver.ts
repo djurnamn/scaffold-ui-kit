@@ -5,10 +5,10 @@
 // against the controller as they run against the React host. Where the React
 // driver reads a control off the page, this one reads the state.
 
-import { vi } from 'vitest';
-import manifest from '../fixtures/host/manifest.json';
-import { options as previewOptions } from '../fixtures/host/preview-configuration';
-import { views } from '../fixtures/host/views';
+import { vi } from "vitest";
+import manifest from "../fixtures/host/manifest.json";
+import { options as previewOptions } from "../fixtures/host/preview-configuration";
+import { views } from "../fixtures/host/views";
 import {
   catalogFromManifest,
   createFetchRegenerationTransport,
@@ -18,8 +18,8 @@ import {
   type PreviewController,
   type PreviewState,
   type Step,
-} from '../../src/controller';
-import type { PreviewHostDriver } from './host-driver';
+} from "../../src/controller";
+import type { PreviewHostDriver } from "./host-driver";
 import {
   SCRIPTED_TARGETS,
   installPreviewEnvironment,
@@ -29,7 +29,7 @@ import {
   targetOf,
   type FrameTarget,
   type PreviewEnvironment,
-} from './preview-environment';
+} from "./preview-environment";
 
 /** A shell over the controller alone, mounting the panes it says to show. */
 export function createControllerDriver(): PreviewHostDriver {
@@ -41,12 +41,14 @@ export function createControllerDriver(): PreviewHostDriver {
   let mounted: { target: FrameTarget; unmount: () => void }[] = [];
 
   function current(): PreviewController {
-    if (!controller) throw new Error('the driver is not started');
+    if (!controller) throw new Error("the driver is not started");
     return controller;
   }
 
   function iframes(): HTMLIFrameElement[] {
-    return [...(stage?.querySelectorAll('iframe') ?? [])].filter((iframe) => !isDetached(iframe));
+    return [...(stage?.querySelectorAll("iframe") ?? [])].filter(
+      (iframe) => !isDetached(iframe),
+    );
   }
 
   function iframeFor(target: FrameTarget): HTMLIFrameElement | undefined {
@@ -60,17 +62,19 @@ export function createControllerDriver(): PreviewHostDriver {
     if (reconciling) return;
     reconciling = true;
     try {
-      const desired: FrameTarget[] = state.selection.kind === 'view' ? ['view'] : state.targets.panes;
+      const desired: FrameTarget[] =
+        state.selection.kind === "view" ? ["view"] : state.targets.panes;
       const same =
-        desired.length === mounted.length && desired.every((target, index) => target === mounted[index].target);
+        desired.length === mounted.length &&
+        desired.every((target, index) => target === mounted[index].target);
       if (same) return;
       for (const pane of mounted) pane.unmount();
       mounted = [];
       for (const target of desired) {
-        const element = document.createElement('div');
+        const element = document.createElement("div");
         stage!.appendChild(element);
         const unmountPane =
-          target === 'view'
+          target === "view"
             ? current().frames.mountView(element, state.selection.id)
             : current().frames.mount(element, target);
         mounted.push({
@@ -88,7 +92,7 @@ export function createControllerDriver(): PreviewHostDriver {
 
   function tree() {
     const tree = current().getState().editor.tree;
-    if (!tree) throw new Error('the editor is not open');
+    if (!tree) throw new Error("the editor is not open");
     return tree;
   }
 
@@ -97,17 +101,21 @@ export function createControllerDriver(): PreviewHostDriver {
   function editProps(path: Step[], props: Record<string, unknown>) {
     for (const [name, value] of Object.entries(props)) {
       const node = path.length === 0 ? tree() : nodeAt(tree().slots, path);
-      if (!node || !('props' in node)) throw new Error(`no props at ${JSON.stringify(path)}`);
-      current().editor.setNodeProps(path, { ...node.props, [name]: value === '' ? undefined : value });
+      if (!node || !("props" in node))
+        throw new Error(`no props at ${JSON.stringify(path)}`);
+      current().editor.setNodeProps(path, {
+        ...node.props,
+        [name]: value === "" ? undefined : value,
+      });
     }
   }
 
   return {
     async start(options = {}) {
       environment = installPreviewEnvironment();
-      if (options.url) window.history.replaceState(null, '', options.url);
-      document.body.innerHTML = '';
-      stage = document.createElement('div');
+      if (options.url) window.history.replaceState(null, "", options.url);
+      document.body.innerHTML = "";
+      stage = document.createElement("div");
       document.body.appendChild(stage);
       controller = createPreviewController({
         catalog: catalogFromManifest(manifest as CatalogManifest, views),
@@ -124,12 +132,14 @@ export function createControllerDriver(): PreviewHostDriver {
       mounted = [];
       controller?.dispose();
       controller = undefined;
-      document.body.innerHTML = '';
+      document.body.innerHTML = "";
       await environment?.restore();
     },
 
     messages(target) {
-      return environment!.log.filter((entry) => entry.target === target).map((entry) => entry.message);
+      return environment!.log
+        .filter((entry) => entry.target === target)
+        .map((entry) => entry.message);
     },
     allMessages() {
       return [...environment!.log];
@@ -141,7 +151,7 @@ export function createControllerDriver(): PreviewHostDriver {
       return iframes().map(targetOf);
     },
     frameSource(target) {
-      return iframeFor(target)?.getAttribute('src') ?? undefined;
+      return iframeFor(target)?.getAttribute("src") ?? undefined;
     },
     regenerationRequests() {
       return [...environment!.regeneration];
@@ -152,7 +162,10 @@ export function createControllerDriver(): PreviewHostDriver {
     async storyOptionsOffered() {
       const unavailable = current().getState().unavailableOptions;
       return current()
-        .options.filter((option) => option.scope === 'story' && !unavailable.includes(option.id))
+        .options.filter(
+          (option) =>
+            option.scope === "story" && !unavailable.includes(option.id),
+        )
         .map((option) => option.id);
     },
     // No shell, so no popout to open.
@@ -162,9 +175,12 @@ export function createControllerDriver(): PreviewHostDriver {
       return Object.fromEntries(
         SCRIPTED_TARGETS.map((target) => [
           target,
-          { visible: panes.includes(target), supported: supported.includes(target) },
+          {
+            visible: panes.includes(target),
+            supported: supported.includes(target),
+          },
         ]),
-      ) as ReturnType<PreviewHostDriver['targetToggles']>;
+      ) as ReturnType<PreviewHostDriver["targetToggles"]>;
     },
     editorVisible() {
       return current().getState().editor.open;
@@ -231,10 +247,10 @@ export function createControllerDriver(): PreviewHostDriver {
     async frameReady(target) {
       const iframe = iframeFor(target);
       if (!iframe) throw new Error(`no ${target} frame mounted`);
-      postFromFrame(environment!, iframe, { type: 'preview:ready' });
+      postFromFrame(environment!, iframe, { type: "preview:ready" });
     },
     async sendFromView(message) {
-      postFromFrame(environment!, iframeFor('view'), message);
+      postFromFrame(environment!, iframeFor("view"), message);
     },
     setRegenerationOutcome(next) {
       environment!.setRegenerationOutcome(next);

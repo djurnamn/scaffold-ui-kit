@@ -1,7 +1,7 @@
 {
   "extends": "@scaffold-ui-kit/testing/tsconfig.consumer.json",
   "include": [
-    "dist/react/**/*",
+    "dist/*/react/**/*",
     "tests/consumer-react.tsx"
   ],
   "compilerOptions": {

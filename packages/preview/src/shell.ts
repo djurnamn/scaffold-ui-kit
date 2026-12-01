@@ -7,8 +7,8 @@
 // the behavior. Browser-safe: no node imports, and nothing here holds state
 // of its own.
 
-import type { PreviewCatalog, PreviewController } from './controller/index.js';
-import type { PreviewShellOption } from './options.js';
+import type { PreviewCatalog, PreviewController } from "./controller/index.js";
+import type { PreviewShellOption } from "./options.js";
 
 export {
   childPath,
@@ -34,6 +34,7 @@ export {
   type OpaqueFill,
   type PreviewBinding,
   type PreviewCatalog,
+  type PreviewCatalogStylings,
   type PreviewCatalogView,
   type PreviewComponent,
   type PreviewController,
@@ -64,26 +65,27 @@ export {
   type SortableListAddress,
   type Step,
   type StoryAround,
-} from './controller/index.js';
+} from "./controller/index.js";
 export {
   CONTEXT_OPTION_GROUP,
   KIT_OPTION_GROUP,
   optionGroup,
   optionKind,
   shellOptionId,
+  STYLING_OPTION_ID,
   type OptionChoice,
   type OptionKind,
   type OptionValue,
   type PreviewShellOption,
-} from './options.js';
+} from "./options.js";
 export {
   PREVIEW_SCRIPTED_TARGETS,
   PREVIEW_TARGETS,
   type PreviewContentSize,
   type PreviewScriptedTarget,
   type PreviewTarget,
-} from './protocol.js';
-export type { ViewFramework } from './views.js';
+} from "./protocol.js";
+export type { ViewFramework } from "./views.js";
 
 /** The version of the shell contract this preview serves. */
 export const PREVIEW_SHELL_API_VERSION = 1;

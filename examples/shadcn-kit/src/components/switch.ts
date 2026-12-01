@@ -81,6 +81,7 @@ export default defineTemplate({
               $expression: "isChecked ? 'checked' : 'unchecked'",
             },
           },
+          naming: { part: 'thumb' },
           extensions: {
             tailwind: {
               classes: [

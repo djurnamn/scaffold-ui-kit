@@ -4,22 +4,23 @@
 // story renders to, as html. Read from the same story files the preview renders,
 // so the snippets follow them.
 
-import { REACT_ATTRIBUTE_NAMES } from '@js-template-engine/extension-react';
-import type { ConfigurationLookupOptions } from 'scaffold-ui-kit';
-import { loadPreviewContext, type PreviewContext } from './context.js';
-import { loadKit } from './load.js';
-import { storyOnScenario } from './lib/scenario-story.js';
-import { resolveStory } from './model.js';
-import { declaredAttributes } from './lib/react-spelling.js';
-import { moduleOfSource } from './lib/module-of-source.js';
-import { htmlSource, type HtmlSourceResult } from './emit/html-source.js';
+import { REACT_ATTRIBUTE_NAMES } from "@js-template-engine/extension-react";
+import type { ConfigurationLookupOptions } from "scaffold-ui-kit";
+import { loadPreviewContext, type PreviewContext } from "./context.js";
+import { loadedStylingOf } from "./kit-styling.js";
+import { loadKit } from "./load.js";
+import { storyOnScenario } from "./lib/scenario-story.js";
+import { resolveStory } from "./model.js";
+import { declaredAttributes } from "./lib/react-spelling.js";
+import { moduleOfSource } from "./lib/module-of-source.js";
+import { htmlSource, type HtmlSourceResult } from "./emit/html-source.js";
 import {
   inDeclarationOrder,
   SOURCE_PRINTERS,
   type SourceStory,
-} from './emit/source.js';
-import { exportedTypesOf } from './lib/exported-types.js';
-import { summarizeHtmlWarnings } from './lib/html-warnings.js';
+} from "./emit/source.js";
+import { exportedTypesOf } from "./lib/exported-types.js";
+import { summarizeHtmlWarnings } from "./lib/html-warnings.js";
 import type {
   EnumeratedComponent,
   JsonValue,
@@ -29,10 +30,10 @@ import type {
   StoryAround,
   ResolvedStory,
   Target,
-} from './lib/types.js';
+} from "./lib/types.js";
 
 /** What `storySource` prints: a framework's source, or the rendered markup. */
-export type SourceTarget = Target | 'html';
+export type SourceTarget = Target | "html";
 
 /**
  * What `storySource` returns: the source per target, and, when the `html`
@@ -94,19 +95,20 @@ export interface StorySourceOptions extends ConfigurationLookupOptions {
 export async function storySource(
   kitRoot: string,
   componentName: string,
-  options: StorySourceOptions = {}
+  options: StorySourceOptions = {},
 ): Promise<StorySource> {
   const context = loadPreviewContext(kitRoot, {
     configuration: options.configuration,
     workingDirectory: options.workingDirectory,
+    ...(options.styling === undefined ? {} : { styling: options.styling }),
   });
   const { components } = await loadKit(context);
   const loaded = components.find(
-    (entry) => entry.component.name === componentName
+    (entry) => entry.component.name === componentName,
   );
   if (!loaded) {
     throw new Error(
-      `[preview] no component named ${componentName} in ${kitRoot}`
+      `[preview] no component named ${componentName} in ${kitRoot}`,
     );
   }
   const { component, story } = loaded;
@@ -116,7 +118,7 @@ export async function storySource(
     context.configuration.controlHints ?? {},
     context.configuration.labels,
     context.omitPattern,
-    context.targets
+    context.targets,
   );
 
   let scenarioProps: Record<string, JsonValue> = {};
@@ -125,7 +127,7 @@ export async function storySource(
     scenario = model.scenarios.find((entry) => entry.id === options.scenario);
     if (!scenario) {
       throw new Error(
-        `[preview] ${componentName} has no scenario '${options.scenario}'; it has ${model.scenarios.map((entry) => `'${entry.id}'`).join(', ') || 'none'}`
+        `[preview] ${componentName} has no scenario '${options.scenario}'; it has ${model.scenarios.map((entry) => `'${entry.id}'`).join(", ") || "none"}`,
       );
     }
     scenarioProps = scenario.props ?? {};
@@ -135,16 +137,16 @@ export async function storySource(
     component,
     story,
     storyOnScenario(model, scenario),
-    scenarioProps
+    scenarioProps,
   );
 
   // Each component imports from its source's package entry, as generation does.
   const loadedByName = new Map(
-    components.map((entry) => [entry.component.name, entry])
+    components.map((entry) => [entry.component.name, entry]),
   );
   const defaultModule = context.sources[0].moduleBase;
-  const importsFor = (target: Target): SourceStory['imports'] => {
-    const imports: SourceStory['imports'] = new Map();
+  const importsFor = (target: Target): SourceStory["imports"] => {
+    const imports: SourceStory["imports"] = new Map();
     for (const name of [model.name, ...model.slotComponents]) {
       const entry = loadedByName.get(name);
       imports.set(name, {
@@ -156,7 +158,7 @@ export async function storySource(
           ? {
               declaredAttributes: declaredAttributes(
                 Object.keys(entry.component.props),
-                REACT_ATTRIBUTE_NAMES
+                REACT_ATTRIBUTE_NAMES,
               ),
             }
           : {}),
@@ -173,7 +175,7 @@ export async function storySource(
       components.flatMap((entry) => [
         entry.component.name,
         entry.component.exportName ?? entry.component.name,
-      ])
+      ]),
     );
     // The story's own component first, so its type wins a name another
     // component's module exports too.
@@ -188,14 +190,14 @@ export async function storySource(
           types.set(
             type,
             entry.component.importModule?.[target] ??
-              moduleOfSource(entry.source.moduleBase ?? defaultModule, target)
+              moduleOfSource(entry.source.moduleBase ?? defaultModule, target),
           );
     return types;
   };
 
   // A two-way prop the story gives is controlled: its source binds it.
   const declaredTypes = new Map(
-    model.propTypes.map((propType) => [propType.name, propType.declaredType])
+    model.propTypes.map((propType) => [propType.name, propType.declaredType]),
   );
   const bindings = (model.bindings ?? [])
     .filter((binding) => binding.prop in props)
@@ -204,26 +206,26 @@ export async function storySource(
       return { ...binding, ...(declaredType ? { declaredType } : {}) };
     });
 
-  const requested = options.targets ?? [...model.targets, 'html'];
+  const requested = options.targets ?? [...model.targets, "html"];
   const sources: StorySource = {};
   for (const target of requested) {
-    if (target === 'html') {
+    if (target === "html") {
       const result = await printHtmlSource(
         context,
         components.map((entry) => entry.component),
-        { component, props, children, named, around }
+        { component, props, children, named, around },
       );
       if (result.markup !== undefined) {
         sources.html = result.markup;
         if (result.warnings.length > 0) {
           sources.htmlWarnings = result.warnings;
           console.warn(
-            `[preview] ${htmlWarningLine(componentName, result.warnings)}`
+            `[preview] ${htmlWarningLine(componentName, result.warnings)}`,
           );
         }
       } else {
         console.warn(
-          `[preview] ${componentName} has no html source: it holds ${result.missing.join('; ')}`
+          `[preview] ${componentName} has no html source: it holds ${result.missing.join("; ")}`,
         );
       }
       continue;
@@ -275,7 +277,7 @@ export function sourceStoryOf(
   story: Story | undefined,
   model: ResolvedStory,
   scenarioProps: Record<string, JsonValue>,
-  options: { placeholder?: boolean } = {}
+  options: { placeholder?: boolean } = {},
 ): SourceStoryContent {
   // What the story file and scenario set, not the preview's own control defaults.
   const props: Record<string, JsonValue> = {
@@ -285,14 +287,14 @@ export function sourceStoryOf(
   };
   let children: SlotFill | undefined = model.slots?.default;
   const childrenText =
-    'children' in props
+    "children" in props
       ? props.children
       : options.placeholder
         ? model.defaultProps.children
         : undefined;
   delete props.children;
-  if (!children && typeof childrenText === 'string')
-    children = { kind: 'text', value: childrenText };
+  if (!children && typeof childrenText === "string")
+    children = { kind: "text", value: childrenText };
   for (const [name, value] of Object.entries(props)) {
     const declared = component.props[name]?.default;
     if (
@@ -324,16 +326,16 @@ export function sourceStoryOf(
  */
 export function htmlWarningLine(
   componentName: string,
-  warnings: readonly string[]
+  warnings: readonly string[],
 ): string {
   const own = `${componentName}: `;
   return [
     `${componentName}'s html leaves out what it cannot evaluate at rest:`,
     ...summarizeHtmlWarnings(warnings).map(
       (warning) =>
-        `  ${warning.startsWith(own) ? warning.slice(own.length) : warning}`
+        `  ${warning.startsWith(own) ? warning.slice(own.length) : warning}`,
     ),
-  ].join('\n');
+  ].join("\n");
 }
 
 /**
@@ -348,7 +350,7 @@ export function htmlWarningLine(
 export async function printHtmlSource(
   context: PreviewContext,
   components: readonly EnumeratedComponent[],
-  story: SourceStoryContent & { component: EnumeratedComponent }
+  story: SourceStoryContent & { component: EnumeratedComponent },
 ): Promise<HtmlSourceResult> {
   return htmlSource({
     scope: await sharedScope(context),
@@ -358,7 +360,7 @@ export async function printHtmlSource(
     named: story.named,
     ...(story.around ? { around: story.around } : {}),
     components,
-    styling: context.styling,
+    styling: await loadedStylingOf(context),
     handWrittenComponents: context.configuration.handWrittenComponents ?? {},
   });
 }
@@ -371,7 +373,7 @@ export async function printHtmlSource(
  * expression naming one of its exports is then a comment in the markup.
  */
 async function sharedScope(
-  context: PreviewContext
+  context: PreviewContext,
 ): Promise<Record<string, unknown>> {
   const scope: Record<string, unknown> = {};
   for (const modulePath of [
@@ -381,7 +383,7 @@ async function sharedScope(
     try {
       Object.assign(
         scope,
-        (await context.importModule(modulePath)) as Record<string, unknown>
+        (await context.importModule(modulePath)) as Record<string, unknown>,
       );
     } catch {
       // Left out: the markup marks what depends on it.

@@ -1,0 +1,155 @@
+.mk-switch {
+  --switch-width: calc(var(--switch-height) * 1.9);
+  --switch-thumb-size: calc(var(--switch-height) - 4px);
+  font-size: var(--mk-font-size-sm);
+}
+
+.mk-switch--with-track-labels {
+  --switch-width: calc(var(--switch-height) * 2.6);
+}
+
+.mk-switch__body {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.mk-switch--label-left .mk-switch__body {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+}
+
+.mk-switch__track-wrapper {
+  position: relative;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  flex-shrink: 0;
+}
+
+.mk-switch__input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+
+.mk-switch__input:disabled {
+  cursor: not-allowed;
+}
+
+.mk-switch__track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  border-radius: var(--switch-radius);
+  border-width: 1px;
+  border-style: solid;
+  font-size: calc(var(--switch-height) * 0.45);
+  font-weight: 600;
+  text-transform: uppercase;
+  transition: background 150ms ease;
+}
+
+/*
+ * Each property the input's state changes is written for both states, a
+ * :not(:checked) rule and a :checked rule, and not in the part's own rule.
+ * The utility styling turns the part's own rule into utilities and keeps
+ * these as CSS; a utility and a kept rule setting one property would have no
+ * order between them, so the build refuses that.
+ */
+:not(:checked) + .mk-switch__track {
+  border-color: var(--mk-color-default-border);
+  background: var(--mk-color-default-border);
+  color: var(--mk-color-text);
+}
+
+:checked + .mk-switch__track {
+  background: var(--switch-color);
+  border-color: var(--switch-color);
+  color: var(--mk-color-white);
+}
+
+:focus-visible + .mk-switch__track {
+  outline: 2px solid var(--switch-color);
+  outline-offset: 2px;
+}
+
+:disabled + .mk-switch__track {
+  opacity: 0.6;
+}
+
+.mk-switch--error .mk-switch__track {
+  border-color: var(--mk-color-error);
+}
+
+.mk-switch__thumb {
+  position: absolute;
+  inset-block-start: 1px;
+  width: var(--switch-thumb-size);
+  height: var(--switch-thumb-size);
+  border-radius: var(--switch-radius);
+  background: var(--mk-color-white);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: inset-inline-start 150ms ease;
+}
+
+:not(:checked) + .mk-switch__track .mk-switch__thumb {
+  inset-inline-start: 1px;
+}
+
+:checked + .mk-switch__track .mk-switch__thumb {
+  inset-inline-start: calc(100% - var(--switch-thumb-size) - 1px);
+}
+
+.mk-switch__track-label--on {
+  padding-inline-start: calc(var(--switch-height) * 0.3);
+}
+
+:not(:checked)
+  + .mk-switch__track
+  .mk-switch__track-label.mk-switch__track-label--on {
+  display: none;
+}
+
+:checked
+  + .mk-switch__track
+  .mk-switch__track-label.mk-switch__track-label--on {
+  display: block;
+}
+
+.mk-switch__track-label--off {
+  margin-inline-start: auto;
+  padding-inline-end: calc(var(--switch-height) * 0.3);
+}
+
+:checked
+  + .mk-switch__track
+  .mk-switch__track-label.mk-switch__track-label--off {
+  display: none;
+}
+
+.mk-switch__label-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.mk-switch__label {
+  cursor: pointer;
+  line-height: var(--switch-height);
+}
+
+.mk-switch__description {
+  margin: 0;
+  color: var(--mk-color-dimmed);
+  font-size: 0.875em;
+}
+
+.mk-switch__error {
+  margin: 0;
+  color: var(--mk-color-error);
+  font-size: 0.875em;
+}

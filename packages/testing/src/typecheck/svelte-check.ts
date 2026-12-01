@@ -1,13 +1,13 @@
 // The Svelte target type-checked with svelte-check, its diagnostics compared
 // against the ones a kit has accepted.
 
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 
 /** Whether svelte-check reports a diagnostic as an error or a warning. */
-export type DiagnosticType = 'ERROR' | 'WARNING';
+export type DiagnosticType = "ERROR" | "WARNING";
 
 /** A diagnostic svelte-check reports. */
 export interface SvelteCheckDiagnostic {
@@ -69,22 +69,23 @@ export interface DiagnosticComparison {
 export function parseSvelteCheckOutput(output: string): SvelteCheckOutput {
   const diagnostics: SvelteCheckDiagnostic[] = [];
   let completed = false;
-  for (const line of output.split('\n')) {
-    const [, rest = ''] = /^\d+\s+(.*)$/.exec(line.trim()) ?? [];
-    if (rest.startsWith('COMPLETED')) {
+  for (const line of output.split("\n")) {
+    const [, rest = ""] = /^\d+\s+(.*)$/.exec(line.trim()) ?? [];
+    if (rest.startsWith("COMPLETED")) {
       completed = true;
       continue;
     }
-    if (!rest.startsWith('{')) continue;
+    if (!rest.startsWith("{")) continue;
     let diagnostic: SvelteCheckDiagnostic;
     try {
       diagnostic = JSON.parse(rest) as SvelteCheckDiagnostic;
     } catch (error) {
+      // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
       throw new Error(
-        `svelte-check wrote a diagnostic line that is not JSON (${(error as Error).message}): ${line}`
+        `svelte-check wrote a diagnostic line that is not JSON (${(error as Error).message}): ${line}`,
       );
     }
-    if (diagnostic.type === 'ERROR' || diagnostic.type === 'WARNING') {
+    if (diagnostic.type === "ERROR" || diagnostic.type === "WARNING") {
       diagnostics.push(diagnostic);
     }
   }
@@ -96,7 +97,7 @@ function accepts(known: KnownDiagnostic, diagnostic: SvelteCheckDiagnostic) {
   return (
     known.type === diagnostic.type &&
     known.files.includes(diagnostic.filename) &&
-    (typeof known.message === 'string'
+    (typeof known.message === "string"
       ? diagnostic.message.startsWith(known.message)
       : known.message.test(diagnostic.message))
   );
@@ -113,7 +114,7 @@ function accepts(known: KnownDiagnostic, diagnostic: SvelteCheckDiagnostic) {
  */
 export function compareDiagnostics(
   diagnostics: SvelteCheckDiagnostic[],
-  known: KnownDiagnostic[]
+  known: KnownDiagnostic[],
 ): DiagnosticComparison {
   const unexpected: SvelteCheckDiagnostic[] = [];
   const accepted: SvelteCheckDiagnostic[] = [];
@@ -149,11 +150,11 @@ export function formatDiagnostic(diagnostic: SvelteCheckDiagnostic): string {
   const { type, filename, start, message, code } = diagnostic;
   const label =
     code === undefined
-      ? ''
-      : typeof code === 'number'
+      ? ""
+      : typeof code === "number"
         ? ` TS${code}`
         : ` ${code}`;
-  return `${filename}:${start.line + 1}:${start.character + 1} ${type.toLowerCase()}${label}: ${message.split('\n')[0]}`;
+  return `${filename}:${start.line + 1}:${start.character + 1} ${type.toLowerCase()}${label}: ${message.split("\n")[0]}`;
 }
 
 /** What {@link checkSvelte} runs. */
@@ -166,7 +167,7 @@ export interface CheckSvelteOptions {
    *  from: the current directory by default. */
   directory?: string;
   /** Report warnings as well as errors (the default), or errors only. */
-  threshold?: 'warning' | 'error';
+  threshold?: "warning" | "error";
 }
 
 /** What {@link checkSvelte} found. */
@@ -182,16 +183,16 @@ export interface CheckSvelteResult extends DiagnosticComparison {
 
 /** The svelte-check command-line script, resolved from `directory`. */
 function svelteCheckScript(directory: string): string {
-  const require = createRequire(join(directory, 'package.json'));
-  const manifestPath = require.resolve('svelte-check/package.json');
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+  const require = createRequire(join(directory, "package.json"));
+  const manifestPath = require.resolve("svelte-check/package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
     bin: string | Record<string, string>;
   };
   const script =
-    typeof manifest.bin === 'string'
+    typeof manifest.bin === "string"
       ? manifest.bin
-      : manifest.bin['svelte-check'];
-  if (!script) throw new Error('svelte-check names no command-line script.');
+      : manifest.bin["svelte-check"];
+  if (!script) throw new Error("svelte-check names no command-line script.");
   return resolve(dirname(manifestPath), script);
 }
 
@@ -200,7 +201,7 @@ interface TypeScriptCompiler {
   sys: { readFile(path: string): string | undefined };
   readConfigFile(
     path: string,
-    readFile: (path: string) => string | undefined
+    readFile: (path: string) => string | undefined,
   ): { config?: unknown };
   parseJsonConfigFileContent(
     json: unknown,
@@ -213,7 +214,7 @@ interface TypeScriptCompiler {
       extension: string;
       isMixedContent: boolean;
       scriptKind: number;
-    }[]
+    }[],
   ): {
     fileNames: string[];
     options: object;
@@ -222,13 +223,13 @@ interface TypeScriptCompiler {
   preProcessFile(
     text: string,
     readImportFiles: boolean,
-    detectJavaScriptImports: boolean
+    detectJavaScriptImports: boolean,
   ): { importedFiles: { fileName: string }[] };
   resolveModuleName(
     specifier: string,
     containingFile: string,
     options: object,
-    host: unknown
+    host: unknown,
   ): { resolvedModule?: { resolvedFileName: string } };
   ScriptKind: { Deferred: number };
 }
@@ -244,7 +245,7 @@ const SVELTE_FILE = /\.svelte(\.[jt]s)?$/;
 function importsReachSvelte(
   ts: TypeScriptCompiler,
   fileNames: string[],
-  options: object
+  options: object,
 ): boolean {
   const visited = new Set(fileNames);
   const pending = [...fileNames];
@@ -256,7 +257,7 @@ function importsReachSvelte(
       const resolved = ts.resolveModuleName(fileName, file, options, ts.sys)
         .resolvedModule?.resolvedFileName;
       if (SVELTE_FILE.test(resolved ?? fileName)) return true;
-      if (!resolved || resolved.includes('/node_modules/')) continue;
+      if (!resolved || resolved.includes("/node_modules/")) continue;
       if (!visited.has(resolved)) {
         visited.add(resolved);
         pending.push(resolved);
@@ -276,11 +277,11 @@ function importsReachSvelte(
 function assertReachesSvelte(
   directory: string,
   tsconfig: string,
-  diagnostics: SvelteCheckDiagnostic[]
+  diagnostics: SvelteCheckDiagnostic[],
 ): void {
-  const require = createRequire(join(directory, 'package.json'));
-  const fromCheck = createRequire(require.resolve('svelte-check/package.json'));
-  const ts = fromCheck('typescript') as TypeScriptCompiler;
+  const require = createRequire(join(directory, "package.json"));
+  const fromCheck = createRequire(require.resolve("svelte-check/package.json"));
+  const ts = fromCheck("typescript") as TypeScriptCompiler;
   const path = resolve(directory, tsconfig);
   const { fileNames, options, raw } = ts.parseJsonConfigFileContent(
     ts.readConfigFile(path, ts.sys.readFile).config ?? {},
@@ -291,11 +292,11 @@ function assertReachesSvelte(
     undefined,
     [
       {
-        extension: 'svelte',
+        extension: "svelte",
         isMixedContent: true,
         scriptKind: ts.ScriptKind.Deferred,
       },
-    ]
+    ],
   );
   if (
     fileNames.some((file) => SVELTE_FILE.test(file)) ||
@@ -303,14 +304,14 @@ function assertReachesSvelte(
   ) {
     return;
   }
-  const named = (['files', 'include', 'exclude'] as const)
+  const named = (["files", "include", "exclude"] as const)
     .filter((key) => raw?.[key] !== undefined)
     .map((key) => `${key}: ${JSON.stringify(raw?.[key])}`);
   throw new Error(
     [
-      `${tsconfig} reaches no .svelte file, so svelte-check checked none (${named.join('; ') || 'no files, include or exclude'}).`,
+      `${tsconfig} reaches no .svelte file, so svelte-check checked none (${named.join("; ") || "no files, include or exclude"}).`,
       ...diagnostics.map(formatDiagnostic),
-    ].join('\n')
+    ].join("\n"),
   );
 }
 
@@ -350,16 +351,16 @@ export function checkSvelte(options: CheckSvelteOptions): CheckSvelteResult {
     process.execPath,
     [
       svelteCheckScript(directory),
-      '--workspace',
+      "--workspace",
       directory,
-      '--tsconfig',
+      "--tsconfig",
       options.tsconfig,
-      '--threshold',
-      options.threshold ?? 'warning',
-      '--output',
-      'machine-verbose',
+      "--threshold",
+      options.threshold ?? "warning",
+      "--output",
+      "machine-verbose",
     ],
-    { cwd: directory, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    { cwd: directory, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   if (run.error) throw run.error;
   const output = `${run.stdout}\n${run.stderr}`;
@@ -370,7 +371,7 @@ export function checkSvelte(options: CheckSvelteOptions): CheckSvelteResult {
         ? `was ended by ${run.signal}`
         : `exited with status ${run.status}`;
     throw new Error(
-      `svelte-check did not complete its run; it ${ending}:\n${output}`
+      `svelte-check did not complete its run; it ${ending}:\n${output}`,
     );
   }
   assertReachesSvelte(directory, options.tsconfig, diagnostics);
@@ -388,16 +389,16 @@ function reportOf(comparison: DiagnosticComparison): string {
   const lines = comparison.unexpected.map(formatDiagnostic);
   for (const { known, files } of comparison.stale) {
     const message =
-      typeof known.message === 'string' ? known.message : known.message.source;
+      typeof known.message === "string" ? known.message : known.message.source;
     lines.push(
-      `A known diagnostic no longer occurs in ${files.join(', ')}; remove it from the list: ${message}`
+      `A known diagnostic no longer occurs in ${files.join(", ")}; remove it from the list: ${message}`,
     );
   }
   const errors = comparison.unexpected.filter(
-    (diagnostic) => diagnostic.type === 'ERROR'
+    (diagnostic) => diagnostic.type === "ERROR",
   ).length;
   lines.push(
-    `svelte-check: ${errors} error(s), ${comparison.unexpected.length - errors} warning(s), ${comparison.accepted.length} known diagnostic(s) accepted, ${comparison.stale.length} known diagnostic(s) no longer occurring.`
+    `svelte-check: ${errors} error(s), ${comparison.unexpected.length - errors} warning(s), ${comparison.accepted.length} known diagnostic(s) accepted, ${comparison.stale.length} known diagnostic(s) no longer occurring.`,
   );
-  return lines.join('\n');
+  return lines.join("\n");
 }

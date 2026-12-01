@@ -7,7 +7,7 @@
 // registry and the printed React source share it, and the names React gives
 // the attributes it renames are handed in (the React extension's table).
 
-import type { SlotFill } from './types.js';
+import type { SlotFill } from "./types.js";
 
 /**
  * A plain-CSS `style` string's declarations, split at each `;` outside a
@@ -19,18 +19,18 @@ import type { SlotFill } from './types.js';
  */
 export function styleDeclarations(css: string): string[] {
   const declarations: string[] = [];
-  let quote = '';
+  let quote = "";
   let depth = 0;
   let start = 0;
   for (let i = 0; i < css.length; i++) {
     const character = css[i];
     if (quote) {
-      if (character === '\\') i++;
-      else if (character === quote) quote = '';
+      if (character === "\\") i++;
+      else if (character === quote) quote = "";
     } else if (character === '"' || character === "'") quote = character;
-    else if (character === '(') depth++;
-    else if (character === ')') depth = Math.max(0, depth - 1);
-    else if (character === ';' && depth === 0) {
+    else if (character === "(") depth++;
+    else if (character === ")") depth = Math.max(0, depth - 1);
+    else if (character === ";" && depth === 0) {
       declarations.push(css.slice(start, i));
       start = i + 1;
     }
@@ -43,10 +43,10 @@ export function styleDeclarations(css: string): string[] {
  *  prefix capitalized (`WebkitLineClamp`) but for `-ms-` (`msOverflowStyle`),
  *  a custom property (`--gap`) as written. */
 function stylePropertyName(property: string): string {
-  if (property.startsWith('--')) return property;
-  const unprefixed = property.startsWith('-ms-') ? property.slice(1) : property;
+  if (property.startsWith("--")) return property;
+  const unprefixed = property.startsWith("-ms-") ? property.slice(1) : property;
   return unprefixed.replace(/-([a-z])/g, (_, letter: string) =>
-    letter.toUpperCase()
+    letter.toUpperCase(),
   );
 }
 
@@ -68,14 +68,14 @@ function stylePropertyName(property: string): string {
 export function styleProperties(css: string): Record<string, string> {
   const properties: Record<string, string> = {};
   for (const declaration of styleDeclarations(css)) {
-    const colon = declaration.indexOf(':');
+    const colon = declaration.indexOf(":");
     if (colon === -1) continue;
     const property = declaration.slice(0, colon).trim();
     if (!property) continue;
     properties[stylePropertyName(property)] = declaration
       .slice(colon + 1)
       .trim()
-      .replace(/\s*!\s*important$/i, '');
+      .replace(/\s*!\s*important$/i, "");
   }
   return properties;
 }
@@ -83,11 +83,11 @@ export function styleProperties(css: string): Record<string, string> {
 /** Two classes given under both `class` and `className`, joined. */
 function joinedClassName<Value>(
   previous: Value | Record<string, string> | undefined,
-  next: Value
+  next: Value,
 ): Value | string {
-  if (previous === undefined || previous === null || previous === '')
+  if (previous === undefined || previous === null || previous === "")
     return next;
-  if (next === undefined || next === null || (next as unknown) === '')
+  if (next === undefined || next === null || (next as unknown) === "")
     return previous as Value;
   return `${String(previous)} ${String(next)}`;
 }
@@ -113,14 +113,14 @@ function joinedClassName<Value>(
 export function reactProps<Value>(
   props: Record<string, Value>,
   declares: (name: string) => boolean,
-  attributeNames: Readonly<Record<string, string>>
+  attributeNames: Readonly<Record<string, string>>,
 ): Record<string, Value | Record<string, string> | string> {
   const spelled: Record<string, Value | Record<string, string> | string> = {};
   for (const [name, value] of Object.entries(props)) {
     if (declares(name)) spelled[name] = value;
-    else if (name === 'class' || name === 'className')
+    else if (name === "class" || name === "className")
       spelled.className = joinedClassName(spelled.className, value);
-    else if (name === 'style' && typeof value === 'string')
+    else if (name === "style" && typeof value === "string")
       spelled.style = styleProperties(value);
     else
       spelled[
@@ -147,7 +147,7 @@ export function reactProps<Value>(
 export function reactFill<Fill extends SlotFill | undefined>(
   fill: Fill,
   declares: (component: string, name: string) => boolean,
-  attributeNames: Readonly<Record<string, string>>
+  attributeNames: Readonly<Record<string, string>>,
 ): Fill {
   return fill && (reactFillOf(fill, declares, attributeNames) as Fill);
 }
@@ -157,7 +157,7 @@ export function reactFill<Fill extends SlotFill | undefined>(
  *  written: the React emitters spell those on an element themselves. */
 function renamedAttributes<Value>(
   attributes: Record<string, Value>,
-  attributeNames: Readonly<Record<string, string>>
+  attributeNames: Readonly<Record<string, string>>,
 ): Record<string, Value> {
   return Object.fromEntries(
     Object.entries(attributes).map(([name, value]) => [
@@ -165,18 +165,18 @@ function renamedAttributes<Value>(
         ? attributeNames[name]
         : name,
       value,
-    ])
+    ]),
   );
 }
 
 function reactFillOf(
   fill: SlotFill,
   declares: (component: string, name: string) => boolean,
-  attributeNames: Readonly<Record<string, string>>
+  attributeNames: Readonly<Record<string, string>>,
 ): SlotFill {
   const spell = (child: SlotFill): SlotFill =>
     reactFillOf(child, declares, attributeNames);
-  if (fill.kind === 'element')
+  if (fill.kind === "element")
     return {
       ...fill,
       ...(fill.props
@@ -184,7 +184,7 @@ function reactFillOf(
             props: reactProps(
               fill.props,
               (name) => declares(fill.component, name),
-              attributeNames
+              attributeNames,
             ),
           }
         : {}),
@@ -194,13 +194,13 @@ function reactFillOf(
               Object.entries(fill.slots).map(([slot, slotFill]) => [
                 slot,
                 spell(slotFill),
-              ])
+              ]),
             ),
           }
         : {}),
       ...(fill.children ? { children: spell(fill.children) } : {}),
     };
-  if (fill.kind === 'html')
+  if (fill.kind === "html")
     return {
       ...fill,
       ...(fill.props
@@ -208,7 +208,7 @@ function reactFillOf(
         : {}),
       ...(fill.children ? { children: spell(fill.children) } : {}),
     };
-  if (fill.kind === 'fragment')
+  if (fill.kind === "fragment")
     return { ...fill, children: fill.children.map(spell) };
   return fill;
 }
@@ -224,12 +224,12 @@ function reactFillOf(
  */
 export function declaredAttributes(
   declared: Iterable<string>,
-  attributeNames: Readonly<Record<string, string>>
+  attributeNames: Readonly<Record<string, string>>,
 ): string[] {
   return [...declared].filter(
     (name) =>
-      name === 'class' ||
-      name === 'style' ||
-      Object.prototype.hasOwnProperty.call(attributeNames, name)
+      name === "class" ||
+      name === "style" ||
+      Object.prototype.hasOwnProperty.call(attributeNames, name),
   );
 }

@@ -3,42 +3,42 @@
  * code, and `@use`/`@forward`/`@import` and relative `url(...)` references
  * in stylesheets and in the style blocks of a Vue or Svelte component.
  */
-import { extname, posix } from 'node:path';
+import { extname, posix } from "node:path";
 
 /** Files whose module imports are read and rewritten. */
 export const codeFileExtensions = [
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.vue',
-  '.svelte',
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".vue",
+  ".svelte",
 ];
 
 /** Files whose Sass and CSS rules are read and rewritten. */
 export const styleFileExtensions = [
-  '.scss',
-  '.sass',
-  '.css',
-  '.vue',
-  '.svelte',
+  ".scss",
+  ".sass",
+  ".css",
+  ".vue",
+  ".svelte",
 ];
 
 /** Extensions tried, in order, when a relative module import names no file. */
 const moduleExtensions = [
-  '.tsx',
-  '.ts',
-  '.vue',
-  '.svelte',
-  '.jsx',
-  '.js',
-  '.mjs',
+  ".tsx",
+  ".ts",
+  ".vue",
+  ".svelte",
+  ".jsx",
+  ".js",
+  ".mjs",
 ];
 
 /** Extensions tried, in order, when a stylesheet rule names no file. */
-const stylesheetExtensions = ['.scss', '.sass', '.css'];
+const stylesheetExtensions = [".scss", ".sass", ".css"];
 
 /**
  * Module statements, matched at line start so a `from '...'` inside a
@@ -88,16 +88,16 @@ export function findSpecifiers(content, path) {
       }
     }
   };
-  if (isCodeFile(path)) collect(codePatterns, 'code');
+  if (isCodeFile(path)) collect(codePatterns, "code");
   if (isStyleFile(path)) {
-    collect(stylePatterns, 'style');
+    collect(stylePatterns, "style");
     for (const match of content.matchAll(
-      /\burl\(\s*(['"]?)([^'")\s]+)\1\s*\)/g
+      /\burl\(\s*(['"]?)([^'")\s]+)\1\s*\)/g,
     )) {
       const [whole, quote, value] = match;
-      const reference = value.replace(/[?#].*$/, '');
+      const reference = value.replace(/[?#].*$/, "");
       if (
-        reference === '' ||
+        reference === "" ||
         /^[a-z][a-z0-9+.-]*:/i.test(value) ||
         /^[/#]/.test(value)
       ) {
@@ -109,13 +109,13 @@ export function findSpecifiers(content, path) {
         start,
         end: start + reference.length,
         specifier: reference,
-        kind: 'url',
+        kind: "url",
       });
     }
   }
   found.sort((first, second) => first.start - second.start);
   return found.filter(
-    (entry, index) => index === 0 || entry.start >= found[index - 1].end
+    (entry, index) => index === 0 || entry.start >= found[index - 1].end,
   );
 }
 
@@ -129,7 +129,7 @@ export function findSpecifiers(content, path) {
  * @returns {string}
  */
 export function replaceSpecifiers(content, path, replace) {
-  let result = '';
+  let result = "";
   let position = 0;
   for (const { start, end, specifier, kind } of findSpecifiers(content, path)) {
     const replacement = replace(specifier, kind);
@@ -155,7 +155,7 @@ export function isRelative(specifier) {
  */
 export function moduleCandidates(base) {
   const candidates = [base];
-  if (base.endsWith('.js')) {
+  if (base.endsWith(".js")) {
     candidates.push(`${base.slice(0, -3)}.ts`, `${base.slice(0, -3)}.tsx`);
   }
   for (const extension of moduleExtensions)
@@ -207,27 +207,27 @@ export function moduleSpecifier(fromPath, toPath, original, resolvedSource) {
   let target = toPath;
   const originalExtension = extname(original);
   const namedExtension =
-    originalExtension !== '' &&
+    originalExtension !== "" &&
     (originalExtension === extname(resolvedSource) ||
-      (originalExtension === '.js' &&
-        ['.ts', '.tsx'].includes(extname(resolvedSource))));
+      (originalExtension === ".js" &&
+        [".ts", ".tsx"].includes(extname(resolvedSource))));
   if (!namedExtension) {
     const withoutExtension = target.slice(
       0,
-      target.length - extname(target).length
+      target.length - extname(target).length,
     );
     // A Vue or Svelte module is imported by its extension; an index module
     // by its directory, unless the specifier named the index itself.
-    target = ['.vue', '.svelte'].includes(extname(target))
+    target = [".vue", ".svelte"].includes(extname(target))
       ? target
-      : posix.basename(withoutExtension) === 'index' &&
-          !posix.basename(original).startsWith('index') &&
+      : posix.basename(withoutExtension) === "index" &&
+          !posix.basename(original).startsWith("index") &&
           posix.dirname(withoutExtension) !== posix.dirname(fromPath)
         ? posix.dirname(withoutExtension)
         : withoutExtension;
   } else if (
-    originalExtension === '.js' &&
-    ['.ts', '.tsx'].includes(extname(target))
+    originalExtension === ".js" &&
+    [".ts", ".tsx"].includes(extname(target))
   ) {
     target = `${target.slice(0, target.length - extname(target).length)}.js`;
   }
@@ -244,13 +244,13 @@ export function moduleSpecifier(fromPath, toPath, original, resolvedSource) {
  * @returns {string}
  */
 export function stylesheetSpecifier(fromPath, toPath) {
-  if (extname(fromPath) === '.css') {
+  if (extname(fromPath) === ".css") {
     return relativeSpecifier(fromPath, toPath);
   }
   let target = toPath.slice(0, toPath.length - extname(toPath).length);
-  const name = posix.basename(target).replace(/^_/, '');
+  const name = posix.basename(target).replace(/^_/, "");
   target =
-    name === 'index'
+    name === "index"
       ? posix.dirname(target)
       : posix.join(posix.dirname(target), name);
   return relativeSpecifier(fromPath, target);
@@ -259,5 +259,5 @@ export function stylesheetSpecifier(fromPath, toPath) {
 /** A `./`- or `../`-led path from one file to another. */
 export function relativeSpecifier(fromPath, toPath) {
   const specifier = posix.relative(posix.dirname(fromPath), toPath);
-  return specifier.startsWith('.') ? specifier : `./${specifier}`;
+  return specifier.startsWith(".") ? specifier : `./${specifier}`;
 }

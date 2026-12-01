@@ -17,11 +17,11 @@
 // named by the control's `label` (the hint's text without one) and described
 // by the hint, so the stop says which control it stands for. Styled in its
 // index.css.
-import { Tooltip } from 'charcell/react/unlinked';
-import { mergeProps } from '@zag-js/react';
-import type { ReactNode } from 'react';
-import { Markdown } from '../Markdown';
-import './index.css';
+import { Tooltip } from "charcell/react/unlinked";
+import { mergeProps } from "@zag-js/react";
+import type { ReactNode } from "react";
+import { Markdown } from "../Markdown";
+import "./index.css";
 
 export function Hint({
   text,
@@ -44,24 +44,38 @@ export function Hint({
     const bare = children(triggerProps ?? {});
     return around ? <span className="Hint">{bare}</span> : <>{bare}</>;
   }
-  const triggerId = typeof triggerProps?.id === 'string' ? triggerProps.id : undefined;
+  const triggerId =
+    typeof triggerProps?.id === "string" ? triggerProps.id : undefined;
   return (
     <Tooltip
       triggerId={around ? undefined : triggerId}
       trigger={(tooltip) => {
         if (!around)
-          return children(triggerProps ? merged(triggerProps, tooltip.triggerProps) : tooltip.triggerProps);
-        const { 'aria-describedby': described, ...wrapper } = tooltip.triggerProps;
-        const describedBy = typeof described === 'string' ? described : undefined;
+          return children(
+            triggerProps
+              ? merged(triggerProps, tooltip.triggerProps)
+              : tooltip.triggerProps,
+          );
+        const { "aria-describedby": described, ...wrapper } =
+          tooltip.triggerProps;
+        const describedBy =
+          typeof described === "string" ? described : undefined;
         return (
           <span
             {...wrapper}
-            className={`Hint${focusable ? ' Hint--focusable' : ''}`}
+            className={`Hint${focusable ? " Hint--focusable" : ""}`}
             {...(focusable
-              ? { tabIndex: 0, role: 'group', 'aria-label': label ?? text, 'aria-describedby': describedBy }
+              ? {
+                  tabIndex: 0,
+                  role: "group",
+                  "aria-label": label ?? text,
+                  "aria-describedby": describedBy,
+                }
               : {})}
           >
-            {children(merged(triggerProps ?? {}, { 'aria-describedby': describedBy }))}
+            {children(
+              merged(triggerProps ?? {}, { "aria-describedby": describedBy }),
+            )}
           </span>
         );
       }}
@@ -72,10 +86,18 @@ export function Hint({
 }
 
 /** A part's trigger props with the hint's over them, keeping both descriptions. */
-function merged(own: Record<string, unknown>, hint: Record<string, unknown>): Record<string, unknown> {
-  const describedBy = [own['aria-describedby'], hint['aria-describedby']].filter((id) => typeof id === 'string' && id);
+function merged(
+  own: Record<string, unknown>,
+  hint: Record<string, unknown>,
+): Record<string, unknown> {
+  const describedBy = [
+    own["aria-describedby"],
+    hint["aria-describedby"],
+  ].filter((id) => typeof id === "string" && id);
   return {
     ...mergeProps(own, hint),
-    ...(describedBy.length ? { 'aria-describedby': describedBy.join(' ') } : { 'aria-describedby': undefined }),
+    ...(describedBy.length
+      ? { "aria-describedby": describedBy.join(" ") }
+      : { "aria-describedby": undefined }),
   };
 }

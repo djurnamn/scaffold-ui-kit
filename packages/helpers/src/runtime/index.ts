@@ -4,9 +4,9 @@
  *
  * @packageDocumentation
  */
-export { consumerClass, mergeRootProps, withoutClass } from './root-props.js';
+export { consumerClass, mergeRootProps, withoutClass } from "./root-props.js";
 export {
   scriptFailureAttribute,
   scriptFailureBootstrapScript,
-} from './script-failure.js';
-export type { ScriptFailureBootstrapOptions } from './script-failure.js';
+} from "./script-failure.js";
+export type { ScriptFailureBootstrapOptions } from "./script-failure.js";

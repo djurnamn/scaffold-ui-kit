@@ -10,11 +10,17 @@
 // resizes, the stage taking the difference. While the navigation is hidden the
 // split holds the stage alone, in the same place, so the stage keeps its
 // frames.
-import { useMemo, type ReactNode } from 'react';
-import type { PreviewNavigationNode } from '../../../../../src/shell';
-import { usePreviewController } from '../../controller-context';
-import { Separator, SplitterDriver, SplitterHandle, SplitterPanel, SplitterVisual } from 'charcell/react/unlinked';
-import './index.css';
+import { useMemo, type ReactNode } from "react";
+import type { PreviewNavigationNode } from "../../../../../src/shell";
+import { usePreviewController } from "../../controller-context";
+import {
+  Separator,
+  SplitterDriver,
+  SplitterHandle,
+  SplitterPanel,
+  SplitterVisual,
+} from "charcell/react/unlinked";
+import "./index.css";
 
 /** The fewest and the most columns the navigation starts at, its line one more. */
 const NAVIGATION_START_COLUMNS = { least: 27, most: 40 };
@@ -25,9 +31,10 @@ const NAVIGATION_START_COLUMNS = { least: 27, most: 40 };
  *  scrollbar's column. */
 function navigationColumns(nodes: PreviewNavigationNode[], depth = 0): number {
   return nodes.reduce((widest, node) => {
-    const disclosure = node.kind === 'group' ? 4 : 0;
+    const disclosure = node.kind === "group" ? 4 : 0;
     const own = 1 + depth * 3 + disclosure + node.label.length + 2;
-    const children = node.kind === 'group' ? navigationColumns(node.children, depth + 1) : 0;
+    const children =
+      node.kind === "group" ? navigationColumns(node.children, depth + 1) : 0;
     return Math.max(widest, own, children);
   }, 0);
 }
@@ -35,11 +42,22 @@ function navigationColumns(nodes: PreviewNavigationNode[], depth = 0): number {
 /** The fewest columns the navigation keeps, its line one more. */
 const NAVIGATION_LEAST_COLUMNS = 16;
 
-export function NavigationSplit({ navigation, main, shown }: { navigation: ReactNode; main: ReactNode; shown: boolean }) {
+export function NavigationSplit({
+  navigation,
+  main,
+  shown,
+}: {
+  navigation: ReactNode;
+  main: ReactNode;
+  shown: boolean;
+}) {
   const { navigation: entries } = usePreviewController().catalog;
   const startColumns = useMemo(
     () =>
-      Math.min(NAVIGATION_START_COLUMNS.most, Math.max(NAVIGATION_START_COLUMNS.least, navigationColumns(entries))),
+      Math.min(
+        NAVIGATION_START_COLUMNS.most,
+        Math.max(NAVIGATION_START_COLUMNS.least, navigationColumns(entries)),
+      ),
     [entries],
   );
   const panels = useMemo(
@@ -47,14 +65,14 @@ export function NavigationSplit({ navigation, main, shown }: { navigation: React
       shown
         ? [
             {
-              id: 'navigation',
+              id: "navigation",
               minimumCells: NAVIGATION_LEAST_COLUMNS + 1,
               keepCells: true,
               defaultCells: startColumns + 1,
             },
-            { id: 'main' },
+            { id: "main" },
           ]
-        : [{ id: 'main' }],
+        : [{ id: "main" }],
     [shown, startColumns],
   );
   return (
@@ -65,15 +83,22 @@ export function NavigationSplit({ navigation, main, shown }: { navigation: React
             {/* The navigation and its handle come first and leave holes while
                 hidden, so the stage keeps its place in the tree. */}
             {shown && (
-              <SplitterPanel {...api.getPanelProps({ id: 'navigation' })}>
+              <SplitterPanel {...api.getPanelProps({ id: "navigation" })}>
                 <div className="NavigationSplit__navigation">
                   {navigation}
                   <Separator orientation="vertical" decorative join="both" />
                 </div>
               </SplitterPanel>
             )}
-            {shown && <SplitterHandle label="resize navigation" {...api.getResizeTriggerProps({ id: 'navigation:main' })} />}
-            <SplitterPanel {...api.getPanelProps({ id: 'main' })}>{main}</SplitterPanel>
+            {shown && (
+              <SplitterHandle
+                label="resize navigation"
+                {...api.getResizeTriggerProps({ id: "navigation:main" })}
+              />
+            )}
+            <SplitterPanel {...api.getPanelProps({ id: "main" })}>
+              {main}
+            </SplitterPanel>
           </SplitterVisual>
         )}
       </SplitterDriver>

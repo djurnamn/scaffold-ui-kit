@@ -2,19 +2,26 @@
  * Reading a kit: its manifest and its `package.json`, the only two files of
  * a kit package the consumer commands read.
  */
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 
-import { moduleCandidates, stylesheetCandidates } from './specifiers.mjs';
+import { moduleCandidates, stylesheetCandidates } from "./specifiers.mjs";
+import {
+  defaultStylingOf,
+  entryInStyling,
+  manifestOfStyling,
+  stylingNamesOf,
+  stylingOfEntry,
+} from "./stylings.mjs";
 
 /** The manifest format this package reads. */
 export const MANIFEST_FORMAT = 1;
 
 /** Where a kit's build writes its manifest, relative to the kit root. */
-export const MANIFEST_PATH = 'dist/scaffold-ui-kit-manifest.json';
+export const MANIFEST_PATH = "dist/scaffold-ui-kit-manifest.json";
 
 /** The scripted targets, each named after the package its components run on. */
-export const scriptedTargets = ['react', 'vue', 'svelte'];
+export const scriptedTargets = ["react", "vue", "svelte"];
 
 /**
  * Reads a kit package: its manifest, checked for a format this package
@@ -26,38 +33,39 @@ export const scriptedTargets = ['react', 'vue', 'svelte'];
  *   format.
  */
 export function readKit(kitRoot) {
-  const packagePath = join(kitRoot, 'package.json');
+  const packagePath = join(kitRoot, "package.json");
   if (!existsSync(packagePath)) {
-    throw new Error('The kit package has no package.json.');
+    throw new Error("The kit package has no package.json.");
   }
-  const kitPackage = JSON.parse(readFileSync(packagePath, 'utf8'));
+  const kitPackage = JSON.parse(readFileSync(packagePath, "utf8"));
   const manifestPath = join(kitRoot, MANIFEST_PATH);
   if (!existsSync(manifestPath)) {
     throw new Error(
-      `${kitPackage.name ?? 'The kit'} has no ${MANIFEST_PATH}. Its build predates the manifest: rebuild the kit with scaffold-ui-kit 2.3.0 or later.`
+      `${kitPackage.name ?? "The kit"} has no ${MANIFEST_PATH}. Its build predates the manifest: rebuild the kit with scaffold-ui-kit 2.3.0 or later.`,
     );
   }
   let manifest;
   try {
-    manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
     throw new Error(
-      `The kit's ${MANIFEST_PATH} is not valid JSON: ${error.message}`
+      `The kit's ${MANIFEST_PATH} is not valid JSON: ${error.message}`,
     );
   }
   if (
-    typeof manifest !== 'object' ||
+    typeof manifest !== "object" ||
     manifest === null ||
     !Number.isInteger(manifest.format) ||
     manifest.format < 1
   ) {
     throw new Error(
-      `The kit's ${MANIFEST_PATH} ${manifest?.format === undefined ? 'has no format number' : `has format ${JSON.stringify(manifest.format)}, which is not a format number`}: it is malformed. Rebuild the kit with scaffold-ui-kit.`
+      `The kit's ${MANIFEST_PATH} ${manifest?.format === undefined ? "has no format number" : `has format ${JSON.stringify(manifest.format)}, which is not a format number`}: it is malformed. Rebuild the kit with scaffold-ui-kit.`,
     );
   }
   if (manifest.format > MANIFEST_FORMAT) {
     throw new Error(
-      `The kit's manifest is format ${manifest.format}, and this @scaffold-ui-kit/add reads format ${MANIFEST_FORMAT}. The kit needs a newer @scaffold-ui-kit/add: update its dependency on it.`
+      `The kit's manifest is format ${manifest.format}, and this @scaffold-ui-kit/add reads format ${MANIFEST_FORMAT}. The kit needs a newer @scaffold-ui-kit/add: update its dependency on it.`,
     );
   }
   return new Kit(kitRoot, kitPackage, manifest);
@@ -69,7 +77,7 @@ export function readKit(kitRoot) {
  * package the command runs from keeps its own path, so every file of the
  * kit has one key, and keys of two packages never meet.
  */
-const OTHER_PACKAGE_PREFIX = 'node_modules/';
+const OTHER_PACKAGE_PREFIX = "node_modules/";
 
 /**
  * A manifest with every file of another package keyed as
@@ -96,27 +104,30 @@ function localized(manifest) {
             Object.fromEntries(
               Object.entries(files).map(([piece, value]) => [
                 piece,
-                Array.isArray(value)
-                  ? value.map((entry) => file(entry))
-                  : file(value),
-              ])
+                // The stylesheet dependencies are component names, no files.
+                piece === "stylesheetDependencies"
+                  ? value
+                  : Array.isArray(value)
+                    ? value.map((entry) => file(entry))
+                    : file(value),
+              ]),
             ),
-          ])
+          ]),
         ),
       },
-    ])
+    ]),
   );
   const shared = (manifest.shared ?? []).map((sharedModule) => ({
     ...sharedModule,
     source: keyOf(sharedModule.package, sharedModule.source),
     files: (sharedModule.files ?? []).map((entry) =>
-      file(entry, entry.package ?? sharedModule.package)
+      file(entry, entry.package ?? sharedModule.package),
     ),
   }));
   const loadPaths = (manifest.loadPaths ?? []).map((loadPath) =>
-    typeof loadPath === 'string'
+    typeof loadPath === "string"
       ? loadPath
-      : keyOf(loadPath.package, loadPath.path)
+      : keyOf(loadPath.package, loadPath.path),
   );
   const stylingLayer =
     manifest.stylingLayer?.orderModules === undefined
@@ -124,14 +135,30 @@ function localized(manifest) {
       : {
           ...manifest.stylingLayer,
           orderModules: manifest.stylingLayer.orderModules.map((entry) =>
-            file(entry)
+            file(entry),
           ),
+        };
+  // The base stylesheet's file is keyed as its module's files are.
+  const baseModule =
+    manifest.baseStylesheet === undefined
+      ? undefined
+      : (manifest.shared ?? []).find(
+          (sharedModule) =>
+            sharedModule.name === manifest.baseStylesheet.module,
+        );
+  const baseStylesheet =
+    manifest.baseStylesheet === undefined
+      ? undefined
+      : {
+          ...manifest.baseStylesheet,
+          path: keyOf(baseModule?.package, manifest.baseStylesheet.path),
         };
   return {
     ...manifest,
     components,
     shared,
     loadPaths,
+    ...(baseStylesheet === undefined ? {} : { baseStylesheet }),
     ...(stylingLayer === undefined ? {} : { stylingLayer }),
   };
 }
@@ -141,16 +168,40 @@ export class Kit {
   /** Each other package's root, found once. */
   #roots = new Map();
 
-  constructor(root, kitPackage, manifest) {
+  /** The manifest as read, every styling in it. */
+  #source;
+
+  /** The kit read for its default styling, which holds every other reading. */
+  #base;
+
+  /** The kit read for each styling asked for, by name. */
+  #readings = new Map();
+
+  constructor(root, kitPackage, manifest, styling, base) {
     /** The kit root: the package the command runs from. */
     this.root = root;
     /** The kit's `package.json`. */
     this.package = kitPackage;
+    this.#source = manifest;
+    this.#base = base ?? this;
     /**
-     * The kit manifest, every file of another package of the kit keyed by
-     * where it is installed, `node_modules/<package>/<path>`.
+     * The stylings the kit is delivered in, by name, in the kit's order;
+     * none for a kit delivered in one styling.
      */
-    this.manifest = localized(manifest);
+    this.stylings = stylingNamesOf(manifest);
+    /** The kit's default styling, when it is delivered in several. */
+    this.defaultStyling = defaultStylingOf(manifest);
+    /**
+     * The styling this reading of the kit is for, when the kit is delivered
+     * in several: the default one, unless {@link Kit#forStyling} gave it.
+     */
+    this.styling = styling ?? this.defaultStyling;
+    /**
+     * The kit manifest as its styling has it, every file of another package
+     * of the kit keyed by where it is installed,
+     * `node_modules/<package>/<path>`.
+     */
+    this.manifest = localized(manifestOfStyling(manifest, this.styling));
     /** The kit's name: its package name, or the name of a kit built into several. */
     this.name = manifest.kit?.name ?? kitPackage.name;
     /** The name of the package the command runs from. */
@@ -165,27 +216,27 @@ export class Kit {
         manifest.packages?.kit,
         manifest.packages?.styles,
         ...Object.values(manifest.packages?.targets ?? {}),
-      ].filter((name) => typeof name === 'string')
+      ].filter((name) => typeof name === "string"),
     );
     /** The kit's version, or `'0.0.0'` when it has none. */
-    this.version = manifest.kit?.version ?? kitPackage.version ?? '0.0.0';
+    this.version = manifest.kit?.version ?? kitPackage.version ?? "0.0.0";
     /** Every file the manifest names, by path, with what it is. */
     this.files = new Map();
     for (const [name, component] of Object.entries(this.manifest.components)) {
       for (const [target, files] of Object.entries(component.files ?? {})) {
-        for (const piece of ['component', 'stylesheet', 'css', 'linked']) {
+        for (const piece of ["component", "stylesheet", "css", "linked"]) {
           if (files[piece] !== undefined) {
             this.#record(files[piece], { component: name, target, piece });
           }
         }
         for (const helper of files.helpers ?? []) {
-          this.#record(helper, { component: name, target, piece: 'helper' });
+          this.#record(helper, { component: name, target, piece: "helper" });
         }
       }
     }
     for (const sharedModule of this.manifest.shared) {
       for (const file of sharedModule.files) {
-        this.#record(file, { layer: sharedModule.name, piece: 'shared' });
+        this.#record(file, { layer: sharedModule.name, piece: "shared" });
       }
     }
     /**
@@ -196,8 +247,62 @@ export class Kit {
      */
     this.layerOrderModule = this.manifest.stylingLayer?.orderModules?.[0];
     for (const file of this.manifest.stylingLayer?.orderModules ?? []) {
-      this.#record(file, { piece: 'layer-order' });
+      this.#record(file, { piece: "layer-order" });
     }
+  }
+
+  /**
+   * The kit read for one of its stylings: every lookup then answers for
+   * that styling's components, files and notes.
+   *
+   * @param {string | undefined} name - The styling; this reading's own when
+   *   left out.
+   * @returns {Kit | undefined} Undefined when the kit has no such styling.
+   */
+  forStyling(name) {
+    if (name === undefined || name === this.styling) return this;
+    if (!this.stylings.includes(name)) return undefined;
+    const base = this.#base;
+    if (name === base.styling) return base;
+    let reading = base.#readings.get(name);
+    if (reading === undefined) {
+      reading = new Kit(base.root, base.package, base.#source, name, base);
+      base.#readings.set(name, reading);
+    }
+    return reading;
+  }
+
+  /**
+   * The styling a copy was made in: the one its ledger entry records, else
+   * the one its source path names, else the kit's default as it is now;
+   * undefined for a copy with none recorded in a kit delivered in one.
+   *
+   * @param {object} entry - The ledger entry.
+   * @returns {string | undefined} The name, which the kit may no longer have.
+   */
+  stylingOf(entry) {
+    return stylingOfEntry(this, entry);
+  }
+
+  /**
+   * The kit read for a styling by name, as {@link Kit#stylingOf} gives it.
+   *
+   * @param {string | undefined} name - The styling a copy was made in.
+   * @returns {Kit | undefined} Undefined when the kit does not have that
+   *   styling: a kit delivered in one styling has none by name.
+   */
+  readingOf(name) {
+    if (this.stylings.length === 0)
+      return name === undefined ? this : undefined;
+    return this.forStyling(name);
+  }
+
+  /**
+   * A ledger entry as this reading sees it: a copy made in another styling
+   * stands for the file of this styling that plays the same part.
+   */
+  inOwnStyling(entry) {
+    return entryInStyling(this, entry);
   }
 
   /**
@@ -211,7 +316,7 @@ export class Kit {
   layerOrderModuleAt(path) {
     if (path === undefined) return undefined;
     const known = this.files.get(path);
-    return known?.roles.some((role) => role.piece === 'layer-order')
+    return known?.roles.some((role) => role.piece === "layer-order")
       ? this.layerOrderModule
       : undefined;
   }
@@ -237,7 +342,7 @@ export class Kit {
   /** Whether a bare specifier names a package of the kit, or a path below one. */
   ownsSpecifier(specifier) {
     return [...this.packageNames].some(
-      (name) => specifier === name || specifier.startsWith(`${name}/`)
+      (name) => specifier === name || specifier.startsWith(`${name}/`),
     );
   }
 
@@ -258,7 +363,7 @@ export class Kit {
     if (this.inPackages && path.startsWith(OTHER_PACKAGE_PREFIX)) {
       const rest = path.slice(OTHER_PACKAGE_PREFIX.length);
       const name = [...this.packageNames].find((candidate) =>
-        rest.startsWith(`${candidate}/`)
+        rest.startsWith(`${candidate}/`),
       );
       if (name !== undefined && name !== this.packageName) {
         return {
@@ -281,8 +386,8 @@ export class Kit {
       try {
         found.push(
           JSON.parse(
-            readFileSync(join(this.#rootOf(name), 'package.json'), 'utf8')
-          )
+            readFileSync(join(this.#rootOf(name), "package.json"), "utf8"),
+          ),
         );
       } catch {
         // Not installed: its ranges are not needed to copy.
@@ -302,8 +407,8 @@ export class Kit {
     for (const start of [this.root, process.cwd()]) {
       let directory = resolve(start);
       for (;;) {
-        const candidate = join(directory, 'node_modules', name);
-        if (existsSync(join(candidate, 'package.json'))) {
+        const candidate = join(directory, "node_modules", name);
+        if (existsSync(join(candidate, "package.json"))) {
           const root = realpathSync(candidate);
           this.#roots.set(name, root);
           return root;
@@ -314,7 +419,7 @@ export class Kit {
       }
     }
     throw new Error(
-      `${name} is not installed. ${this.packageName} reads its files from it: install it with npm install ${name}@${this.version}.`
+      `${name} is not installed. ${this.packageName} reads its files from it: install it with npm install ${name}@${this.version}.`,
     );
   }
 
@@ -329,14 +434,14 @@ export class Kit {
 
   /** The kit's file name stem for a consumer's files: the settings name without `.json`. */
   get consumerStem() {
-    return this.consumerConfiguration.replace(/\.json$/, '');
+    return this.consumerConfiguration.replace(/\.json$/, "");
   }
 
   /** The file name of a consumer's settings for the kit. */
   get consumerConfiguration() {
     return (
       this.manifest.consumerConfiguration ??
-      `${this.name.replace(/^@/, '').replace('/', '-')}.json`
+      `${this.name.replace(/^@/, "").replace("/", "-")}.json`
     );
   }
 
@@ -344,7 +449,7 @@ export class Kit {
   componentsFor(target) {
     return Object.keys(this.manifest.components ?? {})
       .filter(
-        (name) => this.manifest.components[name].files?.[target] !== undefined
+        (name) => this.manifest.components[name].files?.[target] !== undefined,
       )
       .sort();
   }
@@ -362,13 +467,13 @@ export class Kit {
   /** The shared module of a name, or undefined. */
   sharedModule(name) {
     return (this.manifest.shared ?? []).find(
-      (sharedModule) => sharedModule.name === name
+      (sharedModule) => sharedModule.name === name,
     );
   }
 
   /** Whether the kit's consumers copy every piece. */
   get ownsEverything() {
-    return this.manifest.ownership === 'full';
+    return this.manifest.ownership === "full";
   }
 
   /**
@@ -377,7 +482,7 @@ export class Kit {
    */
   findComponent(request, target) {
     const available = this.componentsFor(target);
-    const comparable = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const comparable = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
     return (
       available.find((name) => name.toLowerCase() === request.toLowerCase()) ??
       available.find((name) => comparable(name) === comparable(request))
@@ -395,13 +500,13 @@ export class Kit {
    */
   resolveRelative(fromPath, specifier, kind) {
     const base = posix.normalize(
-      posix.join(posix.dirname(fromPath), specifier)
+      posix.join(posix.dirname(fromPath), specifier),
     );
-    if (base.startsWith('..')) return undefined;
+    if (base.startsWith("..")) return undefined;
     const candidates =
-      kind === 'style'
+      kind === "style"
         ? stylesheetCandidates(base)
-        : kind === 'url'
+        : kind === "url"
           ? [base]
           : moduleCandidates(base);
     return (
@@ -428,7 +533,7 @@ export class Kit {
     }
     for (const sharedModule of this.manifest.shared ?? []) {
       const exact = sharedModule.files.find(
-        (file) => file.import === specifier
+        (file) => file.import === specifier,
       );
       if (exact !== undefined) return { sharedModule, file: exact };
     }
@@ -441,13 +546,13 @@ export class Kit {
         continue;
       const base = posix.join(
         sharedModule.source,
-        specifier.slice(sharedModule.import.length + 1)
+        specifier.slice(sharedModule.import.length + 1),
       );
       const candidates =
-        kind === 'style' ? stylesheetCandidates(base) : moduleCandidates(base);
+        kind === "style" ? stylesheetCandidates(base) : moduleCandidates(base);
       const file = candidates
         .map((candidate) =>
-          sharedModule.files.find((entry) => entry.path === candidate)
+          sharedModule.files.find((entry) => entry.path === candidate),
         )
         .find((entry) => entry !== undefined);
       if (file !== undefined) return { sharedModule, file };
@@ -464,7 +569,7 @@ export class Kit {
       const base = posix.normalize(posix.join(loadPath, specifier));
       for (const candidate of stylesheetCandidates(base)) {
         const known = this.files.get(candidate);
-        const role = known?.roles.find((entry) => entry.piece === 'shared');
+        const role = known?.roles.find((entry) => entry.piece === "shared");
         if (role !== undefined) {
           return {
             sharedModule: this.sharedModule(role.layer),
@@ -480,7 +585,7 @@ export class Kit {
   sharedFileAt(path) {
     const role = this.files
       .get(path)
-      ?.roles.find((entry) => entry.piece === 'shared');
+      ?.roles.find((entry) => entry.piece === "shared");
     return role === undefined
       ? undefined
       : {
@@ -494,7 +599,7 @@ export class Kit {
     return this.files
       .get(path)
       ?.roles.find(
-        (entry) => entry.component !== undefined && entry.target === target
+        (entry) => entry.component !== undefined && entry.target === target,
       );
   }
 
@@ -502,27 +607,27 @@ export class Kit {
   read(path) {
     const located = this.locate(path);
     const bytes = readFileSync(join(located.root, located.path));
-    return isText(path) ? bytes.toString('utf8') : bytes;
+    return isText(path) ? bytes.toString("utf8") : bytes;
   }
 }
 
 const textExtensions = [
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.vue',
-  '.svelte',
-  '.html',
-  '.scss',
-  '.sass',
-  '.css',
-  '.json',
-  '.md',
-  '.svg',
-  '.txt',
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".vue",
+  ".svelte",
+  ".html",
+  ".scss",
+  ".sass",
+  ".css",
+  ".json",
+  ".md",
+  ".svg",
+  ".txt",
 ];
 
 /** Whether a file is read and written as text. */

@@ -2,13 +2,13 @@
 // a single reactive `props` object that is mutated in place on each update, so
 // v-bind="props" re-renders the same component instance - the Zag driver machine
 // stays alive across prop changes. Remounts each time the host sets a story or scenario.
-import { createApp, h, reactive, shallowRef, type App } from 'vue';
-import { registry } from '@preview-generated/vue/registry';
+import { createApp, h, reactive, shallowRef, type App } from "vue";
+import { registry } from "@preview-generated/vue/registry";
 // The scenario editor's regenerated scratch story, merged under its reserved id.
-import { registry as scratchRegistry } from '@preview-generated/scratch/vue';
+import { registry as scratchRegistry } from "@preview-generated/scratch/vue";
 // The kit's per-target setup module (side effects only) - see react/main.tsx.
-import '@preview-setup/vue';
-import { applyGlobals } from '../globals';
+import "@preview-setup/vue";
+import { applyGlobals } from "../globals";
 import {
   announcePreviewReady,
   announcePreviewShown,
@@ -23,7 +23,7 @@ import {
   withWriteBacks,
   PendingWriteBacks,
   type PreviewWriteBack,
-} from '../../../src/protocol';
+} from "../../../src/protocol";
 
 let props = reactive<Record<string, unknown>>({});
 let application: App | null = null;
@@ -45,10 +45,14 @@ const pending = new PendingWriteBacks();
 // carries the number, and props the host sent before it took the newest
 // keep the pane's own value (`pending`).
 function setProps(given: Record<string, unknown>) {
-  const next = withWriteBacks(withEventRecorders(given, events, window, mount, pending), bindings, (prop, value) => {
-    pending.wrote(prop, value);
-    if (props[prop] !== undefined) props[prop] = value;
-  });
+  const next = withWriteBacks(
+    withEventRecorders(given, events, window, mount, pending),
+    bindings,
+    (prop, value) => {
+      pending.wrote(prop, value);
+      if (props[prop] !== undefined) props[prop] = value;
+    },
+  );
   for (const key of Object.keys(props)) if (!(key in next)) delete props[key];
   Object.assign(props, next);
 }
@@ -88,7 +92,10 @@ function setStory(id: string, nextProps?: Record<string, unknown>) {
   // and told to the host, as each story mounted since is.
   const renderError = shallowRef<string | null>(null);
   const current = createApp({
-    render: () => (renderError.value === null ? h(story) : h('pre', `render error: ${renderError.value}`)),
+    render: () =>
+      renderError.value === null
+        ? h(story)
+        : h("pre", `render error: ${renderError.value}`),
   });
   current.config.errorHandler = (error) => {
     // A late error from a story since replaced says nothing of this one.
@@ -106,13 +113,13 @@ function setStory(id: string, nextProps?: Record<string, unknown>) {
     console.error(error);
     application = null;
     reportRenderError(errorMessage(error));
-    const message = document.createElement('pre');
+    const message = document.createElement("pre");
     message.textContent = `render error: ${errorMessage(error)}`;
     container.replaceChildren(message);
   }
 }
 
-window.addEventListener('message', (event: MessageEvent) => {
+window.addEventListener("message", (event: MessageEvent) => {
   const message = readPreviewMessage(event.data);
   if (!message) return;
   if (message.type === PREVIEW_MESSAGE.setStory) {
@@ -124,9 +131,10 @@ window.addEventListener('message', (event: MessageEvent) => {
     // The first story, once painted, lets the host show the pane.
     announcePreviewShown();
     announceStoryMounted(message.id);
-  }
-  else if (message.type === PREVIEW_MESSAGE.props) setProps(pending.reconcile(message.props, message.answers));
-  else if (message.type === PREVIEW_MESSAGE.globals) applyGlobals(message.options);
+  } else if (message.type === PREVIEW_MESSAGE.props)
+    setProps(pending.reconcile(message.props, message.answers));
+  else if (message.type === PREVIEW_MESSAGE.globals)
+    applyGlobals(message.options);
 });
 
 announcePreviewStories(Object.keys({ ...registry, ...scratchRegistry }));
@@ -141,5 +149,5 @@ reportContentSize(document.getElementById(PREVIEW_MOUNT_ELEMENT_ID)!);
 // regeneration it bumps this iframe's src, reloading it to pick up the new (invalidated)
 // scratch module - deterministic, unlike relying on Vite's HMR event delivery.
 if (import.meta.hot) {
-  import.meta.hot.accept('@preview-generated/scratch/vue', () => {});
+  import.meta.hot.accept("@preview-generated/scratch/vue", () => {});
 }

@@ -3,10 +3,11 @@
  * copied at, whether the consumer edited it, and whether add would write it
  * differently now, from the installed kit.
  */
-import { hashOf } from './ledger.mjs';
-import { recheck } from './recheck.mjs';
-import { isText } from './kit.mjs';
-import { addVersion, sameContent } from './project.mjs';
+import { hashOf } from "./ledger.mjs";
+import { recheck } from "./recheck.mjs";
+import { isText } from "./kit.mjs";
+import { addVersion, sameContent } from "./project.mjs";
+import { settingsStylingNotice } from "./stylings.mjs";
 
 /**
  * Runs `status`. Always exits 0: it reports, it does not judge.
@@ -18,39 +19,39 @@ import { addVersion, sameContent } from './project.mjs';
 export function statusCommand(project, values, commandName) {
   const { kit, ledger } = project;
   const entries = ledger.entries().filter(([, entry]) => kit.answersFor(entry));
-  const { expected } = recheck(
+  const { expected, dropped } = recheck(
     kit,
     ledger,
     entries,
-    project.settings?.layout?.shared
+    project.settings?.layout?.shared,
   );
   const rows = entries.map(([path, entry]) => {
     const disk = project.readFile(path);
     const markers =
       disk !== undefined &&
       isText(path) &&
-      /^<{7} /m.test(disk.toString('utf8')) &&
-      /^>{7} /m.test(disk.toString('utf8'));
+      /^<{7} /m.test(disk.toString("utf8")) &&
+      /^>{7} /m.test(disk.toString("utf8"));
     const state =
       disk === undefined
-        ? 'missing'
+        ? "missing"
         : markers
-          ? 'conflicted'
+          ? "conflicted"
           : entry.merging !== undefined
-            ? 'resolved'
+            ? "resolved"
             : hashOf(disk) === entry.hash
-              ? 'untouched'
-              : 'edited';
+              ? "untouched"
+              : "edited";
     const now = expected.get(path);
     const base = ledger.base(entry.hash);
     const today =
       now === undefined
-        ? 'removed'
+        ? "removed"
         : base === undefined
-          ? 'unknown'
+          ? "unknown"
           : sameContent(base, now)
-            ? 'same'
-            : 'different';
+            ? "same"
+            : "different";
     return {
       path,
       ...(entry.components !== undefined
@@ -59,6 +60,12 @@ export function statusCommand(project, values, commandName) {
           ? { component: entry.component }
           : { layer: entry.layer }),
       piece: entry.piece,
+      // The styling the copy was made in, when it has one.
+      ...(kit.stylingOf(entry) === undefined
+        ? {}
+        : { styling: kit.stylingOf(entry) }),
+      // Made in a styling the installed kit no longer has.
+      ...(dropped.has(path) ? { stylingRemoved: true } : {}),
       kitVersion: entry.kit,
       addVersion: entry.add,
       sourceChanged: sourceChanged(kit, entry),
@@ -76,33 +83,35 @@ export function statusCommand(project, values, commandName) {
           files: rows,
         },
         null,
-        2
-      )
+        2,
+      ),
     );
     return;
   }
   if (rows.length === 0) {
     console.log(
-      `No copies of ${kit.name} recorded here. Copy one with \`${commandName} add\`.`
+      `No copies of ${kit.name} recorded here. Copy one with \`${commandName} add\`.`,
     );
     return;
   }
   const stateText = {
-    missing: 'missing',
-    conflicted: 'conflicted',
-    resolved: 'resolved, run update to record it',
-    untouched: 'untouched',
-    edited: 'edited',
+    missing: "missing",
+    conflicted: "conflicted",
+    resolved: "resolved, run update to record it",
+    untouched: "untouched",
+    edited: "edited",
   };
   // What changed between then and now: the kit's version, or else add's.
   const todayText = (row) => {
     switch (row.today) {
-      case 'same':
-        return 'written the same now';
-      case 'removed':
-        return `no longer written by ${kit.name} ${kit.version}`;
-      case 'unknown':
-        return 'stored base missing';
+      case "same":
+        return "written the same now";
+      case "removed":
+        return row.stylingRemoved
+          ? `copied in the '${row.styling}' styling, which ${kit.name} ${kit.version} no longer has: copy it again with \`${commandName} add\``
+          : `no longer written by ${kit.name} ${kit.version}`;
+      case "unknown":
+        return "stored base missing";
       default:
         return `would be written differently now${
           row.kitVersion !== kit.version
@@ -112,37 +121,40 @@ export function statusCommand(project, values, commandName) {
               : row.addVersion !== addVersion
                 ? ` (add ${row.addVersion} → ${addVersion})`
                 : row.sourceChanged === false
-                  ? ' (other copies changed)'
-                  : ''
+                  ? " (other copies changed)"
+                  : ""
         }`;
     }
   };
   const table = rows.map((row) => [
     project.display(row.path),
-    `${row.component ?? row.components?.join(', ') ?? row.layer} ${row.piece}`,
+    `${row.component ?? row.components?.join(", ") ?? row.layer} ${row.piece}${row.styling === undefined ? "" : ` (${row.styling})`}`,
     row.kitVersion,
     stateText[row.state],
     todayText(row),
   ]);
   const widths = table[0].map((_, column) =>
-    Math.max(...table.map((row) => row[column].length))
+    Math.max(...table.map((row) => row[column].length)),
   );
   console.log(`${kit.name} ${kit.version} installed`);
   for (const row of table) {
     console.log(
       `  ${row
         .map((cell, column) => cell.padEnd(widths[column]))
-        .join('  ')
-        .trimEnd()}`
+        .join("  ")
+        .trimEnd()}`,
     );
   }
-  const different = rows.filter((row) => row.today === 'different').length;
-  const edited = rows.filter((row) => row.state === 'edited').length;
-  const open = rows.filter((row) => row.state === 'conflicted').length;
-  const resolved = rows.filter((row) => row.state === 'resolved').length;
-  console.log('');
+  // Settings naming a styling the kit does not have stop add, not status.
+  const notice = settingsStylingNotice(kit, project.settings);
+  if (notice !== undefined) console.error(`warning: ${notice}`);
+  const different = rows.filter((row) => row.today === "different").length;
+  const edited = rows.filter((row) => row.state === "edited").length;
+  const open = rows.filter((row) => row.state === "conflicted").length;
+  const resolved = rows.filter((row) => row.state === "resolved").length;
+  console.log("");
   console.log(
-    `${rows.length} file${rows.length === 1 ? '' : 's'}, ${edited} edited, ${open > 0 ? `${open} with a conflict open, ` : ''}${resolved > 0 ? `${resolved} resolved (run update to record ${resolved === 1 ? 'it' : 'them'}), ` : ''}${different} that add would write differently now${different > 0 || open > 0 ? `: \`${commandName} update\` brings them in` : ''}.`
+    `${rows.length} file${rows.length === 1 ? "" : "s"}, ${edited} edited, ${open > 0 ? `${open} with a conflict open, ` : ""}${resolved > 0 ? `${resolved} resolved (run update to record ${resolved === 1 ? "it" : "them"}), ` : ""}${different} that add would write differently now${different > 0 || open > 0 ? `: \`${commandName} update\` brings them in` : ""}.`,
   );
 }
 

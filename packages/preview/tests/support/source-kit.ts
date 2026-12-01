@@ -6,8 +6,8 @@
 // reading state its script holds, and a two-way prop typed by an exported
 // type.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * Write the source kit under `kitRoot`.
@@ -16,34 +16,45 @@ import { join } from 'node:path';
  */
 export function writeSourceKit(kitRoot: string): void {
   const write = (path: string, content: string): void => {
-    mkdirSync(join(kitRoot, path, '..'), { recursive: true });
+    mkdirSync(join(kitRoot, path, ".."), { recursive: true });
     writeFileSync(join(kitRoot, path), content);
   };
   // A TypeScript configuration, so the control hints can hold the function
   // only Node reads.
   const configuration = {
-    name: 'kit',
-    targets: ['react', 'vue', 'svelte'],
-    styling: ['bem'],
-    stylesheetPlacement: 'separate-file',
-    add: { shared: [{ source: 'src/scripts', specifier: 'kit/scripts' }] },
+    name: "kit",
+    targets: ["react", "vue", "svelte"],
+    styling: ["bem"],
+    stylesheetPlacement: "separate-file",
+    add: { shared: [{ source: "src/scripts", specifier: "kit/scripts" }] },
     preview: {
-      shell: 'preview/shell.ts',
-      handWrittenComponents: { DismissDriver: 'content', Sorter: { template: 'SorterVisual', slots: { row: 'items' } } },
+      shell: "preview/shell.ts",
+      handWrittenComponents: {
+        DismissDriver: "content",
+        Sorter: { template: "SorterVisual", slots: { row: "items" } },
+      },
       sources: [
-        { id: 'kit', label: 'kit', order: 0, moduleBase: 'kit', templatesDirectory: 'src/components', manualModule: 'preview/manual.ts', storiesDirectory: 'preview/stories' },
+        {
+          id: "kit",
+          label: "kit",
+          order: 0,
+          moduleBase: "kit",
+          templatesDirectory: "src/components",
+          manualModule: "preview/manual.ts",
+          storiesDirectory: "preview/stories",
+        },
       ],
     },
   };
   write(
-    'scaffold-ui-kit.ts',
+    "scaffold-ui-kit.ts",
     `const configuration = ${JSON.stringify(configuration)};
 export default { ...configuration, preview: { ...configuration.preview, controlHints: { componentSizeRem: () => 0.75 } } };
 `,
   );
-  write('preview/shell.ts', 'export {};\n');
+  write("preview/shell.ts", "export {};\n");
   write(
-    'src/components/badge.ts',
+    "src/components/badge.ts",
     `export default {
   type: 'component',
   name: 'Badge',
@@ -52,9 +63,12 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 };
 `,
   );
-  write('src/scripts/index.ts', "export const noticeRole = (urgent: boolean) => (urgent ? 'alert' : 'status');\n");
   write(
-    'src/components/notice.ts',
+    "src/scripts/index.ts",
+    "export const noticeRole = (urgent: boolean) => (urgent ? 'alert' : 'status');\n",
+  );
+  write(
+    "src/components/notice.ts",
     `export default {
   type: 'component',
   name: 'Notice',
@@ -77,11 +91,11 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Notice.story.ts',
+    "preview/stories/Notice.story.ts",
     `export default { defaultProps: { urgent: true, children: 'the line goes down' } };\n`,
   );
   write(
-    'preview/manual.ts',
+    "preview/manual.ts",
     `export default () => [
   { name: 'Sorter', file: 'drivers/<target>/Sorter', props: { label: { type: 'string' } }, slotNames: ['row'] },
   { name: 'Shuffler', file: 'drivers/<target>/Shuffler', props: {}, slotNames: ['row'] },
@@ -89,7 +103,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'src/components/sorter-visual.ts',
+    "src/components/sorter-visual.ts",
     `export default {
   type: 'component',
   name: 'SorterVisual',
@@ -99,7 +113,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Sorter.story.ts',
+    "preview/stories/Sorter.story.ts",
     `export default {
   defaultProps: { label: 'tasks' },
   slots: { named: { row: { kind: 'scoped', slot: { react: 'row', vue: 'row', svelte: 'row' }, parameters: ['item'], react: '<li />', vue: '<li />', svelte: '<li />', html: '<li>first</li>' } } },
@@ -107,14 +121,14 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Shuffler.story.ts',
+    "preview/stories/Shuffler.story.ts",
     `export default {
   slots: { named: { row: { kind: 'scoped', slot: { react: 'row', vue: 'row', svelte: 'row' }, parameters: ['item'], react: '<li />', vue: '<li />', svelte: '<li />' } } },
 };
 `,
   );
   write(
-    'src/components/picker.ts',
+    "src/components/picker.ts",
     `export default {
   type: 'component',
   name: 'Picker',
@@ -137,7 +151,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Picker.story.ts',
+    "preview/stories/Picker.story.ts",
     `export default {
   defaultProps: { options: ['tea', 'coffee'] },
   slots: {
@@ -157,7 +171,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'src/components/prose.ts',
+    "src/components/prose.ts",
     `export default {
   type: 'component',
   name: 'Prose',
@@ -166,7 +180,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Prose.story.ts',
+    "preview/stories/Prose.story.ts",
     `export default {
   slots: {
     default: {
@@ -180,7 +194,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'src/components/panel.ts',
+    "src/components/panel.ts",
     `export default {
   type: 'component',
   name: 'Panel',
@@ -189,15 +203,15 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Panel.story.ts',
+    "preview/stories/Panel.story.ts",
     `export default { slots: { default: { kind: 'raw', react: '<b />', vue: '<b />', svelte: '<b />' } } };\n`,
   );
   write(
-    'preview/stories/Badge.story.ts',
+    "preview/stories/Badge.story.ts",
     `export default { defaultProps: { tone: 'calm', children: 'new' }, scenarios: [{ id: 'loud', props: { tone: 'loud' } }] };\n`,
   );
   write(
-    'src/components/outline.ts',
+    "src/components/outline.ts",
     `export default {
   type: 'component',
   name: 'Outline',
@@ -205,16 +219,22 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 };
 `,
   );
-  write('preview/stories/Outline.story.ts', `export default ${JSON.stringify({ slots: { default: BRANCH } }, null, 2)};\n`);
   write(
-    'src/components/bare.ts',
+    "preview/stories/Outline.story.ts",
+    `export default ${JSON.stringify({ slots: { default: BRANCH } }, null, 2)};\n`,
+  );
+  write(
+    "src/components/bare.ts",
     `export default { type: 'component', name: 'Bare', children: [{ type: 'element', tag: 'div', children: [{ type: 'slot' }] }] };\n`,
   );
   const { html: _html, ...withoutHtml } = BRANCH;
-  write('preview/stories/Bare.story.ts', `export default ${JSON.stringify({ slots: { default: withoutHtml } })};\n`);
+  write(
+    "preview/stories/Bare.story.ts",
+    `export default ${JSON.stringify({ slots: { default: withoutHtml } })};\n`,
+  );
   // State its script holds, which the html cannot read at rest.
   write(
-    'src/components/disclosure.ts',
+    "src/components/disclosure.ts",
     `export default {
   type: 'component',
   name: 'Disclosure',
@@ -236,13 +256,13 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/Disclosure.story.ts',
+    "preview/stories/Disclosure.story.ts",
     `export default { defaultProps: { label: 'details', children: 'the fine print' }, scenarios: [{ id: 'other', props: { label: 'more' } }] };\n`,
   );
   // A two-way prop typed by a type its module exports, its default prop set
   // by the story file, and a scenario controlling it that unsets a prop with null.
   write(
-    'src/components/date-field.ts',
+    "src/components/date-field.ts",
     `export default {
   type: 'component',
   name: 'DateField',
@@ -268,7 +288,7 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 `,
   );
   write(
-    'preview/stories/DateField.story.ts',
+    "preview/stories/DateField.story.ts",
     `export default { defaultProps: { label: 'date', defaultValue: { day: '1' } }, scenarios: [{ id: 'controlled', props: { value: { day: '2' }, label: null } }] };\n`,
   );
 }
@@ -276,34 +296,46 @@ export default { ...configuration, preview: { ...configuration.preview, controlH
 /** A part that lists its items, each a Badge, and calls itself for each
  *  item's children, called with a tree two levels deep. */
 export const BRANCH = {
-  kind: 'part' as const,
-  name: 'Branch',
-  parameters: ['items'],
+  kind: "part" as const,
+  name: "Branch",
+  parameters: ["items"],
   props: {
     items: [
-      { name: 'docs', children: [{ name: 'guides', children: [] }] },
-      { name: 'src', children: [] },
+      { name: "docs", children: [{ name: "guides", children: [] }] },
+      { name: "src", children: [] },
     ],
   },
-  react: '<ul>{items.map((item) => <li key={item.name}><Badge>{item.name}</Badge><Branch items={item.children} /></li>)}</ul>',
+  react:
+    "<ul>{items.map((item) => <li key={item.name}><Badge>{item.name}</Badge><Branch items={item.children} /></li>)}</ul>",
   vue: '<ul><li v-for="item in items" :key="item.name"><Badge>{{ item.name }}</Badge><Branch :items="item.children" /></li></ul>',
-  svelte: '<ul>{#each items as item (item.name)}<li><Badge>{item.name}</Badge>{@render Branch({ items: item.children })}</li>{/each}</ul>',
+  svelte:
+    "<ul>{#each items as item (item.name)}<li><Badge>{item.name}</Badge>{@render Branch({ items: item.children })}</li>{/each}</ul>",
   html: [
     {
-      type: 'element' as const,
-      tag: 'ul',
+      type: "element" as const,
+      tag: "ul",
       children: [
         {
-          type: 'iteration' as const,
-          items: 'items',
-          item: 'item',
+          type: "iteration" as const,
+          items: "items",
+          item: "item",
           children: [
             {
-              type: 'element' as const,
-              tag: 'li',
+              type: "element" as const,
+              tag: "li",
               children: [
-                { type: 'element' as const, tag: 'Badge', children: [{ type: 'text' as const, expression: 'item.name' }] },
-                { type: 'element' as const, tag: 'Branch', attributes: { items: { $expression: 'item.children' } } },
+                {
+                  type: "element" as const,
+                  tag: "Badge",
+                  children: [
+                    { type: "text" as const, expression: "item.name" },
+                  ],
+                },
+                {
+                  type: "element" as const,
+                  tag: "Branch",
+                  attributes: { items: { $expression: "item.children" } },
+                },
               ],
             },
           ],
@@ -311,5 +343,5 @@ export const BRANCH = {
       ],
     },
   ],
-  imports: ['Badge'],
+  imports: ["Badge"],
 };

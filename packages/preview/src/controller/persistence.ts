@@ -5,38 +5,38 @@
 // catalog and the options, so a stale or hand-edited value is ignored.
 // Browser-safe: no node imports.
 
-import type { PreviewPropType } from '../lib/types.js';
-import { stableStringify } from './editor-tree.js';
+import type { PreviewPropType } from "../lib/types.js";
+import { stableStringify } from "./editor-tree.js";
 import {
   acceptsOptionValue,
   type OptionValue,
   type PreviewOption,
-} from '../options.js';
-import type { PreviewTarget } from '../protocol.js';
+} from "../options.js";
+import type { PreviewTarget } from "../protocol.js";
 
 /** The host page's query parameters the controller reads and writes. */
 export const URL_PARAMETER = {
   /** The selected component story's id. */
-  component: 'component',
+  component: "component",
   /** The selected custom view's id. */
-  view: 'view',
+  view: "view",
   /** The selected scenario's id. */
-  scenario: 'scenario',
+  scenario: "scenario",
   /** The story's root props that differ from its scenario's, as JSON. */
-  props: 'props',
+  props: "props",
   /** The visible targets, comma-separated, when not every one is visible. */
-  targets: 'targets',
+  targets: "targets",
   /** The width the story panes are laid out at, in CSS pixels, when they
    *  are not fitted to the space the shell gives them. */
-  width: 'width',
+  width: "width",
   /** The prefix of an option's parameter: `option.<id>=<value>`. */
-  optionPrefix: 'option.',
+  optionPrefix: "option.",
 } as const;
 
 /** The part of the Web Storage interface the controller uses. */
 export type PreviewStorage = Pick<
   Storage,
-  'getItem' | 'setItem' | 'removeItem'
+  "getItem" | "setItem" | "removeItem"
 >;
 
 /** What the query parameters say, before it is checked against the catalog. */
@@ -56,7 +56,7 @@ export interface UrlState {
 
 /** What the controller writes to the query parameters. */
 export interface UrlStateToWrite {
-  selection: { kind: 'component' | 'view'; id: string };
+  selection: { kind: "component" | "view"; id: string };
   /** The scenario, when it is not the story's default. */
   scenario?: string;
   /** The root props that differ from the scenario's, a prop of the
@@ -105,12 +105,12 @@ export function readUrlState(search: string): UrlState {
  * @returns The value, or `undefined` when the option cannot hold it.
  */
 export function parseOptionValue(
-  option: Pick<PreviewOption, 'values'>,
-  raw: unknown
+  option: Pick<PreviewOption, "values">,
+  raw: unknown,
 ): OptionValue | undefined {
   if (option.values === undefined) {
-    if (raw === 'true' || raw === true) return true;
-    if (raw === 'false' || raw === false) return false;
+    if (raw === "true" || raw === true) return true;
+    if (raw === "false" || raw === false) return false;
     return undefined;
   }
   return acceptsOptionValue(option, raw) ? raw : undefined;
@@ -128,11 +128,11 @@ export function parseOptionValue(
  */
 export function parseTargets(
   raw: string,
-  targets: readonly PreviewTarget[]
+  targets: readonly PreviewTarget[],
 ): PreviewTarget[] | undefined {
-  const named = raw.split(',').map((name) => name.trim());
+  const named = raw.split(",").map((name) => name.trim());
   const known = targets.filter((target) => named.includes(target));
-  if (raw.trim() === '') return [];
+  if (raw.trim() === "") return [];
   return known.length > 0 ? known : undefined;
 }
 
@@ -148,7 +148,7 @@ export const MAXIMUM_PANE_WIDTH = 7680;
  */
 export function isPaneWidth(value: unknown): value is number {
   return (
-    typeof value === 'number' &&
+    typeof value === "number" &&
     Number.isInteger(value) &&
     value > 0 &&
     value <= MAXIMUM_PANE_WIDTH
@@ -180,26 +180,26 @@ export function parsePaneWidth(raw: string): number | undefined {
  * @returns Whether the prop accepts the value.
  */
 export function acceptsPropValue(
-  propType: Pick<PreviewPropType, 'control' | 'options'>,
+  propType: Pick<PreviewPropType, "control" | "options">,
   value: unknown,
-  colorTokens: readonly (string | null)[]
+  colorTokens: readonly (string | null)[],
 ): boolean {
   switch (propType.control) {
-    case 'boolean':
-      return typeof value === 'boolean';
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value);
-    case 'select':
+    case "boolean":
+      return typeof value === "boolean";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "select":
       return (
-        (typeof value === 'string' || typeof value === 'boolean') &&
+        (typeof value === "string" || typeof value === "boolean") &&
         (propType.options ?? []).includes(value)
       );
-    case 'color-select':
-      return typeof value === 'string' && colorTokens.includes(value);
-    case 'text':
+    case "color-select":
+      return typeof value === "string" && colorTokens.includes(value);
+    case "text":
       return (
-        typeof value === 'string' ||
-        (typeof value === 'number' && Number.isFinite(value))
+        typeof value === "string" ||
+        (typeof value === "number" && Number.isFinite(value))
       );
   }
 }
@@ -224,7 +224,7 @@ export function acceptsPropValue(
 export function changedProps(
   props: Record<string, unknown>,
   base: Record<string, unknown>,
-  marksMissing: (name: string) => boolean
+  marksMissing: (name: string) => boolean,
 ): Record<string, unknown> {
   const changed: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(props))
@@ -265,10 +265,10 @@ export function changedProps(
  */
 export function parseProps(
   raw: string,
-  propTypes: readonly Pick<PreviewPropType, 'name' | 'control' | 'options'>[],
+  propTypes: readonly Pick<PreviewPropType, "name" | "control" | "options">[],
   defaults: Record<string, unknown>,
   fallback: Record<string, unknown>,
-  colorTokens: readonly (string | null)[]
+  colorTokens: readonly (string | null)[],
 ): Record<string, unknown> | undefined {
   let parsed: unknown;
   try {
@@ -276,7 +276,7 @@ export function parseProps(
   } catch {
     return undefined;
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     return undefined;
   const props: Record<string, unknown> = { ...defaults };
   for (const [name, value] of Object.entries(parsed)) {
@@ -316,17 +316,17 @@ export function writeUrlState(search: string, state: UrlStateToWrite): string {
     }
   }
   parameters.set(
-    state.selection.kind === 'view'
+    state.selection.kind === "view"
       ? URL_PARAMETER.view
       : URL_PARAMETER.component,
-    state.selection.id
+    state.selection.id,
   );
   if (state.scenario !== undefined)
     parameters.set(URL_PARAMETER.scenario, state.scenario);
   if (state.props !== undefined)
     parameters.set(URL_PARAMETER.props, JSON.stringify(state.props));
   if (state.targets !== undefined)
-    parameters.set(URL_PARAMETER.targets, state.targets.join(','));
+    parameters.set(URL_PARAMETER.targets, state.targets.join(","));
   if (state.width !== undefined)
     parameters.set(URL_PARAMETER.width, String(state.width));
   for (const [id, value] of Object.entries(state.options)) {
@@ -334,7 +334,7 @@ export function writeUrlState(search: string, state: UrlStateToWrite): string {
   }
   // A comma and a colon need no escaping in a query string: left as they
   // are, a list of targets and a story's props stay readable.
-  return parameters.toString().replace(/%2C/gi, ',').replace(/%3A/gi, ':');
+  return parameters.toString().replace(/%2C/gi, ",").replace(/%3A/gi, ":");
 }
 
 /**
@@ -359,7 +359,7 @@ export function storageKey(kitName: string): string {
 export function readStoredOptions(
   storage: PreviewStorage,
   key: string,
-  options: Array<Pick<PreviewOption, 'id' | 'values'>>
+  options: Array<Pick<PreviewOption, "id" | "values">>,
 ): Record<string, OptionValue> {
   let stored: unknown;
   try {
@@ -368,13 +368,13 @@ export function readStoredOptions(
   } catch {
     return {};
   }
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored))
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored))
     return {};
   const values: Record<string, OptionValue> = {};
   for (const option of options) {
     const value = parseOptionValue(
       option,
-      (stored as Record<string, unknown>)[option.id]
+      (stored as Record<string, unknown>)[option.id],
     );
     if (value !== undefined) values[option.id] = value;
   }
@@ -392,7 +392,7 @@ export function readStoredOptions(
 export function writeStoredOptions(
   storage: PreviewStorage,
   key: string,
-  values: Record<string, OptionValue>
+  values: Record<string, OptionValue>,
 ): void {
   try {
     if (Object.keys(values).length === 0) storage.removeItem(key);

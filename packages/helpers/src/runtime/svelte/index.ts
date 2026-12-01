@@ -4,4 +4,4 @@
  *
  * @packageDocumentation
  */
-export { portal, portalTo, type PortalTarget } from './portal.js';
+export { portal, portalTo, type PortalTarget } from "./portal.js";

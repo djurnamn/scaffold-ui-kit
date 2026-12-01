@@ -1,4 +1,4 @@
-import { createAttachmentKey } from 'svelte/attachments';
+import { createAttachmentKey } from "svelte/attachments";
 
 /** Where a portal moves its node: a selector, or the element itself. */
 export type PortalTarget = string | HTMLElement;
@@ -24,10 +24,10 @@ export type PortalTarget = string | HTMLElement;
  * <div use:portal={'body'}>...</div>
  * ```
  */
-export function portal(node: HTMLElement, target: PortalTarget = 'body') {
+export function portal(node: HTMLElement, target: PortalTarget = "body") {
   const mount = (to: PortalTarget) => {
     const container =
-      typeof to === 'string' ? document.querySelector<HTMLElement>(to) : to;
+      typeof to === "string" ? document.querySelector<HTMLElement>(to) : to;
     container?.appendChild(node);
   };
 
@@ -60,7 +60,7 @@ const portalAttachments = new Map<string, (node: Element) => () => void>();
  * <Panel {...rest} {...portalTo('body')} />
  * ```
  */
-export function portalTo(target = 'body'): Record<symbol, unknown> {
+export function portalTo(target = "body"): Record<symbol, unknown> {
   let attach = portalAttachments.get(target);
   if (!attach) {
     attach = (node: Element) => {

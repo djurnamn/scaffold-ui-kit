@@ -3,35 +3,35 @@
  * root: the target, where copies go (the layout), an import alias, and what
  * the consumer owns.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, posix } from 'node:path';
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 
 /** The keys a settings file takes. */
-const settingsKeys = ['target', 'layout', 'alias', 'own'];
+const settingsKeys = ["target", "styling", "layout", "alias", "own"];
 
 /** The keys a layout takes. */
-const layoutKeys = ['component', 'stylesheet', 'part', 'shared'];
+const layoutKeys = ["component", "stylesheet", "part", "shared"];
 
 /** The tokens a layout pattern takes. */
 export const layoutTokens = [
-  'name',
-  'kebab-name',
-  'component',
-  'extension',
-  'stylesheet-extension',
+  "name",
+  "kebab-name",
+  "component",
+  "extension",
+  "stylesheet-extension",
 ];
 
 /** The pieces a consumer can own, besides `shared:<name>`. */
-export const ownableKinds = ['component', 'stylesheet', 'shared'];
+export const ownableKinds = ["component", "stylesheet", "shared"];
 
 /** What a consumer owns when nothing says otherwise: everything. */
-export const defaultOwn = ['component', 'stylesheet', 'shared'];
+export const defaultOwn = ["component", "stylesheet", "shared"];
 
 /** The directory the flat layout puts copies in. */
-export const defaultDirectory = 'src/components/ui';
+export const defaultDirectory = "src/components/ui";
 
 /** The layout presets `initialize` offers, by name. */
-export const layoutPresets = ['flat', 'folder'];
+export const layoutPresets = ["flat", "folder"];
 
 /**
  * A layout preset: `flat` puts every copy in one directory, `folder` gives
@@ -49,25 +49,25 @@ export function presetLayout(
   preset,
   target,
   sharedModules,
-  directory = defaultDirectory
+  directory = defaultDirectory,
 ) {
-  const root = directory.replace(/\/+$/, '');
-  if (preset === 'flat') {
+  const root = directory.replace(/\/+$/, "");
+  if (preset === "flat") {
     // The project root itself is a directory too: `-o .`.
-    const prefix = root === '' || root === '.' ? '' : `${root}/`;
+    const prefix = root === "" || root === "." ? "" : `${root}/`;
     return {
       component: `${prefix}{name}.{extension}`,
       stylesheet: `${prefix}{name}.{stylesheet-extension}`,
       part: `${prefix}{name}.{extension}`,
-      shared: sharedDefaults(prefix.replace(/\/$/, '') || '.', sharedModules),
+      shared: sharedDefaults(prefix.replace(/\/$/, "") || ".", sharedModules),
     };
   }
-  const file = target === 'react' ? 'index' : '{name}';
+  const file = target === "react" ? "index" : "{name}";
   return {
     component: `src/components/{name}/${file}.{extension}`,
     stylesheet: `src/components/{name}/${file}.{stylesheet-extension}`,
-    part: 'src/components/{component}/{name}.{extension}',
-    shared: sharedDefaults('src/components', sharedModules),
+    part: "src/components/{component}/{name}.{extension}",
+    shared: sharedDefaults("src/components", sharedModules),
   };
 }
 
@@ -75,8 +75,8 @@ export function presetLayout(
 export function presetOf(layout, target, sharedModules) {
   return layoutPresets.find((preset) => {
     const candidate = presetLayout(preset, target, sharedModules);
-    return ['component', 'stylesheet', 'part'].every(
-      (key) => candidate[key] === layout[key]
+    return ["component", "stylesheet", "part"].every(
+      (key) => candidate[key] === layout[key],
     );
   });
 }
@@ -87,7 +87,7 @@ function sharedDefaults(directory, sharedModules) {
     sharedModules.map((sharedModule) => [
       sharedModule.name,
       posix.join(directory, posix.basename(sharedModule.source)),
-    ])
+    ]),
   );
 }
 
@@ -102,7 +102,7 @@ function sharedDefaults(directory, sharedModules) {
 export function sharedDefaultPath(componentPattern, sharedModule) {
   return posix.join(
     staticDirectoryOf(componentPattern),
-    posix.basename(sharedModule.source)
+    posix.basename(sharedModule.source),
   );
 }
 
@@ -117,7 +117,7 @@ export function sharedDefaultPath(componentPattern, sharedModule) {
 export function findConsumerRoot(workingDirectory) {
   let directory = workingDirectory;
   for (;;) {
-    if (existsSync(join(directory, 'package.json'))) return directory;
+    if (existsSync(join(directory, "package.json"))) return directory;
     const parent = dirname(directory);
     if (parent === directory) return workingDirectory;
     directory = parent;
@@ -137,16 +137,17 @@ export function readSettings(path, kit) {
   if (!existsSync(path)) return undefined;
   let settings;
   try {
-    settings = JSON.parse(readFileSync(path, 'utf8'));
+    settings = JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
     throw new Error(
-      `${posix.basename(path)} is not valid JSON: ${error.message}`
+      `${posix.basename(path)} is not valid JSON: ${error.message}`,
     );
   }
   const { problems, warnings } = validateSettings(settings, kit);
   if (problems.length > 0) {
     throw new Error(
-      `${posix.basename(path)} is not valid:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`
+      `${posix.basename(path)} is not valid:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`,
     );
   }
   return { settings, warnings };
@@ -165,16 +166,16 @@ export function validateSettings(settings, kit) {
   const problems = [];
   const warnings = [];
   if (
-    typeof settings !== 'object' ||
+    typeof settings !== "object" ||
     settings === null ||
     Array.isArray(settings)
   ) {
-    return { problems: ['the settings must be an object'], warnings };
+    return { problems: ["the settings must be an object"], warnings };
   }
   for (const key of Object.keys(settings)) {
     if (!settingsKeys.includes(key)) {
       problems.push(
-        `unknown key '${key}'; the settings take ${settingsKeys.join(', ')}`
+        `unknown key '${key}'; the settings take ${settingsKeys.join(", ")}`,
       );
     }
   }
@@ -186,15 +187,23 @@ export function validateSettings(settings, kit) {
     settings.target !== undefined &&
     !targets.includes(settings.target)
   ) {
-    problems.push(`'target' must be one of ${targets.join(', ')}`);
+    problems.push(`'target' must be one of ${targets.join(", ")}`);
+  }
+  // The styling copies are made in, for a kit delivered in several. One the
+  // installed kit does not have is left for the command to speak of: the
+  // kit may have dropped it since, and status still has to answer.
+  if (settings.styling !== undefined && typeof settings.styling !== "string") {
+    problems.push(
+      "'styling' must be a string, the name of one of the kit's stylings",
+    );
   }
   const sharedModuleNames = (kit.manifest.shared ?? []).map(
-    (sharedModule) => sharedModule.name
+    (sharedModule) => sharedModule.name,
   );
   const { layout } = settings;
   if (layout !== undefined) {
     if (
-      typeof layout !== 'object' ||
+      typeof layout !== "object" ||
       layout === null ||
       Array.isArray(layout)
     ) {
@@ -203,40 +212,40 @@ export function validateSettings(settings, kit) {
       for (const key of Object.keys(layout)) {
         if (!layoutKeys.includes(key)) {
           problems.push(
-            `unknown key 'layout.${key}'; a layout takes ${layoutKeys.join(', ')}`
+            `unknown key 'layout.${key}'; a layout takes ${layoutKeys.join(", ")}`,
           );
         }
       }
-      for (const key of ['component', 'stylesheet', 'part']) {
+      for (const key of ["component", "stylesheet", "part"]) {
         if (layout[key] === undefined) continue;
         problems.push(...patternProblems(`layout.${key}`, layout[key], true));
         if (
-          key !== 'stylesheet' &&
-          typeof layout[key] === 'string' &&
-          !layout[key].includes('{extension}')
+          key !== "stylesheet" &&
+          typeof layout[key] === "string" &&
+          !layout[key].includes("{extension}")
         ) {
           problems.push(
-            `'layout.${key}' must hold {extension}: a module's extension says what it is, and a stylesheet-only copy's module takes .ts there`
+            `'layout.${key}' must hold {extension}: a module's extension says what it is, and a stylesheet-only copy's module takes .ts there`,
           );
         }
       }
       if (layout.shared !== undefined) {
         if (
-          typeof layout.shared !== 'object' ||
+          typeof layout.shared !== "object" ||
           layout.shared === null ||
           Array.isArray(layout.shared)
         ) {
           problems.push(
-            "'layout.shared' must be an object of shared module names to paths"
+            "'layout.shared' must be an object of shared module names to paths",
           );
         } else {
           for (const [name, path] of Object.entries(layout.shared)) {
             problems.push(
-              ...patternProblems(`layout.shared.${name}`, path, false)
+              ...patternProblems(`layout.shared.${name}`, path, false),
             );
             if (!sharedModuleNames.includes(name)) {
               warnings.push(
-                `layout.shared names '${name}', which is not a shared module of ${kit.name}${sharedModuleNames.length > 0 ? ` (it has ${sharedModuleNames.join(', ')})` : ''}`
+                `layout.shared names '${name}', which is not a shared module of ${kit.name}${sharedModuleNames.length > 0 ? ` (it has ${sharedModuleNames.join(", ")})` : ""}`,
               );
             }
           }
@@ -246,31 +255,31 @@ export function validateSettings(settings, kit) {
   }
   if (settings.alias !== undefined) {
     if (
-      typeof settings.alias !== 'object' ||
+      typeof settings.alias !== "object" ||
       settings.alias === null ||
       Array.isArray(settings.alias)
     ) {
       problems.push(
-        '\'alias\' must be an object of path prefixes to aliases, such as { "src/": "@/" }'
+        '\'alias\' must be an object of path prefixes to aliases, such as { "src/": "@/" }',
       );
     } else {
       for (const [prefix, alias] of Object.entries(settings.alias)) {
-        if (typeof alias !== 'string' || alias === '') {
+        if (typeof alias !== "string" || alias === "") {
           problems.push(`'alias.${prefix}' must be a non-empty string`);
         }
-        if (!prefix.endsWith('/')) {
+        if (!prefix.endsWith("/")) {
           problems.push(
-            `'alias' prefix '${prefix}' must end in '/', so it matches whole directories`
+            `'alias' prefix '${prefix}' must end in '/', so it matches whole directories`,
           );
         }
-        if (prefix.includes('\\')) {
+        if (prefix.includes("\\")) {
           problems.push(
-            `'alias' prefix '${prefix}' separates directories with '/', not '\\', so it reads the same on every platform`
+            `'alias' prefix '${prefix}' separates directories with '/', not '\\', so it reads the same on every platform`,
           );
         }
-        if (prefix.startsWith('/') || prefix.split('/').includes('..')) {
+        if (prefix.startsWith("/") || prefix.split("/").includes("..")) {
           problems.push(
-            `'alias' prefix '${prefix}' must be a path inside the project`
+            `'alias' prefix '${prefix}' must be a path inside the project`,
           );
         }
       }
@@ -281,7 +290,7 @@ export function validateSettings(settings, kit) {
       settings.own,
       sharedModuleNames,
       kit.name,
-      "'own'"
+      "'own'",
     );
     problems.push(...ownProblems);
     warnings.push(...ownWarnings);
@@ -300,22 +309,22 @@ export function validateSettings(settings, kit) {
 export function ownProblemsOf(own, sharedModuleNames, kitName, label) {
   const problems = [];
   const warnings = [];
-  if (!Array.isArray(own) || own.some((entry) => typeof entry !== 'string')) {
+  if (!Array.isArray(own) || own.some((entry) => typeof entry !== "string")) {
     return { problems: [`${label} must be a list of strings`], warnings };
   }
   for (const entry of own) {
     if (ownableKinds.includes(entry)) continue;
-    if (entry.startsWith('shared:')) {
-      const name = entry.slice('shared:'.length);
+    if (entry.startsWith("shared:")) {
+      const name = entry.slice("shared:".length);
       if (!sharedModuleNames.includes(name)) {
         warnings.push(
-          `${label} names '${entry}', but ${kitName} has no shared module '${name}'`
+          `${label} names '${entry}', but ${kitName} has no shared module '${name}'`,
         );
       }
       continue;
     }
     problems.push(
-      `${label} takes component, stylesheet, shared and shared:<name>, not '${entry}'`
+      `${label} takes component, stylesheet, shared and shared:<name>, not '${entry}'`,
     );
   }
   return { problems, warnings };
@@ -323,7 +332,7 @@ export function ownProblemsOf(own, sharedModuleNames, kitName, label) {
 
 /** The problems of one layout pattern. */
 function patternProblems(label, pattern, named) {
-  if (typeof pattern !== 'string' || pattern === '') {
+  if (typeof pattern !== "string" || pattern === "") {
     return [`'${label}' must be a non-empty string`];
   }
   const problems = [];
@@ -332,23 +341,23 @@ function patternProblems(label, pattern, named) {
       problems.push(`'${label}' takes no tokens; '{${match[1]}}' is one`);
     } else if (!layoutTokens.includes(match[1])) {
       problems.push(
-        `'${label}' has an unknown token '{${match[1]}}'; the tokens are ${layoutTokens.map((token) => `{${token}}`).join(', ')}`
+        `'${label}' has an unknown token '{${match[1]}}'; the tokens are ${layoutTokens.map((token) => `{${token}}`).join(", ")}`,
       );
     }
   }
   if (named && !/\{(?:name|kebab-name)\}/.test(pattern)) {
     problems.push(
-      `'${label}' must hold {name} or {kebab-name}, or every component would land on one path`
+      `'${label}' must hold {name} or {kebab-name}, or every component would land on one path`,
     );
   }
-  if (pattern.includes('\\')) {
+  if (pattern.includes("\\")) {
     problems.push(
-      `'${label}' separates directories with '/', not '\\', so it reads the same on every platform`
+      `'${label}' separates directories with '/', not '\\', so it reads the same on every platform`,
     );
   }
-  if (pattern.startsWith('/') || posix.normalize(pattern).startsWith('..')) {
+  if (pattern.startsWith("/") || posix.normalize(pattern).startsWith("..")) {
     problems.push(
-      `'${label}' must be a path inside the project, relative to its package root`
+      `'${label}' must be a path inside the project, relative to its package root`,
     );
   }
   return problems;
@@ -368,13 +377,13 @@ function patternProblems(label, pattern, named) {
  */
 export function resolveLayout(
   settings,
-  { target, sharedModules, outputDirectory }
+  { target, sharedModules, outputDirectory },
 ) {
   const flat = presetLayout(
-    'flat',
+    "flat",
     target,
     sharedModules,
-    outputDirectory ?? defaultDirectory
+    outputDirectory ?? defaultDirectory,
   );
   if (outputDirectory !== undefined || settings?.layout === undefined) {
     return { layout: flat, alias: settings?.alias };
@@ -386,7 +395,7 @@ export function resolveLayout(
       component,
       stylesheet:
         layout.stylesheet ??
-        component.replace(/\{extension\}/g, '{stylesheet-extension}'),
+        component.replace(/\{extension\}/g, "{stylesheet-extension}"),
       part: layout.part ?? component,
       shared: {
         ...sharedDefaults(staticDirectoryOf(component), sharedModules),
@@ -399,8 +408,8 @@ export function resolveLayout(
 
 /** The directory a pattern starts with, before its first token. */
 function staticDirectoryOf(pattern) {
-  const before = pattern.split('{')[0];
-  return posix.dirname(`${before}x`).replace(/^\.$/, '') || '.';
+  const before = pattern.split("{")[0];
+  return posix.dirname(`${before}x`).replace(/^\.$/, "") || ".";
 }
 
 /**
@@ -414,7 +423,7 @@ export function expandPattern(pattern, values) {
   return posix.normalize(
     pattern.replace(
       /\{([^}]*)\}/g,
-      (_match, token) => values[token] ?? `{${token}}`
-    )
+      (_match, token) => values[token] ?? `{${token}}`,
+    ),
   );
 }

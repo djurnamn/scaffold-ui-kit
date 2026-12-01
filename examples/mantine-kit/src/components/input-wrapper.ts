@@ -4,6 +4,9 @@ import { SIZE_TYPE, part, stylesApiProps, when } from '../template-helpers/kit';
 /**
  * Modeled on Mantine's Input.Wrapper: label, description and error around any control, with the ids a
  * control needs to point aria-describedby at them. The control goes in the default slot.
+ *
+ * The styles are in `input-wrapper.styles.css`, beside this file: the template names the parts and
+ * keeps the one value that is computed from a prop.
  */
 export default defineTemplate({
   type: 'component',
@@ -29,45 +32,32 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-input-wrapper' } },
       attributes: {
         class: [{ $expression: 'classNames?.root' }],
         style: {
           '--input-font-size': { $expression: '`var(--mk-font-size-${size})`' },
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '0.25rem',
-          fontSize: 'var(--input-font-size)',
           $expression: 'styles?.root',
         },
       },
-      conditionalAttributes: [
-        {
-          condition: 'error',
-          attributes: { class: ['mk-input-wrapper--error'] },
-        },
-      ],
+      variants: [{ condition: 'error', modifier: 'error' }],
       children: [
         when('label', {
           type: 'element',
           tag: 'label',
-          extensions: { bem: { element: 'label' } },
+          naming: { part: 'label' },
           attributes: {
             for: { $expression: 'inputId' },
-            ...part('label', { fontWeight: 500 }),
+            ...part('label'),
           },
           children: [
             { type: 'text', expression: 'label' },
             when('withAsterisk ?? required', {
               type: 'element',
               tag: 'span',
-              extensions: { bem: { element: 'required' } },
+              naming: { part: 'required' },
               attributes: {
                 'aria-hidden': 'true',
-                ...part('required', {
-                  color: 'var(--mk-color-error)',
-                  marginInlineStart: '0.25rem',
-                }),
+                ...part('required'),
               },
               children: [{ type: 'text', content: '*' }],
             }),
@@ -76,14 +66,10 @@ export default defineTemplate({
         when('description', {
           type: 'element',
           tag: 'p',
-          extensions: { bem: { element: 'description' } },
+          naming: { part: 'description' },
           attributes: {
             id: { $expression: '`${inputId}-description`' },
-            ...part('description', {
-              margin: 0,
-              color: 'var(--mk-color-dimmed)',
-              fontSize: '0.875em',
-            }),
+            ...part('description'),
           },
           children: [{ type: 'text', expression: 'description' }],
         }),
@@ -91,14 +77,10 @@ export default defineTemplate({
         when('error', {
           type: 'element',
           tag: 'p',
-          extensions: { bem: { element: 'error' } },
+          naming: { part: 'error' },
           attributes: {
             id: { $expression: '`${inputId}-error`' },
-            ...part('error', {
-              margin: 0,
-              color: 'var(--mk-color-error)',
-              fontSize: '0.875em',
-            }),
+            ...part('error'),
           },
           children: [{ type: 'text', expression: 'error' }],
         }),

@@ -25,15 +25,40 @@ made with `scaffold-ui-kit initialize` has all of this set up.
   are the kit's own `targets`: a kit built for React and Vue gets those two
   panes and no Svelte one. A story that throws as it renders shows
   `render error:` and the error's message in its pane, in each target.
+- **CSS Modules as built.** A kit built with `stylingClassScope: 'module'`
+  previews with no setting of its own: the preview's bundler resolves the
+  `<Name>.module.css` each React and Svelte component imports and the style
+  module of each Vue component, so the panes show the renamed classes a
+  consumer's build gives. The kit's `html` target is built with the class
+  names as written, since a static page has no build step to resolve a
+  module, and its html pane shows it so.
+- **No vanilla-extract kits.** A kit built with
+  `stylingLanguage: 'vanilla-extract'` does not preview: each component
+  imports a `<Name>.css.ts` module that a vanilla-extract bundler
+  integration compiles, and the preview's bundler has none. The preview
+  stops with an error saying so; build the kit in `css`, `scss` or `less` to
+  preview it.
+- **Every styling of the kit.** A kit delivered in several stylings (its
+  configuration's `stylings`) gets a `styling` option beside the kit's own
+  settings. Choosing one loads that styling's components, stylesheets and
+  themes in every pane, the html pane among them, and the code and the html
+  follow, with no restart; a link keeps the choice. A component a styling
+  leaves out (its `exclude`) stays listed, and while that styling shows its
+  panes, its code and its html say so, in the line the kit's build prints.
+  A kit with one styling has no such option. See
+  [Several stylings](#several-stylings).
 - **An html pane.** A kit whose `targets` include `html` gets one more pane
   and toggle, after the other targets': the markup the story renders to, under
   the kit's theme, options and `mount` frame, with no JavaScript.
-  The markup shows under the styles the kit's build wrote for the html
-  target, for the story's component and each component it composes: the
+  The markup shows under the kit's `baseStylesheet` first, then the styles
+  the kit's build wrote for the html target, for the story's component, each
+  component it composes and each one a template names in its
+  `stylesheetDependencies`, ahead of the component naming it: the
   `<style>` blocks of each page in `dist/html` where the kit's
   `stylesheetPlacement` is `in-file`, or each component's stylesheet there
   where it is `separate-file`, an SCSS one
-  compiled with the kit's own `sass`. The markup follows the templates as
+  compiled with the kit's own `sass` (a Less one is left out, with a
+  warning: the html pane compiles no Less). The markup follows the templates as
   they are saved, the page reloading, and the styles follow the last
   `npm run build`.
   It follows the scenario and every prop and editor change. It runs none of
@@ -198,7 +223,14 @@ configured in `scaffold-ui-kit.json` leaves those hooks out.
   configuration's `packages`) sets it to the pattern its target packages
   share, such as `'@acme/{target}'` for `@acme/react` and `@acme/vue`. Each
   of those packages, and the styles package, has to resolve from the kit
-  root, as a workspace package or a dev dependency of the kit root.
+  root, as a workspace package or a dev dependency of the kit root. A kit
+  delivered in several stylings (its configuration's `stylings`) names the
+  styling with `{styling}`, such as `'my-ui-kit/{styling}'`, which imports
+  `my-ui-kit/semantic/react` for a styling named `semantic`.
+  A styling loads themes of its own with `stylings.<name>.preview.themes`
+  in the kit configuration, in place of the block's `themes` when the
+  preview shows that styling, such as the compiled `tailwind-theme.css` of
+  a styling whose utilities convert to CSS.
   - `templatesDirectory` - the component templates to read: TypeScript,
     JSON and JavaScript ones (`.ts`, `.json`, `.js`, `.mjs`, `.cjs`) alike,
     as the kit's build reads them.
@@ -310,13 +342,19 @@ scaffold-ui-kit-preview check      # check the story files, the manual specs and
 Every command takes `--kit <path>` for a kit root other than the current
 directory and `--configuration <path>`, relative to the directory the
 command runs in, for a kit configuration other than the one the kit gives
-(see Setting it up), `dev` takes `--port <number>` and `--host [address]` (every
+(see Setting it up) and `--styling <name>` for a kit delivered in several
+stylings: the styling `dev`, `build` and `generate` open the preview on
+(its default styling otherwise), every other one staying a choice in it,
+and the one styling `check` checks (every styling otherwise; see
+[Several stylings](#several-stylings)). `dev` takes `--port <number>` and `--host [address]` (every
 address when none is given, so another device on the network can open the
 preview), and `check --strict` fails on every warning the check itself
 raises too, such as a select value or boolean no scenario sets, a scenario
 prop set to `undefined` or a `standalone: false` story no compound lists
 (what reading the kit configuration and the kit's own build warn of stay
-warnings). `build` runs the check
+warnings). Under `check --styling <name>`, a story file of a component that
+styling excludes is not checked, and `check` names those components in one
+`skipped` line. `build` runs the check
 first, printing its warnings and errors as `check` does, and stops on
 an error, exiting non-zero. `build` warns of a bundled file larger than
 500 kB after minification, naming it, except the host page's under the
@@ -348,6 +386,73 @@ views module, the setup modules and the kit's built components are served by
 Vite, which reloads them on its own. An edit to the kit configuration
 restarts the server with the new configuration. An edit to the shell mounts
 the new shell in place (see [Frameworks](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/preview/documentation/writing-a-shell.md#frameworks)).
+
+### Several stylings
+
+A kit whose configuration names more than one styling under `stylings`
+previews all of them in one run. The preview adds an option named
+`styling`, a choice among the stylings by name, to the kit's group, where
+the charcell shell shows the kit's own settings: the top bar. A shell of
+your own gets it among `controller.options` like any option of the kit's,
+so it needs no change to show it.
+
+Choosing a styling loads every story pane again with that styling's
+components, imported from the source's `moduleBase` with `{styling}`
+replaced by its name, and with its themes
+(`stylings.<name>.preview.themes`, the block's `themes` for a styling that
+sets none). The html pane shows the markup and the styles the kit's build
+wrote under `dist/<styling>/html`, the code names that styling's modules,
+and the scenario editor's story is regenerated in it. A custom view and
+the kit's own code block are modules of the kit's that import what they
+name, so they are not loaded again with the styling's modules; they are
+told the option values on a switch, `styling` among them, so a view that
+reads its options knows the styling shown.
+
+Themes are a styling's own. An option that picks the theme offers every
+styling's themes, and holds one of the styling shown: when a switch lands
+on a styling without the selected theme, the option moves to that
+styling's first theme, in the control and in the address.
+
+A component a styling leaves out with `exclude`, a compound's parts with
+their root, stays in the navigation, where the charcell shell marks it
+while that styling shows (`DataGrid (not in utility)`, the reason in its
+hint). While that styling shows, each of its
+panes, its code and its html pane give the line the kit's build prints,
+such as `the 'utility' styling leaves out DataGrid, as
+stylings.utility.exclude says`, and choosing a styling that has the
+component shows it again.
+
+- **The address.** The choice is the option `styling`, so a link holds it
+  as `option.styling=<name>` while it is not the styling the preview opens
+  on, and a link that names none opens on that one. `persistence:
+  "url-and-local-storage"` remembers it with the other global options.
+- **`--styling <name>`** names the styling the preview opens on, the kit's
+  default styling without it.
+- **Startup.** `dev` generates each styling's registries as it starts and
+  after each save, and compiles a styling's components the first time a
+  pane shows it. What goes wrong in one styling alone, such as a missing
+  theme stylesheet or a stylesheet beside a template written against
+  another styling's names, is logged against that styling: the others are
+  generated, its stories say why they have nothing to show, and what its
+  directory held stays. `build` stops on it. An error in what the stylings
+  share, such as a story file, stops the generation as it does for a kit
+  with one styling. The registries of every styling but the one the preview
+  opens on lie under `.preview-generated/stylings/<name>/`.
+- **The static build** holds every styling. Each one's scripts are chunks
+  of their own in `assets/`, named `styling-<name>-...` and loaded when a
+  pane shows that styling. Nested styles are flattened as in any build. The themes and the printed html of every styling
+  but the one the build opens on lie under `stylings/<name>/`, as
+  `stylings/<name>/themes/<id>/theme.css` and
+  `stylings/<name>/html-source/<story id>.json`.
+- **`check`** checks every styling, since the preview shows each. A line
+  every styling reports is printed once, and a line only some report ends
+  by naming them, such as `(in the 'utility' styling)`. A story file is
+  skipped only when every styling excludes its component. `check --styling
+  <name>` checks that styling alone, in about the time a kit with one
+  styling takes. `build` checks every styling before it builds.
+- **The option's id.** A kit with several stylings keeps the id `styling`
+  free in its own `options`; `check` reports it and generation stops with
+  the same error otherwise. A scenario's `options` cannot set it.
 
 A reload keeps whatever the address holds: the selected story or view, the
 scenario, the story's props, the visible targets and the option values.
@@ -382,7 +487,9 @@ was. These query parameters are the preview's:
   `paneWidths` list it,
 - `option.<id>=<value>` - each option set away from its default (`true` or
   `false` for a boolean), a shell's own as `option.shell.<id>`. A story
-  option appears only while its story is selected.
+  option appears only while its story is selected. For a kit delivered in
+  several stylings, `option.styling=<name>` is the styling shown, while it
+  is not the one the preview opens on.
 
 An address that names no story or view opens on the kit's `landing` entry,
 or on the first story the navigation lists without one.

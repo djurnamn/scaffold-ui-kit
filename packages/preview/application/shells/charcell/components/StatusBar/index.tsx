@@ -3,12 +3,12 @@
 // placed in the status bar (a global option of a group of the kit's own
 // naming, unless the kit places it elsewhere), the kit's `status-bar` slot,
 // and a hint of the shell's keys.
-import { Bar } from '../Bar';
-import { CopyLink } from '../CopyLink';
-import { KeyHints } from '../KeyHints';
-import { OptionControls } from '../OptionControls';
-import { PaneStatus } from '../PaneStatus';
-import { SlotOutlet } from '../SlotOutlet';
+import { Bar } from "../Bar";
+import { CopyLink } from "../CopyLink";
+import { KeyHints } from "../KeyHints";
+import { OptionControls } from "../OptionControls";
+import { PaneStatus } from "../PaneStatus";
+import { SlotOutlet } from "../SlotOutlet";
 
 export function StatusBar() {
   return (

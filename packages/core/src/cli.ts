@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createProgram } from './program';
+import { createProgram } from "./program";
 
 void createProgram()
   .parseAsync(process.argv)

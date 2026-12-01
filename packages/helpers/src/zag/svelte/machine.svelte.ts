@@ -1,4 +1,4 @@
-import { writable, type Readable } from 'svelte/store';
+import { writable, type Readable } from "svelte/store";
 
 /**
  * Bridges a Zag machine into a Svelte store of its connected `api`.
@@ -31,7 +31,7 @@ import { writable, type Readable } from 'svelte/store';
  */
 export function machineApi<Service, Api>(
   start: () => Service,
-  derive: (service: Service) => Api
+  derive: (service: Service) => Api,
 ): Readable<Api> {
   const service = start();
   const store = writable(derive(service));

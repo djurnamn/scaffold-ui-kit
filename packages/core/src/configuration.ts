@@ -1,26 +1,42 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import {
   basename,
   extname,
   isAbsolute,
   join,
   normalize,
+  posix,
   relative,
   resolve,
   sep,
-} from 'node:path';
+} from "node:path";
 
-import type { BemOptions } from '@js-template-engine/extension-bem';
-import type { SvelteOptions } from '@js-template-engine/extension-svelte';
+import type { TargetExtension } from "@js-template-engine/core";
+import { resolveCasings, type NamingRoot } from "@js-template-engine/core";
+import type { BemOptions } from "@js-template-engine/extension-bem";
+import type { SuitOptions } from "@js-template-engine/extension-suit";
+import type { SvelteOptions } from "@js-template-engine/extension-svelte";
 import {
+  isClassMerge,
+  isClassSource,
   isDarkSelector,
   type TailwindOptions,
-} from '@js-template-engine/extension-tailwind';
+} from "@js-template-engine/extension-tailwind";
 import type {
+  ClassScope,
   StyleLayer,
   StylesheetPlacement,
-} from '@js-template-engine/types';
-import { createJiti } from 'jiti';
+  TargetStylesheetLinks,
+} from "@js-template-engine/types";
+import { createJiti } from "jiti";
+
+import { classScopeOf, everyTargetExtension } from "./extensions";
+import {
+  defaultStylingOf,
+  resolveStylings,
+  validateStylings,
+  type KitStylingConfiguration,
+} from "./stylings";
 
 /**
  * The file names a kit's configuration is found under in the kit root, in
@@ -28,8 +44,8 @@ import { createJiti } from 'jiti';
  * {@link defineKit}, or plain JSON.
  */
 export const CONFIGURATION_FILE_NAMES = [
-  'scaffold-ui-kit.ts',
-  'scaffold-ui-kit.json',
+  "scaffold-ui-kit.ts",
+  "scaffold-ui-kit.json",
 ] as const;
 
 /**
@@ -37,7 +53,7 @@ export const CONFIGURATION_FILE_NAMES = [
  * {@link CONFIGURATION_FILE_NAMES}: still read, with a warning naming the new
  * file, and removed in 3.0.0.
  */
-export const LEGACY_CONFIGURATION_FILE_NAME = 'scaffold-ui-kit.config.json';
+export const LEGACY_CONFIGURATION_FILE_NAME = "scaffold-ui-kit.config.json";
 
 /**
  * @deprecated A kit's configuration is found by
@@ -47,19 +63,35 @@ export const LEGACY_CONFIGURATION_FILE_NAME = 'scaffold-ui-kit.config.json';
 export const configurationFileName = LEGACY_CONFIGURATION_FILE_NAME;
 
 /** The render targets a kit can be built for. */
-export const targetNames = ['html', 'react', 'vue', 'svelte'] as const;
+export const targetNames = ["html", "react", "vue", "svelte"] as const;
 
 /** The styling extensions a kit can apply. */
-export const stylingNames = ['bem', 'tailwind'] as const;
+export const stylingNames = ["bem", "suit", "tailwind"] as const;
 
-/** How the Tailwind extension emits: utility classes or converted styles. */
-export const tailwindOutputs = ['classes', 'styles'] as const;
+/**
+ * How the Tailwind extension emits: utility classes, converted styles, or
+ * `@apply` statements in the rules of the components' own classes.
+ */
+export const tailwindOutputs = ["classes", "styles", "apply"] as const;
+
+/** What `tailwind.output: 'styles'` does with a utility it cannot convert. */
+export const tailwindUnconvertibleFallbacks = [
+  "error",
+  "keep-class",
+  "apply",
+] as const;
+
+/** What `tailwind.convertStyles` does with a style that has no utility form. */
+export const tailwindUnconvertedStylesFallbacks = [
+  "error",
+  "keep-style",
+] as const;
 
 /** How the BEM extension renders classes: literal strings or runtime calls. */
-export const bemModes = ['literal', 'runtime'] as const;
+export const bemModes = ["literal", "runtime"] as const;
 
 /** The Svelte dialect the Svelte target emits: legacy or Svelte 5 runes. */
-export const svelteModes = ['legacy', 'runes'] as const;
+export const svelteModes = ["legacy", "runes"] as const;
 
 export type TargetName = (typeof targetNames)[number];
 export type StylingName = (typeof stylingNames)[number];
@@ -72,15 +104,15 @@ export type SvelteMode = (typeof svelteModes)[number];
  * `'component'` links each from its component, `'none'` links none, and
  * `'both'` publishes each component linked and unlinked side by side.
  */
-export const kitStylesheetLinks = ['component', 'none', 'both'] as const;
+export const kitStylesheetLinks = ["component", "none", "both"] as const;
 
 export type KitStylesheetLink = (typeof kitStylesheetLinks)[number];
 
 /** Where a component's stylesheet is placed, as `stylesheetPlacement` takes it. */
-const stylesheetPlacements = ['inline', 'in-file', 'separate-file'];
+const stylesheetPlacements = ["inline", "in-file", "separate-file"];
 
 /** How much of a shared module the consumer CLI copies when it is owned. */
-export const sharedModuleCopies = ['all', 'reached'] as const;
+export const sharedModuleCopies = ["all", "reached"] as const;
 
 export type SharedModuleCopy = (typeof sharedModuleCopies)[number];
 
@@ -130,7 +162,7 @@ export interface SharedModule {
  * own a component and import its stylesheet from the package, or the
  * reverse; `'full'` has them copy every piece of a component.
  */
-export const addOwnerships = ['partial', 'full'] as const;
+export const addOwnerships = ["partial", "full"] as const;
 
 export type AddOwnership = (typeof addOwnerships)[number];
 
@@ -206,7 +238,7 @@ export interface KitTargetPackage extends KitPackageEntry {
  * modules the components import, such as scripts and configuration.
  */
 export type KitPackages = {
-  [Target in Exclude<TargetName, 'html'>]?: KitTargetPackage;
+  [Target in Exclude<TargetName, "html">]?: KitTargetPackage;
 } & {
   /** The package the component stylesheets are written into, once. */
   styles: KitPackageEntry;
@@ -217,6 +249,7 @@ export type KitPackages = {
  * which reads and validates it. The preview package fills in its keys, so
  * the block is typed wherever its types are loaded.
  */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the preview package fills in the keys by declaration merging
 export interface KitPreviewConfiguration {}
 
 /**
@@ -251,9 +284,63 @@ export interface KitConfiguration {
   /** Styling extensions applied to every build, in application order. */
   styling: StylingName[];
   /**
+   * Delivers the kit in several stylings, each by a name of the kit's
+   * choosing: every component is built once per styling and target, into
+   * `dist/<styling>/<target>/`, and a consumer chooses the styling they
+   * copy. Each entry takes `styling` and the styling keys a kit with one
+   * styling sets at the top level (`bem`, `tailwind`, `stylesheetPlacement`,
+   * `stylesheetLink`, `compiledStylesheetDirectory`, `stylingLayer`,
+   * `stylingLanguage`, `stylingNesting`, `stylingClassScope`), `exclude` (the components the
+   * styling leaves out), `notes` (what `add` prints for it, after
+   * `add.notes`), `shared` (its shared modules, in place of `add.shared`)
+   * and `preview` (the `themes` of the `preview` block it sets for itself).
+   * The first entry is the default styling. `styling`, `bem`,
+   * `tailwind` and `compiledStylesheetDirectory` are then set per styling
+   * and not at the top level; the other styling keys at the top level are
+   * what a styling that leaves them out takes. A styling's name is lower
+   * case, with digits and hyphens, and none of `html`, `react`, `vue`,
+   * `svelte`, `linked`, `unlinked` and `stylesheets`. Left out, the kit is
+   * delivered in one styling, under `dist/<target>/`. Not combined with
+   * `packages`.
+   *
+   * @example
+   * stylings: {
+   *   semantic: { styling: ['bem'], stylesheetPlacement: 'separate-file' },
+   *   utility: { styling: ['tailwind'], exclude: ['DataGrid'] },
+   * }
+   */
+  stylings?: Record<string, KitStylingConfiguration>;
+  /**
+   * The default styling of a kit delivered in several, by its name in
+   * `stylings`: the one a consumer who chooses none copies, and the one the
+   * manifest's own keys describe. The first styling listed when left out.
+   * Changing a kit's default styling is a breaking change for its
+   * consumers who never chose one. Requires `stylings`.
+   */
+  defaultStyling?: string;
+  /**
+   * The styling whose classes the kit's sibling stylesheets
+   * (`<template>.styles.css`) and its templates' style keys are written
+   * for, by its name in `stylings`: the default styling when left out.
+   * Each other styling reads a stylesheet in that styling's classes and
+   * writes it in its own, so a stylesheet naming `.mk-badge--light` under
+   * BEM builds as `.mk-Badge--light` under SUIT CSS. Requires `stylings`.
+   *
+   * @example
+   * stylesheetStyling: 'semantic'
+   */
+  stylesheetStyling?: string;
+  /**
    * The BEM extension's options, taken when `'bem'` is in `styling` and an
    * error otherwise: `elementSeparator` (default `'__'`),
-   * `modifierSeparator` (default `'--'`), `mode` (`'literal'`, the default,
+   * `modifierSeparator` (default `'--'`), `state` (`'modifier'`, the
+   * default, writes a state as a modifier of its node, `button--disabled`;
+   * `'class'` as a class of its own, `is-disabled`), `statePrefix` (what a
+   * state's class starts with under `state: 'class'`, default `'is-'`),
+   * `casing` (the case of each part, `block`, `element`, `modifier` and
+   * `state`, each `'kebab'`, `'snake'`, `'camel'`, `'pascal'`,
+   * `'verbatim'` or an object such as `{ case: 'pascal', acronyms: 'upper' }`;
+   * kebab case by default), `mode` (`'literal'`, the default,
    * renders class name strings; `'runtime'` emits `use-bem` `bem(...)` calls
    * for the scripted targets, html keeping the literal classes; add the
    * package they import to the kit's dependencies) and `importSource` (the
@@ -263,7 +350,33 @@ export interface KitConfiguration {
    * @example
    * bem: { mode: 'runtime', importSource: '@acme/bem' }
    */
-  bem?: BemOptions;
+  bem?: Omit<BemOptions, "namespace" | "root" | "sources">;
+  /**
+   * The SUIT CSS extension's options, taken when `'suit'` is in `styling`
+   * and an error otherwise: `casing`, the case of each part
+   * (`componentName`, pascal case by default, and `descendantName`,
+   * `modifier` and `state`, camel case by default), each `'kebab'`,
+   * `'snake'`, `'camel'`, `'pascal'`, `'verbatim'` or an object such as
+   * `{ case: 'pascal', acronyms: 'upper' }`.
+   *
+   * @example
+   * suit: { casing: { componentName: { case: 'pascal', acronyms: 'upper' } } }
+   */
+  suit?: Omit<SuitOptions, "namespace" | "root" | "sources">;
+  /**
+   * What every naming convention of the kit (`bem`, `suit`) receives, set
+   * once for the kit: `namespace`, a word put in front of every component's
+   * name (`'djui'` makes `Button` the class `djui-button` under BEM and
+   * `djui-Button` under SUIT CSS), and `root`, when a component's root
+   * element is named without a name of its own: `'named-components'` (the
+   * default) in a component that names at least one node, `'always'` in
+   * every component. A styling under `stylings` takes the kit's block
+   * unless it sets its own.
+   *
+   * @example
+   * naming: { namespace: 'djui', root: 'always' }
+   */
+  naming?: KitNamingConfiguration;
   /**
    * The Tailwind extension's options, taken when `'tailwind'` is in
    * `styling` and an error otherwise: `output` (`'classes'`, the default,
@@ -276,12 +389,62 @@ export interface KitConfiguration {
    * with `&` is used as written, with the specificity it spells; a list has
    * `&` in every member or in none) and `convertStyles` (`true` converts each
    * component's authored `style` into utility classes, the inverse of
-   * `output: 'styles'`; default `false`).
+   * `output: 'styles'`; default `false`) and `compiler` (under
+   * `output: 'styles'`, `true` or `{ theme }` converts the utilities through
+   * the `tailwindcss` version 4 the kit has installed, in place of the
+   * built-in table; `theme` is the kit-relative path of the theme stylesheet
+   * they compile against, and the build writes the compiled theme a page
+   * loads beside the components to
+   * `<compiledStylesheetDirectory>/tailwind-theme.css`; with
+   * `preflightReset: true` beside `theme`, every element of a converted
+   * component carries the part of Tailwind's preflight that applies to it,
+   * so the kit writes no reset, and the compiled theme holds the `html` and
+   * `body` rules). `plainComposition` (`true`, with a `compiler` under
+   * `output: 'styles'`) writes shadows, rings, transforms, filters and
+   * gradients as plain declarations where the utilities composing them sit
+   * in one rule of a node. `classSource` (`true`, or `{ except: [...] }`
+   * naming the classes that stay the kit's own, with a `compiler`) reads
+   * the utilities written in a node's `class` and in the classes of its
+   * `conditionalAttributes` entries as if they were written in
+   * `extensions.tailwind.classes`. `output: 'apply'`
+   * writes each component's utilities as `@apply` statements in the rules of
+   * its own classes, for the Tailwind build of the project a component is
+   * copied into; it takes scripted targets and a stylesheet their build
+   * reads (`stylesheetPlacement: 'separate-file'`, or `'in-file'` for Vue
+   * and Svelte alone), and `reference` names the stylesheet the statements
+   * resolve against (`'tailwindcss'` by default, `false` for none).
+   * `unconvertible` (`'error'`, the default, `'keep-class'` or `'apply'`)
+   * says what `output: 'styles'` does with a utility it cannot convert, and
+   * `unconvertedStyles` (`'error'`, the default, or `'keep-style'`) what
+   * `convertStyles` does with a style that has no utility form.
+   * `classMerge` (`{ importSource, name }`, under `output: 'classes'` only)
+   * names a function the React, Vue and Svelte components pass a node's
+   * utilities through where they meet a class decided at run time, so the
+   * later class replaces a utility it collides with, a variant arm's over
+   * the node's and a consumer's over both: `importSource` is the module
+   * the built components import it from, a package such as
+   * `'tailwind-merge'` or a path or alias the consumer's project resolves,
+   * and `name` the export, an identifier that is no reserved word. The
+   * built components then import that module, so the kit lists a package
+   * among its dependencies.
    *
    * @example
+   * tailwind: { classMerge: { importSource: 'tailwind-merge', name: 'twMerge' } }
+   * @example
    * tailwind: { output: 'styles', darkSelector: '[data-mode="dark"]' }
+   * @example
+   * tailwind: { output: 'apply', reference: '../styles/app.css' }
+   * @example
+   * tailwind: { output: 'styles', compiler: { theme: 'src/styles/tokens.css' } }
+   * @example
+   * tailwind: {
+   *   output: 'styles',
+   *   compiler: { theme: 'src/styles/tokens.css', preflightReset: true },
+   *   plainComposition: true,
+   *   classSource: true,
+   * }
    */
-  tailwind?: TailwindOptions;
+  tailwind?: KitTailwindOptions;
   /**
    * The Svelte extension's options, taken when `'svelte'` is in `targets`
    * and an error otherwise: `mode` (`'legacy'`, the default, emits the
@@ -324,8 +487,9 @@ export interface KitConfiguration {
    * that differs between targets is written per target instead. Only an
    * `scss` kit's sheets are compiled, so only they are shared: a `css` kit
    * links each sheet beside its component, and naming the directory there
-   * is an error. Requires `stylesheetPlacement: 'separate-file'` and
-   * `stylingLanguage: 'scss'`.
+   * is an error, and a `less` kit's sheets are compiled by its consumers'
+   * own Less build, so naming it there is an error too. Requires
+   * `stylesheetPlacement: 'separate-file'` and `stylingLanguage: 'scss'`.
    */
   compiledStylesheetDirectory?: string;
   /**
@@ -337,15 +501,68 @@ export interface KitConfiguration {
    */
   stylingLayer?: string | KitStylingLayer;
   /**
-   * Stylesheet output language; defaults to `'css'`. `'scss'` emits nested
-   * SCSS. The react and html targets require the `separate-file` placement
-   * under `'scss'`; Vue and Svelte tag their SFC style blocks `lang="scss"`.
+   * The kit's base stylesheet, relative to the kit root: rules that belong
+   * to no component, such as body typography or a visually-hidden utility.
+   * Every component's face and page links it ahead of its own stylesheet,
+   * under every placement, unless `stylesheetLink` is `'none'`, which links
+   * no stylesheet. The build registers it as a shared module (named after
+   * its file, unless an `add.shared` entry names its source or a directory
+   * holding it, which it is then a file of), so a consumer gets it with the
+   * first component they add. It is a
+   * `.css` file, or in the kit's stylesheet language: `.scss` in an `scss`
+   * kit, `.less` in a `less` kit.
+   *
+   * @example
+   * baseStylesheet: 'src/styles/base.css'
    */
-  stylingLanguage?: 'css' | 'scss';
+  baseStylesheet?: string;
+  /**
+   * Stylesheet output language; defaults to `'css'`. `'scss'` emits nested
+   * SCSS and `'less'` nested Less. The react and html targets require the
+   * `separate-file` placement under either; Vue and Svelte tag their SFC
+   * style blocks `lang="scss"` or `lang="less"`. The build compiles only an
+   * `scss` kit's sheets, so a `less` kit takes neither
+   * `stylesheetLink: 'both'`, `add.ownership: 'partial'` nor
+   * `compiledStylesheetDirectory`: its consumers compile its sheets.
+   *
+   * `'vanilla-extract'` writes each stylesheet as a TypeScript module,
+   * `<Name>.css.ts`, beside its component, which imports it and reads each
+   * class from its exports. A consumer builds the kit with a vanilla-extract
+   * bundler integration and `@vanilla-extract/css` installed; the kit's
+   * build runs none. Requires `stylesheetPlacement: 'separate-file'` and the
+   * default `stylesheetLink` of `'component'`, and takes no `packages`,
+   * `compiledStylesheetDirectory`, `stylingClassScope: 'module'`,
+   * `stylingNesting: 'native'`, `add.ownership: 'partial'` or
+   * `bem.mode: 'runtime'`. The `html` target, which has no build step to
+   * resolve the module, is built in `'css'`.
+   */
+  stylingLanguage?: "css" | "scss" | "less" | "vanilla-extract";
+  /**
+   * How a `css` kit writes nested styles; defaults to `'flat'`, a separate
+   * rule per nested selector. `'native'` writes nested blocks in CSS
+   * nesting, which a browser reads with no compile step, under every
+   * placement and target. Requires `stylingLanguage: 'css'`.
+   */
+  stylingNesting?: "flat" | "native";
+  /**
+   * Whether the classes a component's stylesheet defines are global names
+   * or local to the stylesheet; defaults to `'global'`. `'module'` writes
+   * CSS Modules: each stylesheet is `<Name>.module.css` (or `.module.scss`,
+   * `.module.less`) beside its component, which reads every class the
+   * stylesheet defines from it, and the consumer's bundler resolves the
+   * module. Requires a `stylesheetPlacement` every scripted target of the
+   * kit writes CSS Modules under (`'separate-file'`; `'in-file'` too in a
+   * kit built for vue alone) and the default `stylesheetLink` of
+   * `'component'`, and takes no `packages`, `compiledStylesheetDirectory`,
+   * `add.ownership: 'partial'` or `bem.mode: 'runtime'`. The `html` target,
+   * which has no build step to resolve a module, is built under the global
+   * scope.
+   */
+  stylingClassScope?: "global" | "module";
   /**
    * Sass load-path directories, relative to the kit root, for resolving
    * `@use`/`@include` in component styles. Under `stylingLanguage: 'css'`
-   * (or the `inline` placement) the engine resolves the Sass itself against
+   * or `'less'` (or the `inline` placement) the engine resolves the Sass itself against
    * them - expanding mixins, functions, and `$variables` to flat CSS - so a
    * kit can author SCSS helpers and still emit any stylesheet placement.
    * Under `'scss'` they pass through for the consumer's own sass build.
@@ -385,7 +602,7 @@ export interface KitConfiguration {
    * @deprecated Has no effect, like `scriptingStrategy`. Accepted with a
    * build warning; removed in 3.0.0.
    */
-  scriptingLanguage?: 'javascript' | 'typescript';
+  scriptingLanguage?: "javascript" | "typescript";
   /**
    * @deprecated Use `tailwind.output` instead. `tailwindOutput` is kept as
    * an alias until 3.0.0; a build reads it into the
@@ -441,78 +658,144 @@ export interface KitConfiguration {
   preview?: KitPreviewConfiguration & object;
 }
 
+/** What every naming convention of a kit receives. */
+export interface KitNamingConfiguration {
+  /** A word put in front of every component's name. */
+  namespace?: string;
+  /** When a component's root element is named without a name of its own. */
+  root?: NamingRoot;
+}
+
+/** When a naming convention names a component's root by itself. */
+export const namingRoots = [
+  "named-components",
+  "always",
+] as const satisfies readonly NamingRoot[];
+
 /**
  * The keys a kit configuration takes, in the order they are listed; the
  * deprecated aliases come last and are left out of the list a message
  * gives.
  */
 const configurationKeys = [
-  'name',
-  'targets',
-  'packages',
-  'styling',
-  'bem',
-  'tailwind',
-  'svelte',
-  'stylesheetPlacement',
-  'stylesheetLink',
-  'compiledStylesheetDirectory',
-  'stylingLayer',
-  'stylingLanguage',
-  'loadPaths',
-  'add',
-  'parts',
-  'preview',
-  'stylingStrategy',
-  'scriptingStrategy',
-  'scriptingLanguage',
-  'tailwindOutput',
-  'tailwindDarkSelector',
-  'tailwindConvertStyles',
-  'bemElementSeparator',
-  'bemModifierSeparator',
-  'bemMode',
-  'bemImportSource',
-  'svelteMode',
+  "name",
+  "targets",
+  "packages",
+  "styling",
+  "bem",
+  "suit",
+  "naming",
+  "tailwind",
+  "svelte",
+  "stylesheetPlacement",
+  "stylesheetLink",
+  "compiledStylesheetDirectory",
+  "stylingLayer",
+  "baseStylesheet",
+  "stylingLanguage",
+  "stylingNesting",
+  "stylingClassScope",
+  "stylings",
+  "defaultStyling",
+  "stylesheetStyling",
+  "loadPaths",
+  "add",
+  "parts",
+  "preview",
+  "stylingStrategy",
+  "scriptingStrategy",
+  "scriptingLanguage",
+  "tailwindOutput",
+  "tailwindDarkSelector",
+  "tailwindConvertStyles",
+  "bemElementSeparator",
+  "bemModifierSeparator",
+  "bemMode",
+  "bemImportSource",
+  "svelteMode",
 ] as const satisfies readonly (keyof KitConfiguration)[];
 
 /** The keys the `add` block takes. */
 const addKeys = [
-  'shared',
-  'notes',
-  'consumerConfiguration',
-  'ownership',
+  "shared",
+  "notes",
+  "consumerConfiguration",
+  "ownership",
 ] as const satisfies readonly (keyof AddConfiguration)[];
 
 /** The keys an `add.shared` entry takes. */
 const sharedModuleKeys = [
-  'name',
-  'source',
-  'copy',
-  'exclude',
-  'destination',
-  'specifier',
+  "name",
+  "source",
+  "copy",
+  "exclude",
+  "destination",
+  "specifier",
 ] as const satisfies readonly (keyof SharedModule)[];
 
+/**
+ * The Tailwind extension's options as a kit configuration spells them: the
+ * factory's own, with `compiler` naming what the build loads.
+ */
+export interface KitTailwindOptions extends Omit<TailwindOptions, "compiler"> {
+  /**
+   * Under `output: 'styles'`, converts the utilities through the
+   * `tailwindcss` version 4 installed in the kit, in place of the built-in
+   * table: `true` compiles against Tailwind's default theme, `{ theme }`
+   * against the theme stylesheet at that kit-relative path as well. Under
+   * the other outputs it is loaded for `classSource` alone, which asks it
+   * whether a class is a utility.
+   */
+  compiler?: boolean | KitTailwindCompiler;
+}
+
+/** What the kit's Tailwind compiler is loaded with. */
+export interface KitTailwindCompiler {
+  /**
+   * The kit-relative path of the theme stylesheet the utilities compile
+   * against: `@theme` tokens, `@custom-variant`, `@utility` and plain rules
+   * such as `:root` variable blocks.
+   */
+  theme?: string;
+  /**
+   * When `true`, every element of a converted component carries the part
+   * of Tailwind's preflight that applies to it, in the `base.reset` cascade
+   * layer, and the compiled theme stylesheet holds the `html` and `body`
+   * rules, so the kit writes no reset of its own.
+   */
+  preflightReset?: boolean;
+}
+
 /** The per-extension blocks, keyed by the extension's name. */
-const extensionBlocks = ['bem', 'tailwind', 'svelte'] as const;
+const extensionBlocks = ["bem", "suit", "tailwind", "svelte"] as const;
 
 type ExtensionBlock = (typeof extensionBlocks)[number];
 
 /** The keys each per-extension block takes: the extension's own options. */
 const extensionBlockKeys = {
   bem: [
-    'elementSeparator',
-    'modifierSeparator',
-    'mode',
-    'importSource',
+    "elementSeparator",
+    "modifierSeparator",
+    "mode",
+    "importSource",
+    "state",
+    "statePrefix",
+    "casing",
   ] as const satisfies readonly (keyof BemOptions)[],
+  suit: ["casing"] as const satisfies readonly (keyof SuitOptions)[],
   tailwind: [
-    'output',
-    'darkSelector',
-    'convertStyles',
-  ] as const satisfies readonly (keyof TailwindOptions)[],
-  svelte: ['mode'] as const satisfies readonly (keyof SvelteOptions)[],
+    "output",
+    "darkSelector",
+    "convertStyles",
+    "compiler",
+    "reference",
+    "unconvertible",
+    "unconvertedStyles",
+    "classMerge",
+    "plainComposition",
+    "classSource",
+  ] as const satisfies readonly (keyof KitTailwindOptions)[],
+  svelte: ["mode"] as const satisfies readonly (keyof SvelteOptions)[],
 };
 
 /**
@@ -522,88 +805,215 @@ const extensionBlockKeys = {
 interface ExtensionOption {
   block: ExtensionBlock;
   option: string;
-  /** The deprecated flat key. */
-  flat: keyof KitConfiguration & string;
+  /** The deprecated flat key, for an option that has one. */
+  flat?: keyof KitConfiguration & string;
   /** The problem with a value, named by the key it was given under. */
   check: (label: string, value: unknown) => string | undefined;
 }
 
 /** A check that a value is one of the allowed names. */
 function oneOf(
-  allowed: readonly string[]
+  allowed: readonly string[],
 ): (label: string, value: unknown) => string | undefined {
   return (label, value) =>
     allowed.includes(value as string)
       ? undefined
-      : `'${label}' must be one of ${allowed.join(', ')}`;
+      : `'${label}' must be one of ${allowed.join(", ")}`;
 }
 
 /** A check that a value is a string. */
 function aString(label: string, value: unknown): string | undefined {
-  return typeof value === 'string' ? undefined : `'${label}' must be a string`;
+  return typeof value === "string" ? undefined : `'${label}' must be a string`;
 }
 
 /** A check that a value is a boolean. */
 function aBoolean(label: string, value: unknown): string | undefined {
-  return typeof value === 'boolean'
+  return typeof value === "boolean"
     ? undefined
     : `'${label}' must be a boolean`;
 }
 
+/**
+ * A check that a value is the `tailwind.compiler` option: a boolean, or an
+ * object of a `theme` path inside the kit and a boolean `preflightReset`.
+ */
+function aTailwindCompiler(label: string, value: unknown): string | undefined {
+  if (typeof value === "boolean") {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return `'${label}' must be true, false or an object with an optional 'theme' and 'preflightReset'`;
+  }
+  const unknown = Object.keys(value).filter(
+    (key) => key !== "theme" && key !== "preflightReset",
+  );
+  if (unknown.length > 0) {
+    return `unknown key '${label}.${unknown[0]}'; '${label}' takes theme, preflightReset`;
+  }
+  const preflightReset = (value as { preflightReset?: unknown }).preflightReset;
+  if (preflightReset !== undefined && typeof preflightReset !== "boolean") {
+    return `'${label}.preflightReset' must be a boolean`;
+  }
+  const theme = (value as { theme?: unknown }).theme;
+  if (theme === undefined) {
+    return undefined;
+  }
+  return typeof theme === "string" &&
+    theme !== "" &&
+    !isAbsolute(theme) &&
+    !normalize(theme).startsWith("..")
+    ? undefined
+    : `'${label}.theme' must be a path relative to the kit root, such as 'src/styles/tokens.css'`;
+}
+
+/**
+ * A check that a value is a naming convention's `casing`: an object giving
+ * some of the convention's parts a case, as the extension's factory reads
+ * it.
+ */
+function aCasing(
+  defaults: Readonly<Record<string, "kebab" | "camel" | "pascal">>,
+): (label: string, value: unknown) => string | undefined {
+  return (label, value) => {
+    try {
+      resolveCasings(value, defaults);
+      return undefined;
+    } catch (error) {
+      // The factory names the option 'casing'; here it has the block's path.
+      return (error as Error).message.split("'casing").join(`'${label}`);
+    }
+  };
+}
+
+/**
+ * A check that a value is the `tailwind.classMerge` option: an object of
+ * the module a function is imported from and the name it is exported under.
+ */
+function aTailwindClassMerge(
+  label: string,
+  value: unknown,
+): string | undefined {
+  return isClassMerge(value)
+    ? undefined
+    : `'${label}' must be an object of the module a function is imported from and the name it is exported under, an identifier that is no reserved word, such as { importSource: 'tailwind-merge', name: 'twMerge' }`;
+}
+
 const extensionOptions: ExtensionOption[] = [
   {
-    block: 'bem',
-    option: 'elementSeparator',
-    flat: 'bemElementSeparator',
+    block: "bem",
+    option: "elementSeparator",
+    flat: "bemElementSeparator",
     check: aString,
   },
   {
-    block: 'bem',
-    option: 'modifierSeparator',
-    flat: 'bemModifierSeparator',
+    block: "bem",
+    option: "modifierSeparator",
+    flat: "bemModifierSeparator",
     check: aString,
   },
-  { block: 'bem', option: 'mode', flat: 'bemMode', check: oneOf(bemModes) },
+  { block: "bem", option: "mode", flat: "bemMode", check: oneOf(bemModes) },
+  { block: "bem", option: "state", check: oneOf(["modifier", "class"]) },
+  { block: "bem", option: "statePrefix", check: aString },
   {
-    block: 'bem',
-    option: 'importSource',
-    flat: 'bemImportSource',
+    block: "bem",
+    option: "casing",
+    check: aCasing({
+      block: "kebab",
+      element: "kebab",
+      modifier: "kebab",
+      state: "kebab",
+    }),
+  },
+  {
+    block: "suit",
+    option: "casing",
+    check: aCasing({
+      componentName: "pascal",
+      descendantName: "camel",
+      modifier: "camel",
+      state: "camel",
+    }),
+  },
+  {
+    block: "bem",
+    option: "importSource",
+    flat: "bemImportSource",
     check: aString,
   },
   {
-    block: 'tailwind',
-    option: 'output',
-    flat: 'tailwindOutput',
+    block: "tailwind",
+    option: "output",
+    flat: "tailwindOutput",
     check: oneOf(tailwindOutputs),
   },
   {
-    block: 'tailwind',
-    option: 'darkSelector',
-    flat: 'tailwindDarkSelector',
+    block: "tailwind",
+    option: "darkSelector",
+    flat: "tailwindDarkSelector",
     check: (label, value) =>
       isDarkSelector(value)
         ? undefined
         : `'${label}' must be a selector, such as '[data-mode="dark"]', with & in every member of a list or in none`,
   },
   {
-    block: 'tailwind',
-    option: 'convertStyles',
-    flat: 'tailwindConvertStyles',
+    block: "tailwind",
+    option: "convertStyles",
+    flat: "tailwindConvertStyles",
     check: aBoolean,
   },
   {
-    block: 'svelte',
-    option: 'mode',
-    flat: 'svelteMode',
+    block: "tailwind",
+    option: "compiler",
+    check: aTailwindCompiler,
+  },
+  {
+    block: "tailwind",
+    option: "reference",
+    check: (label, value) =>
+      value === false ||
+      (typeof value === "string" &&
+        value.trim() !== "" &&
+        !/["\\\r\n]/.test(value))
+        ? undefined
+        : `'${label}' must be the stylesheet @apply statements resolve against, as a package name or a path such as '../styles/app.css', or false`,
+  },
+  {
+    block: "tailwind",
+    option: "unconvertible",
+    check: oneOf(tailwindUnconvertibleFallbacks),
+  },
+  {
+    block: "tailwind",
+    option: "unconvertedStyles",
+    check: oneOf(tailwindUnconvertedStylesFallbacks),
+  },
+  {
+    block: "tailwind",
+    option: "classMerge",
+    check: aTailwindClassMerge,
+  },
+  { block: "tailwind", option: "plainComposition", check: aBoolean },
+  {
+    block: "tailwind",
+    option: "classSource",
+    check: (label, value) =>
+      isClassSource(value)
+        ? undefined
+        : `'${label}' must be true, false or an object with a list of the classes that stay the kit's own, such as { except: ['container'] }`,
+  },
+  {
+    block: "svelte",
+    option: "mode",
+    flat: "svelteMode",
     check: oneOf(svelteModes),
   },
 ];
 
 /** The keys the object form of `stylingLayer` takes. */
 const stylingLayerKeys = [
-  'name',
-  'order',
-  'owned',
+  "name",
+  "order",
+  "owned",
 ] as const satisfies readonly (keyof KitStylingLayer)[];
 
 /**
@@ -620,32 +1030,32 @@ function unknownKeyProblems(
   value: Record<string, unknown>,
   allowed: readonly string[],
   path: string,
-  description: string
+  description: string,
 ): string[] {
   const listed = allowed.filter((key) => !DEPRECATED_KEYS.has(key));
   return Object.keys(value)
     .filter((key) => !allowed.includes(key))
     .map(
       (key) =>
-        `unknown key '${path === '' ? key : `${path}.${key}`}'; ${description} takes ${listed.join(', ')}`
+        `unknown key '${path === "" ? key : `${path}.${key}`}'; ${description} takes ${listed.join(", ")}`,
     );
 }
 
 /** Keys still accepted, with a warning, but left out of the keys a message lists. */
 const DEPRECATED_KEYS: ReadonlySet<string> = new Set([
-  'stylingStrategy',
-  'scriptingStrategy',
-  'scriptingLanguage',
-  'destination',
-  'specifier',
-  ...extensionOptions.map((entry) => entry.flat),
+  "stylingStrategy",
+  "scriptingStrategy",
+  "scriptingLanguage",
+  "destination",
+  "specifier",
+  ...extensionOptions.flatMap((entry) => entry.flat ?? []),
 ]);
 
 /**
  * The keys a configuration takes that are not settings: `$schema`, which an
  * editor reads to check a JSON configuration.
  */
-const IGNORED_KEYS: ReadonlySet<string> = new Set(['$schema']);
+const IGNORED_KEYS: ReadonlySet<string> = new Set(["$schema"]);
 
 /**
  * Each top-level key of a configuration it does not take, `$schema` aside,
@@ -655,16 +1065,16 @@ function topLevelKeyProblems(configuration: Record<string, unknown>): string[] {
   const { extensions, ...rest } = configuration;
   const problems = unknownKeyProblems(
     Object.fromEntries(
-      Object.entries(rest).filter(([key]) => !IGNORED_KEYS.has(key))
+      Object.entries(rest).filter(([key]) => !IGNORED_KEYS.has(key)),
     ),
     configurationKeys,
-    '',
-    'the configuration'
+    "",
+    "the configuration",
   );
   if (extensions !== undefined) {
     // A name for the preview's settings a reader may reach for.
     problems.unshift(
-      "unknown key 'extensions'; the preview's settings go in a top-level 'preview' block"
+      "unknown key 'extensions'; the preview's settings go in a top-level 'preview' block",
     );
   }
   return problems;
@@ -683,35 +1093,52 @@ function topLevelKeyProblems(configuration: Record<string, unknown>): string[] {
 export function validateConfiguration(
   value: unknown,
   {
-    unknownTopLevelKeys = 'error',
-  }: { unknownTopLevelKeys?: 'error' | 'warning' } = {}
+    unknownTopLevelKeys = "error",
+  }: { unknownTopLevelKeys?: "error" | "warning" } = {},
 ): string[] {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return ['configuration must be an object'];
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return ["configuration must be an object"];
   }
   const configuration = value as Record<string, unknown>;
+  if (configuration.stylings !== undefined) {
+    // Each styling is validated as the configuration it amounts to.
+    return validateStylings(configuration, (styling) =>
+      validateConfiguration(styling, { unknownTopLevelKeys }),
+    );
+  }
   const problems: string[] =
-    unknownTopLevelKeys === 'error' ? topLevelKeyProblems(configuration) : [];
+    unknownTopLevelKeys === "error" ? topLevelKeyProblems(configuration) : [];
+  for (const key of ["defaultStyling", "stylesheetStyling"]) {
+    if (configuration[key] !== undefined) {
+      problems.push(
+        `'${key}' names one of 'stylings', which the configuration does not set`,
+      );
+    }
+  }
 
-  if (typeof configuration.name !== 'string' || configuration.name === '') {
+  if (typeof configuration.name !== "string" || configuration.name === "") {
     problems.push("'name' must be a non-empty string");
   }
 
   problems.push(
-    ...validateNameList(configuration.targets, 'targets', targetNames, {
+    ...validateNameList(configuration.targets, "targets", targetNames, {
       required: true,
     }),
-    ...validateNameList(configuration.styling, 'styling', stylingNames, {
+    ...validateNameList(configuration.styling, "styling", stylingNames, {
       required: false,
-    })
+    }),
   );
 
   problems.push(...validateExtensionBlocks(configuration));
+  problems.push(...validateNamingBlock(configuration.naming));
+  problems.push(...validateTailwindApply(configuration));
+  problems.push(...validateTailwindClassMerge(configuration));
+  problems.push(...validateTailwindCompilerOptions(configuration));
 
   for (const key of [
-    'stylesheetPlacement',
-    'stylingStrategy',
-    'scriptingStrategy',
+    "stylesheetPlacement",
+    "stylingStrategy",
+    "scriptingStrategy",
   ] as const) {
     const placement = configuration[key];
     if (
@@ -719,7 +1146,7 @@ export function validateConfiguration(
       !stylesheetPlacements.includes(placement as string)
     ) {
       problems.push(
-        `'${key}' must be one of ${stylesheetPlacements.join(', ')}`
+        `'${key}' must be one of ${stylesheetPlacements.join(", ")}`,
       );
     }
   }
@@ -728,13 +1155,13 @@ export function validateConfiguration(
     configuration.stylingStrategy !== undefined
   ) {
     problems.push(
-      "'stylingStrategy' and 'stylesheetPlacement' are both set; keep stylesheetPlacement"
+      "'stylingStrategy' and 'stylesheetPlacement' are both set; keep stylesheetPlacement",
     );
   }
   const stylesheetPlacement =
     configuration.stylesheetPlacement ??
     configuration.stylingStrategy ??
-    'in-file';
+    "in-file";
 
   const stylesheetLink = configuration.stylesheetLink;
   if (
@@ -742,58 +1169,115 @@ export function validateConfiguration(
     !(kitStylesheetLinks as readonly unknown[]).includes(stylesheetLink)
   ) {
     problems.push(
-      `'stylesheetLink' must be one of ${kitStylesheetLinks.join(', ')}`
+      `'stylesheetLink' must be one of ${kitStylesheetLinks.join(", ")}`,
     );
   } else if (
     stylesheetLink !== undefined &&
-    stylesheetLink !== 'component' &&
-    stylesheetPlacement !== 'separate-file'
+    stylesheetLink !== "component" &&
+    stylesheetPlacement !== "separate-file"
   ) {
     problems.push(
-      `'stylesheetLink' of '${stylesheetLink}' requires 'stylesheetPlacement' of 'separate-file'`
+      `'stylesheetLink' of '${stylesheetLink}' requires 'stylesheetPlacement' of 'separate-file'`,
     );
   }
 
   const compiledStylesheetDirectory = configuration.compiledStylesheetDirectory;
   if (compiledStylesheetDirectory !== undefined) {
     if (
-      typeof compiledStylesheetDirectory !== 'string' ||
-      compiledStylesheetDirectory.trim() === '' ||
+      typeof compiledStylesheetDirectory !== "string" ||
+      compiledStylesheetDirectory.trim() === "" ||
       isAbsolute(compiledStylesheetDirectory) ||
-      normalize(compiledStylesheetDirectory).split(sep).includes('..')
+      normalize(compiledStylesheetDirectory).split(sep).includes("..")
     ) {
       problems.push(
-        "'compiledStylesheetDirectory' must be a directory inside the kit, relative to its root"
+        "'compiledStylesheetDirectory' must be a directory inside the kit, relative to its root",
       );
-    } else if (stylesheetPlacement !== 'separate-file') {
+    } else if (stylesheetPlacement !== "separate-file") {
       problems.push(
-        "'compiledStylesheetDirectory' requires 'stylesheetPlacement' of 'separate-file'"
+        "'compiledStylesheetDirectory' requires 'stylesheetPlacement' of 'separate-file'",
       );
-    } else if ((configuration.stylingLanguage ?? 'css') !== 'scss') {
+    } else if (configuration.stylingLanguage === "less") {
+      problems.push(
+        "'compiledStylesheetDirectory' requires 'stylingLanguage' of 'scss': the build compiles no Less, so a less kit's sheets are compiled by its consumers' own Less build",
+      );
+    } else if (configuration.stylingLanguage === "vanilla-extract") {
+      problems.push(
+        "'compiledStylesheetDirectory' requires 'stylingLanguage' of 'scss': a vanilla-extract kit's stylesheets are modules its consumers' vanilla-extract build compiles, and the build compiles none of them. Remove 'compiledStylesheetDirectory'",
+      );
+    } else if ((configuration.stylingLanguage ?? "css") !== "scss") {
       // Only a compiled sheet is shared; a css kit links each sheet beside
       // the component that emitted it.
       problems.push(
-        "'compiledStylesheetDirectory' has no effect unless 'stylingLanguage' is 'scss': a css kit links each sheet where the build writes it, beside its component"
+        "'compiledStylesheetDirectory' has no effect unless 'stylingLanguage' is 'scss': a css kit links each sheet where the build writes it, beside its component",
       );
     }
   }
 
   problems.push(...validateStylingLayer(configuration.stylingLayer));
+  problems.push(
+    ...validateBaseStylesheet(
+      configuration.baseStylesheet,
+      configuration.stylingLanguage,
+    ),
+  );
 
   const stylingLanguage = configuration.stylingLanguage;
   if (
     stylingLanguage !== undefined &&
-    stylingLanguage !== 'css' &&
-    stylingLanguage !== 'scss'
+    stylingLanguage !== "css" &&
+    stylingLanguage !== "scss" &&
+    stylingLanguage !== "less" &&
+    stylingLanguage !== "vanilla-extract"
   ) {
-    problems.push("'stylingLanguage' must be one of css, scss");
+    problems.push(
+      "'stylingLanguage' must be one of css, scss, less, vanilla-extract",
+    );
+  } else if (stylingLanguage === "less") {
+    // The build compiles a kit's sheets for its linked modules and for a
+    // consumer who owns a component but not its stylesheet with Sass alone.
+    if (stylesheetLink === "both") {
+      problems.push(
+        "'stylesheetLink' of 'both' requires a 'stylingLanguage' of css or scss: the linked modules import compiled CSS, and the build compiles no Less",
+      );
+    }
+    const add: unknown = configuration.add;
+    if (
+      typeof add === "object" &&
+      add !== null &&
+      (add as { ownership?: unknown }).ownership === "partial"
+    ) {
+      problems.push(
+        "'add.ownership' of 'partial' requires a 'stylingLanguage' of css or scss: a consumer who keeps a stylesheet in the package imports it compiled, and the build compiles no Less",
+      );
+    }
   }
+
+  const stylingNesting = configuration.stylingNesting;
+  if (
+    stylingNesting !== undefined &&
+    stylingNesting !== "flat" &&
+    stylingNesting !== "native"
+  ) {
+    problems.push("'stylingNesting' must be one of flat, native");
+  } else if (
+    stylingNesting === "native" &&
+    (stylingLanguage ?? "css") !== "css"
+  ) {
+    problems.push(
+      stylingLanguage === "vanilla-extract"
+        ? "'stylingNesting' of 'native' requires 'stylingLanguage' of 'css': a vanilla-extract stylesheet is a module, with no CSS text to nest. Remove 'stylingNesting'"
+        : "'stylingNesting' of 'native' requires 'stylingLanguage' of 'css'; scss and less write nested blocks of their own",
+    );
+  }
+
+  problems.push(...validateStylingClassScope(configuration));
+  problems.push(...validateVanillaExtract(configuration));
 
   const scriptingLanguage = configuration.scriptingLanguage;
   if (
     scriptingLanguage !== undefined &&
-    scriptingLanguage !== 'javascript' &&
-    scriptingLanguage !== 'typescript'
+    scriptingLanguage !== "javascript" &&
+    scriptingLanguage !== "typescript"
   ) {
     problems.push("'scriptingLanguage' must be one of javascript, typescript");
   }
@@ -802,7 +1286,7 @@ export function validateConfiguration(
   if (
     loadPaths !== undefined &&
     (!Array.isArray(loadPaths) ||
-      !loadPaths.every((path) => typeof path === 'string'))
+      !loadPaths.every((path) => typeof path === "string"))
   ) {
     problems.push("'loadPaths' must be an array of strings");
   }
@@ -810,31 +1294,31 @@ export function validateConfiguration(
   problems.push(
     ...validateAddConfiguration(
       configuration.add,
-      configuration.packages !== undefined
+      configuration.packages !== undefined,
     ),
-    ...validatePackages(configuration)
+    ...validatePackages(configuration),
   );
 
   const parts = configuration.parts;
   if (
     parts !== undefined &&
-    (typeof parts !== 'object' ||
+    (typeof parts !== "object" ||
       parts === null ||
       Array.isArray(parts) ||
       Object.values(parts).some(
         (rootParts) =>
           !Array.isArray(rootParts) ||
           rootParts.some(
-            (part) => typeof part !== 'string' || part.trim() === ''
-          )
+            (part) => typeof part !== "string" || part.trim() === "",
+          ),
       ))
   ) {
     problems.push(
-      "'parts' must be an object of component names to lists of part names"
+      "'parts' must be an object of component names to lists of part names",
     );
   } else if (parts !== undefined) {
     for (const [root, rootParts] of Object.entries(
-      parts as Record<string, string[]>
+      parts as Record<string, string[]>,
     )) {
       const seen = new Set<string>();
       for (const part of rootParts) {
@@ -850,7 +1334,7 @@ export function validateConfiguration(
   const preview = configuration.preview;
   if (
     preview !== undefined &&
-    (typeof preview !== 'object' || preview === null || Array.isArray(preview))
+    (typeof preview !== "object" || preview === null || Array.isArray(preview))
   ) {
     problems.push("'preview' must be an object of the preview's settings");
   }
@@ -859,10 +1343,170 @@ export function validateConfiguration(
 }
 
 /**
- * Validates the per-extension blocks, `bem`, `tailwind` and `svelte`, and
+ * Validates what `tailwind.output: 'apply'` needs from the rest of the
+ * configuration: `@apply` statements are resolved by a Tailwind build of the
+ * components' stylesheets, so every target is a scripted one, the
+ * stylesheets are CSS text in files or style blocks a build reads, their
+ * classes are global, and authored styles are not converted to utilities at
+ * the same time.
+ *
+ * @param configuration - The raw configuration.
+ * @returns The problems found; an empty array when the output is another
+ *   one or its needs are met.
+ */
+function validateTailwindApply(
+  configuration: Record<string, unknown>,
+): string[] {
+  const block = configuration.tailwind;
+  const output =
+    typeof block === "object" && block !== null
+      ? (block as Record<string, unknown>).output
+      : undefined;
+  if (
+    (output ?? configuration.tailwindOutput) !== "apply" ||
+    !Array.isArray(configuration.styling) ||
+    !configuration.styling.includes("tailwind")
+  ) {
+    return [];
+  }
+  const problems: string[] = [];
+  const requires = "'tailwind.output' of 'apply' requires";
+  const targets: readonly unknown[] = Array.isArray(configuration.targets)
+    ? configuration.targets
+    : [];
+  if (targets.includes("html")) {
+    problems.push(
+      `${requires} scripted targets: an @apply statement is resolved by a Tailwind build of the component's stylesheet, and the html target's output passes through none. Remove 'html' from 'targets'`,
+    );
+  }
+  const placement =
+    configuration.stylesheetPlacement ??
+    configuration.stylingStrategy ??
+    "in-file";
+  const unread =
+    placement === "inline"
+      ? targets.filter((target) => target !== "html")
+      : placement === "in-file"
+        ? everyTargetExtension()
+            .filter(
+              (extension) =>
+                targets.includes(extension.key) &&
+                (extension as TargetExtension).compilesInDocumentStyles !==
+                  true,
+            )
+            .map((extension) => extension.key)
+        : [];
+  if (unread.length > 0) {
+    problems.push(
+      `${requires} a stylesheet a Tailwind build reads: under 'stylesheetPlacement' of '${String(placement)}' the ${unread.join(", ")} target${unread.length === 1 ? " writes" : "s write"} none. Set 'stylesheetPlacement' to 'separate-file'`,
+    );
+  }
+  if (
+    configuration.stylingClassScope !== undefined &&
+    configuration.stylingClassScope !== "global"
+  ) {
+    problems.push(
+      `${requires} 'stylingClassScope' of 'global': Tailwind expands a variant that names another class (group-hover:, peer-checked:, [&_.icon]:) to a selector on that class inside the stylesheet, and under '${String(configuration.stylingClassScope)}' the stylesheet's classes are renamed while the markup keeps the names. Remove 'stylingClassScope', or set 'tailwind.output' to 'styles'`,
+    );
+  }
+  if (
+    configuration.stylingLanguage !== undefined &&
+    !["css", "scss", "less"].includes(configuration.stylingLanguage as string)
+  ) {
+    problems.push(
+      `${requires} 'stylingLanguage' of 'css', 'scss' or 'less': an @apply statement is CSS text for a Tailwind build, and a '${String(configuration.stylingLanguage)}' stylesheet holds none. Set 'tailwind.output' to 'styles', or choose a CSS language`,
+    );
+  }
+  if (
+    (block as Record<string, unknown>).convertStyles === true ||
+    configuration.tailwindConvertStyles === true
+  ) {
+    problems.push(
+      `${requires} 'tailwind.convertStyles' to be off: one turns styles into utility classes and the other writes utilities into the styles' rules`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * Validates that `tailwind.classMerge` is set only where the utilities stay
+ * classes: under `output: 'styles'` and `'apply'` they are rules of the
+ * components' stylesheets, and the class list holds none to merge.
+ *
+ * @param configuration - The raw configuration.
+ * @returns The problem found, if any.
+ */
+function validateTailwindClassMerge(
+  configuration: Record<string, unknown>,
+): string[] {
+  const block = configuration.tailwind;
+  if (
+    typeof block !== "object" ||
+    block === null ||
+    (block as Record<string, unknown>).classMerge === undefined
+  ) {
+    return [];
+  }
+  const output =
+    (block as Record<string, unknown>).output ??
+    configuration.tailwindOutput ??
+    "classes";
+  return output === "classes"
+    ? []
+    : [
+        `'tailwind.classMerge' requires 'tailwind.output' of 'classes': under '${String(output)}' the utilities are rules of the components' stylesheets, so the class list holds none for the function to merge. Set it on the styling that keeps utility classes`,
+      ];
+}
+
+/**
+ * Validates that the Tailwind options that work through the installed
+ * `tailwindcss` have a `tailwind.compiler` to work through: `classSource`
+ * under every output, and `plainComposition` under `output: 'styles'`;
+ * and that `compiler.preflightReset` is set where utilities convert.
+ *
+ * @param configuration - The raw configuration.
+ * @returns The problems found.
+ */
+function validateTailwindCompilerOptions(
+  configuration: Record<string, unknown>,
+): string[] {
+  const block = configuration.tailwind;
+  if (typeof block !== "object" || block === null) {
+    return [];
+  }
+  const options = block as Record<string, unknown>;
+  const compiles = options.compiler !== undefined && options.compiler !== false;
+  const output = options.output ?? configuration.tailwindOutput ?? "classes";
+  const requested =
+    typeof options.compiler === "object" && options.compiler !== null
+      ? (options.compiler as Record<string, unknown>)
+      : {};
+  return [
+    ...(requested.preflightReset === true && output !== "styles"
+      ? [
+          `'tailwind.compiler.preflightReset' requires 'tailwind.output' of 'styles': it resets the elements of utilities converted to CSS, and under '${String(output)}' the project's own Tailwind build brings preflight. Set it on the styling that converts its utilities`,
+        ]
+      : []),
+    ...(options.classSource !== undefined &&
+    options.classSource !== false &&
+    !compiles
+      ? [
+          "'tailwind.classSource' requires 'tailwind.compiler': only the installed tailwindcss tells a utility written in class from a class of the same shape. Set 'tailwind.compiler' to true, or to the kit's theme stylesheet",
+        ]
+      : []),
+    ...(options.plainComposition === true && output === "styles" && !compiles
+      ? [
+          "'tailwind.plainComposition' requires 'tailwind.compiler': it resolves the custom properties the installed tailwindcss composes utilities through. Set 'tailwind.compiler' to true, or to the kit's theme stylesheet",
+        ]
+      : []),
+  ];
+}
+
+/**
+ * Validates the per-extension blocks, `bem`, `suit`, `tailwind` and `svelte`, and
  * the deprecated flat keys that spell the same options: each block is an
  * object of the keys its extension takes, for an extension the kit applies
- * (`bem` and `tailwind` in `styling`, `svelte` in `targets`); an option set
+ * (`bem`, `suit` and `tailwind` in `styling`, `svelte` in `targets`); an option set
  * under both spellings is an error; and a value passes the same check under
  * either spelling.
  *
@@ -870,13 +1514,13 @@ export function validateConfiguration(
  * @returns The problems found; an empty array means the blocks are valid.
  */
 function validateExtensionBlocks(
-  configuration: Record<string, unknown>
+  configuration: Record<string, unknown>,
 ): string[] {
   const problems: string[] = [];
-  const listed = (key: 'styling' | 'targets'): unknown[] | undefined =>
+  const listed = (key: "styling" | "targets"): unknown[] | undefined =>
     Array.isArray(configuration[key])
       ? (configuration[key] as unknown[])
-      : key === 'styling' && configuration[key] === undefined
+      : key === "styling" && configuration[key] === undefined
         ? []
         : undefined;
   const blocks: Partial<Record<ExtensionBlock, Record<string, unknown>>> = {};
@@ -885,9 +1529,9 @@ function validateExtensionBlocks(
     if (value === undefined) {
       continue;
     }
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
       problems.push(
-        `'${block}' must be an object of the ${block} extension's options: ${extensionBlockKeys[block].join(', ')}`
+        `'${block}' must be an object of the ${block} extension's options: ${extensionBlockKeys[block].join(", ")}`,
       );
       continue;
     }
@@ -897,27 +1541,27 @@ function validateExtensionBlocks(
         blocks[block],
         extensionBlockKeys[block],
         block,
-        `the '${block}' block`
-      )
+        `the '${block}' block`,
+      ),
     );
     // A block for an extension the kit does not apply would be ignored,
     // which is what a reader is told instead. An invalid list is reported
     // on its own.
-    const applied = block === 'svelte' ? listed('targets') : listed('styling');
+    const applied = block === "svelte" ? listed("targets") : listed("styling");
     if (applied !== undefined && !applied.includes(block)) {
       problems.push(
-        block === 'svelte'
+        block === "svelte"
           ? "'svelte' is set, but 'targets' does not list svelte; add the target or remove the block"
-          : `'${block}' is set, but 'styling' does not list ${block}; add the extension or remove the block`
+          : `'${block}' is set, but 'styling' does not list ${block}; add the extension or remove the block`,
       );
     }
   }
   for (const { block, option, flat, check } of extensionOptions) {
     const inBlock = blocks[block]?.[option];
-    const inFlat = configuration[flat];
-    if (inBlock !== undefined && inFlat !== undefined) {
+    const inFlat = flat === undefined ? undefined : configuration[flat];
+    if (flat !== undefined && inBlock !== undefined && inFlat !== undefined) {
       problems.push(
-        `'${flat}' and '${block}.${option}' are both set; keep ${block}.${option}`
+        `'${flat}' and '${block}.${option}' are both set; keep ${block}.${option}`,
       );
     }
     const blockProblem =
@@ -925,10 +1569,62 @@ function validateExtensionBlocks(
     if (blockProblem !== undefined) {
       problems.push(blockProblem);
     }
-    const flatProblem = inFlat === undefined ? undefined : check(flat, inFlat);
+    const flatProblem =
+      flat === undefined || inFlat === undefined
+        ? undefined
+        : check(flat, inFlat);
     if (flatProblem !== undefined) {
       problems.push(flatProblem);
     }
+  }
+  if (
+    blocks.bem?.statePrefix !== undefined &&
+    blocks.bem.state !== "class" &&
+    (blocks.bem.state === undefined || blocks.bem.state === "modifier")
+  ) {
+    problems.push(
+      "'bem.statePrefix' applies under bem.state: 'class', and a state is written as a modifier; set bem.state to 'class', or remove the prefix",
+    );
+  }
+  return problems;
+}
+
+/**
+ * Validates the `naming` block: an object taking a `namespace`, a
+ * non-empty string, and a `root`, one of {@link namingRoots}.
+ *
+ * @param value - The raw configuration value.
+ * @returns The problems found; an empty array means the value is valid.
+ */
+function validateNamingBlock(value: unknown): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return [
+      "'naming' must be an object of what every naming convention of the kit receives: namespace, root",
+    ];
+  }
+  const naming = value as Record<string, unknown>;
+  const problems = unknownKeyProblems(
+    naming,
+    ["namespace", "root"],
+    "naming",
+    "the 'naming' block",
+  );
+  if (
+    naming.namespace !== undefined &&
+    (typeof naming.namespace !== "string" || naming.namespace.trim() === "")
+  ) {
+    problems.push(
+      "'naming.namespace' must be a non-empty string, such as 'djui'",
+    );
+  }
+  if (
+    naming.root !== undefined &&
+    !(namingRoots as readonly unknown[]).includes(naming.root)
+  ) {
+    problems.push(`'naming.root' must be one of ${namingRoots.join(", ")}`);
   }
   return problems;
 }
@@ -942,12 +1638,12 @@ function validateExtensionBlocks(
  */
 function validateAddConfiguration(
   value: unknown,
-  inPackages: boolean
+  inPackages: boolean,
 ): string[] {
   if (value === undefined) {
     return [];
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return [
       "'add' must be an object with optional 'shared', 'notes', 'consumerConfiguration' and 'ownership'",
     ];
@@ -956,8 +1652,8 @@ function validateAddConfiguration(
   const problems: string[] = unknownKeyProblems(
     add,
     addKeys,
-    'add',
-    "the 'add' block"
+    "add",
+    "the 'add' block",
   );
 
   if (add.shared !== undefined) {
@@ -969,7 +1665,7 @@ function validateAddConfiguration(
         const moduleProblems = validateSharedModule(
           entry,
           `add.shared[${index}]`,
-          inPackages
+          inPackages,
         );
         problems.push(...moduleProblems);
         if (moduleProblems.length > 0) {
@@ -987,7 +1683,7 @@ function validateAddConfiguration(
           names.set(name, index);
         } else {
           problems.push(
-            `'add.shared[${index}]' is named '${name}', as 'add.shared[${first}]' is; give each shared module its own 'name'`
+            `'add.shared[${index}]' is named '${name}', as 'add.shared[${first}]' is; give each shared module its own 'name'`,
           );
         }
       });
@@ -997,11 +1693,11 @@ function validateAddConfiguration(
   const consumerConfiguration = add.consumerConfiguration;
   if (
     consumerConfiguration !== undefined &&
-    (typeof consumerConfiguration !== 'string' ||
+    (typeof consumerConfiguration !== "string" ||
       !/^[^\\/]+\.json$/.test(consumerConfiguration))
   ) {
     problems.push(
-      "'add.consumerConfiguration' must be a file name ending in .json, such as 'my-ui-kit.json'"
+      "'add.consumerConfiguration' must be a file name ending in .json, such as 'my-ui-kit.json'",
     );
   }
 
@@ -1009,13 +1705,13 @@ function validateAddConfiguration(
     add.ownership !== undefined &&
     !(addOwnerships as readonly unknown[]).includes(add.ownership)
   ) {
-    problems.push(`'add.ownership' must be one of ${addOwnerships.join(', ')}`);
+    problems.push(`'add.ownership' must be one of ${addOwnerships.join(", ")}`);
   }
 
   if (
     add.notes !== undefined &&
     (!Array.isArray(add.notes) ||
-      !add.notes.every((note) => typeof note === 'string'))
+      !add.notes.every((note) => typeof note === "string"))
   ) {
     problems.push("'add.notes' must be an array of strings");
   }
@@ -1031,10 +1727,10 @@ function validateAddConfiguration(
 function validateSharedModule(
   value: unknown,
   path: string,
-  inPackages: boolean
+  inPackages: boolean,
 ): string[] {
   const label = `'${path}'`;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return [`${label} must be an object with a 'source'`];
   }
   const sharedModule = value as Record<string, unknown>;
@@ -1042,47 +1738,47 @@ function validateSharedModule(
     sharedModule,
     sharedModuleKeys,
     path,
-    'a shared module'
+    "a shared module",
   );
 
-  for (const key of ['source', 'destination'] as const) {
+  for (const key of ["source", "destination"] as const) {
     const path = sharedModule[key];
     if (path === undefined) {
-      if (key === 'source') {
+      if (key === "source") {
         problems.push(`${label}.source is required`);
       }
       continue;
     }
-    if (typeof path !== 'string' || path === '') {
+    if (typeof path !== "string" || path === "") {
       problems.push(`${label}.${key} must be a non-empty string`);
-    } else if (key === 'source' && inPackages) {
+    } else if (key === "source" && inPackages) {
       if (isAbsolutePath(path)) {
         problems.push(
-          `${label}.source must be a path relative to the kit root, inside the kit root or one of its packages`
+          `${label}.source must be a path relative to the kit root, inside the kit root or one of its packages`,
         );
       }
     } else if (!isContainedRelativePath(path)) {
       problems.push(
-        `${label}.${key} must be a relative path that stays inside its directory`
+        `${label}.${key} must be a relative path that stays inside its directory`,
       );
     }
   }
 
   if (
     sharedModule.specifier !== undefined &&
-    (typeof sharedModule.specifier !== 'string' ||
-      sharedModule.specifier === '')
+    (typeof sharedModule.specifier !== "string" ||
+      sharedModule.specifier === "")
   ) {
     problems.push(`${label}.specifier must be a non-empty string`);
   }
 
   if (
     sharedModule.name !== undefined &&
-    (typeof sharedModule.name !== 'string' ||
+    (typeof sharedModule.name !== "string" ||
       !SHARED_MODULE_NAME.test(sharedModule.name))
   ) {
     problems.push(
-      `${label}.name must be letters, digits, '-' and '_', starting with a letter or digit, such as 'scripts'`
+      `${label}.name must be letters, digits, '-' and '_', starting with a letter or digit, such as 'scripts'`,
     );
   }
 
@@ -1091,7 +1787,7 @@ function validateSharedModule(
     !(sharedModuleCopies as readonly unknown[]).includes(sharedModule.copy)
   ) {
     problems.push(
-      `${label}.copy must be one of ${sharedModuleCopies.join(', ')}`
+      `${label}.copy must be one of ${sharedModuleCopies.join(", ")}`,
     );
   }
 
@@ -1100,13 +1796,13 @@ function validateSharedModule(
     (!Array.isArray(sharedModule.exclude) ||
       !sharedModule.exclude.every(
         (path) =>
-          typeof path === 'string' &&
-          path !== '' &&
-          isContainedRelativePath(path)
+          typeof path === "string" &&
+          path !== "" &&
+          isContainedRelativePath(path),
       ))
   ) {
     problems.push(
-      `${label}.exclude must be an array of relative paths inside the source`
+      `${label}.exclude must be an array of relative paths inside the source`,
     );
   }
 
@@ -1115,6 +1811,128 @@ function validateSharedModule(
 
 /** What a shared module's name may be: a consumer's settings key it. */
 const SHARED_MODULE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/**
+ * Validates `baseStylesheet`: a relative path to a stylesheet, `.css` or in
+ * the kit's stylesheet language. Whether the file exists is the build's
+ * check.
+ *
+ * @param value - The configured value.
+ * @param stylingLanguage - The kit's `stylingLanguage`.
+ * @returns The problems found; an empty array means the value is valid.
+ */
+function validateBaseStylesheet(
+  value: unknown,
+  stylingLanguage: unknown,
+): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (
+    typeof value !== "string" ||
+    value.trim() === "" ||
+    isAbsolutePath(value)
+  ) {
+    return [
+      "'baseStylesheet' must be a stylesheet's path relative to the kit root, such as 'src/styles/base.css'",
+    ];
+  }
+  const extensions = [
+    ".css",
+    ...(stylingLanguage === "scss" ? [".scss"] : []),
+    ...(stylingLanguage === "less" ? [".less"] : []),
+  ];
+  if (!extensions.includes(extname(value))) {
+    return [
+      `'baseStylesheet' must be ${extensions.map((extension) => `a ${extension}`).join(" or ")} file, as the kit's component stylesheets are; got '${value}'`,
+    ];
+  }
+  return [];
+}
+
+/**
+ * The configuration with its `baseStylesheet` registered as a shared module:
+ * appended to `add.shared` unless an entry already holds it - one naming its
+ * source, or a directory it lies in that does not exclude it - so the
+ * stylesheet is copied, owned, placed and imported as every shared module
+ * is, and copied once.
+ *
+ * @param configuration - A kit configuration of one styling.
+ * @returns The configuration, unchanged when it has no base stylesheet.
+ */
+export function withBaseStylesheet(
+  configuration: KitConfiguration,
+): KitConfiguration {
+  const source = configuration.baseStylesheet;
+  if (source === undefined) {
+    return configuration;
+  }
+  const shared = configuration.add?.shared ?? [];
+  if (baseStylesheetEntryIndex(shared, source) !== -1) {
+    return configuration;
+  }
+  return {
+    ...configuration,
+    add: { ...configuration.add, shared: [...shared, { source }] },
+  };
+}
+
+/**
+ * The name of the shared module a configuration's `baseStylesheet` belongs
+ * to, once {@link withBaseStylesheet} has registered it: the module that is
+ * the stylesheet, or the directory module that holds it.
+ *
+ * @param configuration - A kit configuration of one styling, its base
+ *   stylesheet registered.
+ * @returns The module's name, or `undefined` when the kit has no base
+ *   stylesheet.
+ */
+export function baseStylesheetModuleName(
+  configuration: KitConfiguration,
+): string | undefined {
+  const source = configuration.baseStylesheet;
+  if (source === undefined) {
+    return undefined;
+  }
+  const shared = configuration.add?.shared ?? [];
+  const index = baseStylesheetEntryIndex(shared, source);
+  return index === -1 ? undefined : sharedModuleNames(shared)[index].name;
+}
+
+/**
+ * The `add.shared` entry that holds the base stylesheet: the first naming
+ * its source, else the first directory it lies in whose `exclude` leaves it
+ * in; `-1` when none does.
+ */
+function baseStylesheetEntryIndex(
+  shared: readonly SharedModule[],
+  source: string,
+): number {
+  const base = normalizedSource(source);
+  const exact = shared.findIndex(
+    (entry) => normalizedSource(entry.source) === base,
+  );
+  if (exact !== -1) {
+    return exact;
+  }
+  return shared.findIndex((entry) => {
+    const directory = normalizedSource(entry.source);
+    if (!base.startsWith(`${directory}/`)) {
+      return false;
+    }
+    const inside = base.slice(directory.length + 1);
+    return !(entry.exclude ?? []).some(
+      (excluded) =>
+        inside === normalizedSource(excluded) ||
+        inside.startsWith(`${normalizedSource(excluded)}/`),
+    );
+  });
+}
+
+/** A kit-relative path with forward slashes and no trailing one. */
+function normalizedSource(path: string): string {
+  return posix.normalize(path.replace(/\\/g, "/")).replace(/\/+$/, "");
+}
 
 /**
  * A shared module's name: its `name`, else the base name of its source
@@ -1127,7 +1945,7 @@ export function sharedModuleName(sharedModule: SharedModule): string {
   if (sharedModule.name !== undefined) {
     return sharedModule.name;
   }
-  const base = basename(sharedModule.source.replace(/[\\/]+$/, ''));
+  const base = basename(sharedModule.source.replace(/[\\/]+$/, ""));
   return base.slice(0, base.length - extname(base).length) || base;
 }
 
@@ -1152,12 +1970,12 @@ export interface SharedModuleNaming {
  * @returns Each module's name, with the default it replaces when it does.
  */
 export function sharedModuleNames(
-  sharedModules: SharedModule[]
+  sharedModules: SharedModule[],
 ): SharedModuleNaming[] {
   const written = new Set(
     sharedModules.flatMap((entry) =>
-      entry.name === undefined ? [] : [entry.name]
-    )
+      entry.name === undefined ? [] : [entry.name],
+    ),
   );
   const taken = new Set(written);
   return sharedModules.map((entry) => {
@@ -1169,12 +1987,12 @@ export function sharedModuleNames(
       taken.add(name);
       return { name };
     }
-    const source = entry.source.replace(/\\/g, '/').replace(/\/+$/, '');
+    const source = entry.source.replace(/\\/g, "/").replace(/\/+$/, "");
     const extension = extname(source);
     let derived = source
       .slice(0, source.length - extension.length)
-      .replace(/[^A-Za-z0-9_-]+/g, '-')
-      .replace(/^[-_]+|-+$/g, '');
+      .replace(/[^A-Za-z0-9_-]+/g, "-")
+      .replace(/^[-_]+|-+$/g, "");
     while (taken.has(derived)) {
       derived = `${derived}-${taken.size}`;
     }
@@ -1188,26 +2006,26 @@ function isContainedRelativePath(path: string): boolean {
   if (isAbsolutePath(path)) {
     return false;
   }
-  return !path.split(/[\\/]/).includes('..');
+  return !path.split(/[\\/]/).includes("..");
 }
 
 /** Whether a path is absolute, in POSIX or Windows form. */
 function isAbsolutePath(path: string): boolean {
-  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path);
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
 }
 
 /** The keys a scripted target's package entry takes. */
 const targetPackageKeys = [
-  'name',
-  'directory',
-  'dependencies',
-  'peerDependencies',
+  "name",
+  "directory",
+  "dependencies",
+  "peerDependencies",
 ] as const satisfies readonly (keyof KitTargetPackage)[];
 
 /** The keys the styles package entry takes. */
 const stylesPackageKeys = [
-  'name',
-  'directory',
+  "name",
+  "directory",
 ] as const satisfies readonly (keyof KitPackageEntry)[];
 
 /** A package name as npm takes one: an optional scope, lowercase, URL-safe. */
@@ -1226,53 +2044,53 @@ function validatePackages(configuration: Record<string, unknown>): string[] {
   if (value === undefined) {
     return [];
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return [
       "'packages' must be an object with an entry per target and a 'styles' entry",
     ];
   }
   const packages = value as Record<string, unknown>;
-  const scriptedTargets = targetNames.filter((target) => target !== 'html');
+  const scriptedTargets = targetNames.filter((target) => target !== "html");
   const problems: string[] = unknownKeyProblems(
     packages,
-    [...scriptedTargets, 'styles'],
-    'packages',
-    "the 'packages' block"
+    [...scriptedTargets, "styles"],
+    "packages",
+    "the 'packages' block",
   );
   const targets = Array.isArray(configuration.targets)
     ? (configuration.targets as unknown[])
     : [];
-  if (targets.includes('html')) {
+  if (targets.includes("html")) {
     problems.push(
-      "'packages' builds the scripted targets into packages of their own; the html target is built only into a single-package kit, so remove 'html' from 'targets' or 'packages'"
+      "'packages' builds the scripted targets into packages of their own; the html target is built only into a single-package kit, so remove 'html' from 'targets' or 'packages'",
     );
   }
   for (const target of scriptedTargets) {
     if (targets.includes(target) && packages[target] === undefined) {
       problems.push(
-        `'packages' has no entry for the ${target} target; add '${target}': { name, directory }`
+        `'packages' has no entry for the ${target} target; add '${target}': { name, directory }`,
       );
     } else if (!targets.includes(target) && packages[target] !== undefined) {
       problems.push(
-        `'packages.${target}' names a package for a target the kit does not build; add '${target}' to 'targets' or remove the entry`
+        `'packages.${target}' names a package for a target the kit does not build; add '${target}' to 'targets' or remove the entry`,
       );
     }
   }
   if (packages.styles === undefined) {
     problems.push(
-      "'packages' needs a 'styles' entry: the package the component stylesheets are written into"
+      "'packages' needs a 'styles' entry: the package the component stylesheets are written into",
     );
   }
 
   const names = new Map<string, string>();
   const directories = new Map<string, string>();
-  for (const key of [...scriptedTargets, 'styles'] as const) {
+  for (const key of [...scriptedTargets, "styles"] as const) {
     const entry = packages[key];
     if (entry === undefined) {
       continue;
     }
     const path = `packages.${key}`;
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       problems.push(`'${path}' must be an object with a name and a directory`);
       continue;
     }
@@ -1280,41 +2098,41 @@ function validatePackages(configuration: Record<string, unknown>): string[] {
     problems.push(
       ...unknownKeyProblems(
         fields,
-        key === 'styles' ? stylesPackageKeys : targetPackageKeys,
+        key === "styles" ? stylesPackageKeys : targetPackageKeys,
         path,
-        key === 'styles' ? 'the styles package' : 'a target package'
-      )
+        key === "styles" ? "the styles package" : "a target package",
+      ),
     );
-    if (typeof fields.name !== 'string' || !PACKAGE_NAME.test(fields.name)) {
+    if (typeof fields.name !== "string" || !PACKAGE_NAME.test(fields.name)) {
       problems.push(
-        `'${path}.name' must be a package name, such as '@acme/${key}' or 'acme-${key}'`
+        `'${path}.name' must be a package name, such as '@acme/${key}' or 'acme-${key}'`,
       );
     } else {
       const other = names.get(fields.name);
       if (other !== undefined) {
         problems.push(
-          `'${path}.name' is '${fields.name}', as 'packages.${other}.name' is; each package needs a name of its own`
+          `'${path}.name' is '${fields.name}', as 'packages.${other}.name' is; each package needs a name of its own`,
         );
       }
       names.set(fields.name, key);
     }
     const directory = fields.directory;
     if (
-      typeof directory !== 'string' ||
-      directory.trim() === '' ||
+      typeof directory !== "string" ||
+      directory.trim() === "" ||
       isAbsolutePath(directory)
     ) {
       problems.push(
-        `'${path}.directory' must be a directory relative to the kit root, such as '../${key}'`
+        `'${path}.directory' must be a directory relative to the kit root, such as '../${key}'`,
       );
     } else {
-      const normalized = normalize(directory.replace(/\\/g, '/')).replace(
+      const normalized = normalize(directory.replace(/\\/g, "/")).replace(
         /[\\/]+$/,
-        ''
+        "",
       );
-      if (normalized === '.' || normalized === '') {
+      if (normalized === "." || normalized === "") {
         problems.push(
-          `'${path}.directory' is the kit root, which keeps its own package; give the ${key} package a directory of its own`
+          `'${path}.directory' is the kit root, which keeps its own package; give the ${key} package a directory of its own`,
         );
       }
       for (const [otherDirectory, otherKey] of directories) {
@@ -1323,36 +2141,212 @@ function validatePackages(configuration: Record<string, unknown>): string[] {
           contains(normalized, otherDirectory)
         ) {
           problems.push(
-            `'${path}.directory' and 'packages.${otherKey}.directory' overlap; each package needs a directory of its own, neither inside the other`
+            `'${path}.directory' and 'packages.${otherKey}.directory' overlap; each package needs a directory of its own, neither inside the other`,
           );
         }
       }
       directories.set(normalized, key);
     }
-    if (key !== 'styles') {
-      for (const field of ['dependencies', 'peerDependencies'] as const) {
+    if (key !== "styles") {
+      for (const field of ["dependencies", "peerDependencies"] as const) {
         const ranges = fields[field];
         if (
           ranges !== undefined &&
-          (typeof ranges !== 'object' ||
+          (typeof ranges !== "object" ||
             ranges === null ||
             Array.isArray(ranges) ||
             !Object.values(ranges).every(
-              (range) => typeof range === 'string' && range !== ''
+              (range) => typeof range === "string" && range !== "",
             ))
         ) {
           problems.push(
-            `'${path}.${field}' must map package names to version ranges, such as { "@zag-js/react": "^1.0.0" }`
+            `'${path}.${field}' must map package names to version ranges, such as { "@zag-js/react": "^1.0.0" }`,
           );
         }
       }
     }
   }
 
-  const stylesheetLink = configuration.stylesheetLink ?? 'component';
-  if (stylesheetLink !== 'both' && stylesheetLink !== 'none') {
+  const stylesheetLink = configuration.stylesheetLink ?? "component";
+  if (stylesheetLink !== "both" && stylesheetLink !== "none") {
     problems.push(
-      "'packages' requires 'stylesheetLink' of 'both' or 'none': the stylesheets are written into the styles package, so a component cannot link its own beside it"
+      "'packages' requires 'stylesheetLink' of 'both' or 'none': the stylesheets are written into the styles package, so a component cannot link its own beside it",
+    );
+  }
+  return problems;
+}
+
+/**
+ * The placements under which a target writes a class scope: those of the
+ * first of the scope's links the target declares.
+ */
+function linkPlacementsOf(
+  scope: ClassScope | undefined,
+  links: TargetStylesheetLinks | undefined,
+): readonly StylesheetPlacement[] {
+  return (
+    (scope?.links ?? [])
+      .map((link) =>
+        link.kind === "binding"
+          ? (links?.binding ?? [])
+          : (links?.scopedBlocks?.[link.block]?.placements ?? []),
+      )
+      .find((placements) => placements.length > 0) ?? []
+  );
+}
+
+/**
+ * Checks `stylingClassScope`: one of its values, and under `'module'` only
+ * beside what a kit of CSS Modules can be built with. A component reads its
+ * classes from the stylesheet it imports beside it, so every form of the
+ * build that renders components unlinked, moves or compiles their
+ * stylesheets apart from them, or computes classes while the component runs
+ * is left out. Each problem names the key to change and the value to give
+ * it. Which placements a target writes the scope under is the target
+ * extension's own declaration (`stylesheetLinks`); the `html` target is
+ * built under the global scope, so it sets no condition.
+ */
+function validateStylingClassScope(
+  configuration: Record<string, unknown>,
+): string[] {
+  const classScope: unknown = configuration.stylingClassScope;
+  if (classScope === undefined || classScope === "global") {
+    return [];
+  }
+  if (classScope !== "module") {
+    return ["'stylingClassScope' must be one of global, module"];
+  }
+  const problems: string[] = [];
+  const requires = "'stylingClassScope' of 'module' requires";
+  const targets: readonly unknown[] = Array.isArray(configuration.targets)
+    ? configuration.targets
+    : [];
+  const placement = configuration.stylesheetPlacement ?? "in-file";
+  const scripted = everyTargetExtension()
+    .filter((extension) => targets.includes(extension.key))
+    .map((extension) => ({
+      key: extension.key,
+      placements: [
+        ...linkPlacementsOf(
+          classScopeOf({ stylingClassScope: classScope }),
+          (extension as TargetExtension).stylesheetLinks,
+        ),
+      ] as unknown[],
+    }));
+  const unsupported = scripted.filter(
+    (target) => !target.placements.includes(placement),
+  );
+  if (unsupported.length > 0) {
+    // The placements every scripted target of the kit writes the scope under.
+    const shared = stylesheetPlacements.filter((candidate) =>
+      scripted.every((target) => target.placements.includes(candidate)),
+    );
+    const named = unsupported.map((target) => target.key).join(", ");
+    problems.push(
+      shared.length === 0
+        ? `${requires} targets that write CSS Modules under one stylesheet placement, and ${named} share none with the kit's other targets`
+        : `${requires} 'stylesheetPlacement' of ${shared.map((candidate) => `'${candidate}'`).join(" or ")}: the ${named} target${unsupported.length === 1 ? " writes" : "s write"} no CSS Modules under '${String(placement)}'. Set 'stylesheetPlacement' to '${shared[shared.length - 1]}'`,
+    );
+  }
+  const stylesheetLink = configuration.stylesheetLink ?? "component";
+  if (stylesheetLink === "both" || stylesheetLink === "none") {
+    problems.push(
+      `${requires} 'stylesheetLink' of 'component': a component reads its classes from the stylesheet it links, and an unlinked component has none to read them from. Set 'stylesheetLink' to 'component', or remove the key`,
+    );
+  }
+  if (configuration.packages !== undefined) {
+    problems.push(
+      `${requires} a kit without 'packages': a kit built into packages writes its stylesheets into the styles package, away from the components that import them. Remove 'packages'`,
+    );
+  }
+  if (configuration.compiledStylesheetDirectory !== undefined) {
+    problems.push(
+      `${requires} a kit without 'compiledStylesheetDirectory': a compiled copy of a CSS Modules stylesheet keeps the class names as written, which its component does not read. Remove 'compiledStylesheetDirectory'`,
+    );
+  }
+  const add: unknown = configuration.add;
+  if (
+    typeof add === "object" &&
+    add !== null &&
+    (add as { ownership?: unknown }).ownership === "partial"
+  ) {
+    problems.push(
+      `${requires} 'add.ownership' of 'full': a component and its CSS Modules stylesheet are copied together, since the component reads its classes from that stylesheet. Set 'add.ownership' to 'full', or remove the key`,
+    );
+  }
+  const bem: unknown = configuration.bem;
+  if (
+    (typeof bem === "object" &&
+      bem !== null &&
+      (bem as { mode?: unknown }).mode === "runtime") ||
+    configuration.bemMode === "runtime"
+  ) {
+    problems.push(
+      `${requires} 'bem.mode' of 'literal': a class the runtime helper builds while the component runs cannot be read from the stylesheet's exported names. Set 'bem.mode' to 'literal', or remove the key`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * Checks what a kit of vanilla-extract stylesheets can be built with, under
+ * `stylingLanguage: 'vanilla-extract'`. A component reads its classes from
+ * the stylesheet module it imports beside it, so every form of the build
+ * that renders components unlinked, moves their stylesheets apart from them,
+ * scopes the classes another way or computes them while the component runs
+ * is left out. Each problem names the key to change and the value to give
+ * it. The `html` target is built in `css`, so it sets no condition.
+ */
+function validateVanillaExtract(
+  configuration: Record<string, unknown>,
+): string[] {
+  if (configuration.stylingLanguage !== "vanilla-extract") {
+    return [];
+  }
+  const problems: string[] = [];
+  const requires = "'stylingLanguage' of 'vanilla-extract' requires";
+  const placement = configuration.stylesheetPlacement ?? "in-file";
+  if (placement !== "separate-file") {
+    problems.push(
+      `${requires} 'stylesheetPlacement' of 'separate-file': each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and none is written under '${String(placement)}'. Set 'stylesheetPlacement' to 'separate-file'`,
+    );
+  }
+  const stylesheetLink = configuration.stylesheetLink ?? "component";
+  if (stylesheetLink === "both" || stylesheetLink === "none") {
+    problems.push(
+      `${requires} 'stylesheetLink' of 'component': a component reads its classes from the stylesheet module it imports, and an unlinked component has none to read them from. Set 'stylesheetLink' to 'component', or remove the key`,
+    );
+  }
+  const classScope: unknown = configuration.stylingClassScope;
+  if (classScope !== undefined && classScope !== "global") {
+    problems.push(
+      `${requires} the default 'stylingClassScope': the exports of a vanilla-extract stylesheet are its classes, so the language brings its own class scope. Remove 'stylingClassScope'`,
+    );
+  }
+  if (configuration.packages !== undefined) {
+    problems.push(
+      `${requires} a kit without 'packages': a kit built into packages writes its stylesheets into the styles package, away from the components that import them. Remove 'packages'`,
+    );
+  }
+  const add: unknown = configuration.add;
+  if (
+    typeof add === "object" &&
+    add !== null &&
+    (add as { ownership?: unknown }).ownership === "partial"
+  ) {
+    problems.push(
+      `${requires} 'add.ownership' of 'full': a component and its vanilla-extract stylesheet are copied together, since the component reads its classes from that stylesheet. Set 'add.ownership' to 'full', or remove the key`,
+    );
+  }
+  const bem: unknown = configuration.bem;
+  if (
+    (typeof bem === "object" &&
+      bem !== null &&
+      (bem as { mode?: unknown }).mode === "runtime") ||
+    configuration.bemMode === "runtime"
+  ) {
+    problems.push(
+      `${requires} 'bem.mode' of 'literal': a class the runtime helper builds while the component runs cannot be read from the stylesheet's exports. Set 'bem.mode' to 'literal', or remove the key`,
     );
   }
   return problems;
@@ -1362,14 +2356,14 @@ function validatePackages(configuration: Record<string, unknown>): string[] {
 function contains(directory: string, candidate: string): boolean {
   // Resolved from a base deeper than any `..` climbs, so '../react' and
   // '../../react' stay apart.
-  const base = resolve('/', ...Array.from({ length: 64 }, () => 'level'));
+  const base = resolve("/", ...Array.from({ length: 64 }, () => "level"));
   const fromDirectory = relative(
     resolve(base, directory),
-    resolve(base, candidate)
+    resolve(base, candidate),
   );
   return (
-    fromDirectory === '' ||
-    (!fromDirectory.startsWith('..') && !isAbsolute(fromDirectory))
+    fromDirectory === "" ||
+    (!fromDirectory.startsWith("..") && !isAbsolute(fromDirectory))
   );
 }
 
@@ -1381,10 +2375,10 @@ function contains(directory: string, candidate: string): boolean {
  * @returns The problems found; an empty array means the value is valid.
  */
 function validateStylingLayer(value: unknown): string[] {
-  if (value === undefined || (typeof value === 'string' && value !== '')) {
+  if (value === undefined || (typeof value === "string" && value !== "")) {
     return [];
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return [
       "'stylingLayer' must be a non-empty layer name, or an object with 'name' and optional 'order' and 'owned'",
     ];
@@ -1393,16 +2387,16 @@ function validateStylingLayer(value: unknown): string[] {
   const problems: string[] = unknownKeyProblems(
     layer,
     stylingLayerKeys,
-    'stylingLayer',
-    "the object form of 'stylingLayer'"
+    "stylingLayer",
+    "the object form of 'stylingLayer'",
   );
-  if (typeof layer.name !== 'string' || layer.name === '') {
+  if (typeof layer.name !== "string" || layer.name === "") {
     problems.push("'stylingLayer.name' must be a non-empty string");
   }
   if (
     layer.order !== undefined &&
     (!Array.isArray(layer.order) ||
-      !layer.order.every((name) => typeof name === 'string' && name !== ''))
+      !layer.order.every((name) => typeof name === "string" && name !== ""))
   ) {
     problems.push("'stylingLayer.order' must be an array of layer names");
   }
@@ -1419,7 +2413,7 @@ function validateStylingLayer(value: unknown): string[] {
  */
 function validateOwnedLayer(layer: Record<string, unknown>): string[] {
   const { name, order, owned } = layer;
-  if (typeof owned !== 'string' || owned === '') {
+  if (typeof owned !== "string" || owned === "") {
     return ["'stylingLayer.owned' must be a non-empty layer name"];
   }
   if (owned === name) {
@@ -1446,7 +2440,7 @@ function validateNameList(
   value: unknown,
   key: string,
   allowed: readonly string[],
-  { required }: { required: boolean }
+  { required }: { required: boolean },
 ): string[] {
   if (value === undefined) {
     return required ? [`'${key}' is required`] : [];
@@ -1455,12 +2449,12 @@ function validateNameList(
     return [`'${key}' must be an array`];
   }
   if (required && value.length === 0) {
-    return [`'${key}' must name at least one of ${allowed.join(', ')}`];
+    return [`'${key}' must name at least one of ${allowed.join(", ")}`];
   }
   const unknown = value.filter((entry) => !allowed.includes(entry as string));
   if (unknown.length > 0) {
     return [
-      `'${key}' contains unknown ${unknown.map((entry) => `'${String(entry)}'`).join(', ')}; allowed are ${allowed.join(', ')}`,
+      `'${key}' contains unknown ${unknown.map((entry) => `'${String(entry)}'`).join(", ")}; allowed are ${allowed.join(", ")}`,
     ];
   }
   return [];
@@ -1484,9 +2478,21 @@ function validateNameList(
  * });
  * ```
  */
-export function defineKit(configuration: KitConfiguration): KitConfiguration {
-  return configuration;
+export function defineKit(configuration: KitDefinition): KitConfiguration {
+  return configuration as KitConfiguration;
 }
+
+/**
+ * What {@link defineKit} takes: a kit's configuration, with `styling` at the
+ * top level for a kit delivered in one styling, or inside each entry of
+ * `stylings` for a kit delivered in several.
+ */
+export type KitDefinition =
+  | KitConfiguration
+  | (Omit<KitConfiguration, "styling" | "stylings"> & {
+      styling?: never;
+      stylings: Record<string, KitStylingConfiguration>;
+    });
 
 /** Where to look for a kit's configuration besides its root. */
 export interface ConfigurationLookupOptions {
@@ -1498,6 +2504,14 @@ export interface ConfigurationLookupOptions {
   configuration?: string;
   /** What a relative `configuration` resolves against; the process's. */
   workingDirectory?: string;
+  /**
+   * For a kit delivered in several stylings, the styling a reader that
+   * shows one of them reads, such as the preview: the resolved
+   * configuration holds it at the top level. The default styling when left
+   * out; an error for a kit delivered in one styling, or one with no
+   * styling of that name. The build builds every styling whatever it says.
+   */
+  styling?: string;
 }
 
 /** The file a kit's configuration is read from. */
@@ -1516,13 +2530,13 @@ export interface ConfigurationFile {
  * JavaScript module, loaded for its default export, or JSON.
  */
 export const CONFIGURATION_FILE_EXTENSIONS = [
-  '.ts',
-  '.mts',
-  '.cts',
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.json',
+  ".ts",
+  ".mts",
+  ".cts",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".json",
 ] as const;
 
 /**
@@ -1541,7 +2555,7 @@ export const CONFIGURATION_FILE_EXTENSIONS = [
  */
 export function findConfigurationFile(
   kitDirectory: string,
-  options: ConfigurationLookupOptions = {}
+  options: ConfigurationLookupOptions = {},
 ): ConfigurationFile {
   const root = resolve(kitDirectory);
   const named = (path: string, source: string): ConfigurationFile => {
@@ -1553,12 +2567,12 @@ export function findConfigurationFile(
       !(CONFIGURATION_FILE_EXTENSIONS as readonly string[]).includes(extension)
     ) {
       throw new Error(
-        `${source} names ${path}; a kit configuration is a ${CONFIGURATION_FILE_EXTENSIONS.join(', ')} file.`
+        `${source} names ${path}; a kit configuration is a ${CONFIGURATION_FILE_EXTENSIONS.join(", ")} file.`,
       );
     }
     return {
       path,
-      name: relative(root, path).split(sep).join('/') || basename(path),
+      name: relative(root, path).split(sep).join("/") || basename(path),
       legacy: basename(path) === LEGACY_CONFIGURATION_FILE_NAME,
     };
   };
@@ -1566,7 +2580,7 @@ export function findConfigurationFile(
   if (options.configuration !== undefined) {
     return named(
       resolve(options.workingDirectory ?? process.cwd(), options.configuration),
-      '--configuration'
+      "--configuration",
     );
   }
 
@@ -1574,7 +2588,7 @@ export function findConfigurationFile(
   if (pointer !== undefined) {
     return named(
       resolve(root, pointer),
-      'package.json "scaffold-ui-kit.configuration"'
+      'package.json "scaffold-ui-kit.configuration"',
     );
   }
 
@@ -1584,12 +2598,12 @@ export function findConfigurationFile(
   ].filter((name) => existsSync(join(root, name)));
   if (present.length > 1) {
     throw new Error(
-      `'${root}' has ${present.join(' and ')}; keep one kit configuration.`
+      `'${root}' has ${present.join(" and ")}; keep one kit configuration.`,
     );
   }
   if (present.length === 0) {
     throw new Error(
-      `No ${CONFIGURATION_FILE_NAMES.join(' or ')} found in '${root}'. Run this command in a kit created by scaffold-ui-kit, or name the file with --configuration.`
+      `No ${CONFIGURATION_FILE_NAMES.join(" or ")} found in '${root}'. Run this command in a kit created by scaffold-ui-kit, or name the file with --configuration.`,
     );
   }
   return {
@@ -1601,31 +2615,31 @@ export function findConfigurationFile(
 
 /** The `"scaffold-ui-kit": { "configuration" }` of a kit's package.json. */
 function packagePointer(root: string): string | undefined {
-  const packagePath = join(root, 'package.json');
+  const packagePath = join(root, "package.json");
   if (!existsSync(packagePath)) {
     return undefined;
   }
   let manifest: unknown;
   try {
-    manifest = JSON.parse(readFileSync(packagePath, 'utf8'));
+    manifest = JSON.parse(readFileSync(packagePath, "utf8"));
   } catch {
     return undefined;
   }
   const section = (manifest as Record<string, unknown> | null)?.[
-    'scaffold-ui-kit'
+    "scaffold-ui-kit"
   ];
   // A section without `configuration` belongs to something else.
   if (
-    typeof section !== 'object' ||
+    typeof section !== "object" ||
     section === null ||
-    !('configuration' in section)
+    !("configuration" in section)
   ) {
     return undefined;
   }
   const pointer = (section as Record<string, unknown>).configuration;
-  if (typeof pointer !== 'string' || pointer === '') {
+  if (typeof pointer !== "string" || pointer === "") {
     throw new Error(
-      'package.json "scaffold-ui-kit.configuration" must be a path, the kit configuration relative to the kit root.'
+      'package.json "scaffold-ui-kit.configuration" must be a path, the kit configuration relative to the kit root.',
     );
   }
   return pointer;
@@ -1650,7 +2664,7 @@ const recordedConfigurationModules = new Set<string>();
 
 /** Whether a cached module path is an installed package's. */
 function isInstalledPackage(path: string): boolean {
-  return path.split(sep).includes('node_modules');
+  return path.split(sep).includes("node_modules");
 }
 
 /**
@@ -1678,13 +2692,13 @@ function loadConfigurationModule(path: string): LoadedKitModule {
   });
   const loadedModules = (): string[] =>
     Object.keys(cache).filter(
-      (cached) => !before.has(cached) && !isInstalledPackage(cached)
+      (cached) => !before.has(cached) && !isInstalledPackage(cached),
     );
   try {
     const loaded = jiti(path) as unknown;
     return {
       exports:
-        typeof loaded === 'object' && loaded !== null
+        typeof loaded === "object" && loaded !== null
           ? (loaded as Record<string, unknown>)
           : { default: loaded },
       modules: loadedModules(),
@@ -1705,17 +2719,18 @@ interface ConfigurationFileContents {
 
 /** Reads a configuration file, recording the kit modules a module loads. */
 function readConfigurationContents(
-  file: ConfigurationFile
+  file: ConfigurationFile,
 ): ConfigurationFileContents {
-  if (extname(file.path) === '.json') {
+  if (extname(file.path) === ".json") {
     try {
       return {
-        value: JSON.parse(readFileSync(file.path, 'utf8')),
+        value: JSON.parse(readFileSync(file.path, "utf8")),
         modules: [],
       };
     } catch (error) {
+      // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
       throw new Error(
-        `${file.name} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
+        `${file.name} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -1723,15 +2738,16 @@ function readConfigurationContents(
   try {
     loaded = loadConfigurationModule(file.path);
   } catch (error) {
+    // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
     throw new Error(
-      `${file.name} failed to load: ${error instanceof Error ? error.message : String(error)}`
+      `${file.name} failed to load: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   const value =
-    'default' in loaded.exports ? loaded.exports.default : loaded.exports;
-  if (typeof value !== 'object' || value === null) {
+    "default" in loaded.exports ? loaded.exports.default : loaded.exports;
+  if (typeof value !== "object" || value === null) {
     throw new Error(
-      `${file.name} must default-export the kit configuration: export default defineKit({ ... })`
+      `${file.name} must default-export the kit configuration: export default defineKit({ ... })`,
     );
   }
   return { value, modules: loaded.modules };
@@ -1761,6 +2777,12 @@ export interface ResolvedKitConfiguration {
    * and the `bem`, `tailwind` and `svelte` blocks alone.
    */
   configuration: KitConfiguration;
+  /**
+   * For a kit delivered in several stylings, the name of the styling the
+   * configuration holds at its top level: the one asked for, else the
+   * default. Each styling is under the configuration's `stylings`, complete.
+   */
+  styling?: string;
   /**
    * What the file's reader warns of: the old file name, and each deprecated
    * key it read.
@@ -1792,37 +2814,53 @@ export interface ResolvedKitConfiguration {
  */
 export function resolveKitConfiguration(
   kitDirectory: string,
-  options: ConfigurationLookupOptions = {}
+  options: ConfigurationLookupOptions = {},
 ): ResolvedKitConfiguration {
   const file = findConfigurationFile(kitDirectory, options);
   const { value: parsed, modules } = readConfigurationContents(file);
   // In scaffold-ui-kit.config.json an unknown top-level key is a warning and
   // ignored; in the other files it is an error.
   const problems = validateConfiguration(parsed, {
-    unknownTopLevelKeys: file.legacy ? 'warning' : 'error',
+    unknownTopLevelKeys: file.legacy ? "warning" : "error",
   });
   if (problems.length > 0) {
     throw new Error(
-      `${file.name} is invalid:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`
+      `${file.name} is invalid:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`,
     );
   }
-  const configuration = {
+  const authored = {
     ...(parsed as KitConfiguration),
     // `styling` is optional in the file; a kit without it applies none.
     styling: (parsed as KitConfiguration).styling ?? [],
   };
+  // A kit delivered in several stylings reads as its default one at the top
+  // level, each styling beside it under `stylings`.
+  if (authored.stylings === undefined && options.styling !== undefined) {
+    throw new Error(
+      `${file.name} delivers the kit in one styling, so there is no styling '${options.styling}' to read; a kit names its stylings under 'stylings'`,
+    );
+  }
+  const configuration =
+    authored.stylings === undefined
+      ? authored
+      : resolveStylings(authored, options.styling);
   const deprecations = normalizeDeprecatedKeys(configuration);
   return {
     kitDirectory: resolve(kitDirectory),
     file,
     configuration,
+    ...(configuration.stylings === undefined
+      ? {}
+      : {
+          styling: options.styling ?? defaultStylingOf(configuration),
+        }),
     warnings: [
       ...(file.legacy
         ? [
             `${file.name}: warning: the kit configuration is read under its old name, which stops being read in 3.0.0; rename it to ${CONFIGURATION_FILE_NAMES[1]}, or write it as ${CONFIGURATION_FILE_NAMES[0]} with defineKit`,
             ...topLevelKeyProblems(parsed as Record<string, unknown>).map(
               (problem) =>
-                `${file.name}: warning: ${problem}; it is ignored here, and an error under ${CONFIGURATION_FILE_NAMES.join(' or ')}`
+                `${file.name}: warning: ${problem}; it is ignored here, and an error under ${CONFIGURATION_FILE_NAMES.join(" or ")}`,
             ),
           ]
         : []),
@@ -1851,12 +2889,12 @@ function normalizeDeprecatedKeys(configuration: KitConfiguration): string[] {
     configuration.stylesheetPlacement = configuration.stylingStrategy;
     delete mutable.stylingStrategy;
     warnings.push(
-      "warning: 'stylingStrategy' is deprecated, is read as 'stylesheetPlacement' and will be removed in 3.0.0; rename the key"
+      "warning: 'stylingStrategy' is deprecated, is read as 'stylesheetPlacement' and will be removed in 3.0.0; rename the key",
     );
   }
   for (const { block, option, flat } of extensionOptions) {
-    const value = mutable[flat];
-    if (value === undefined) {
+    const value = flat === undefined ? undefined : mutable[flat];
+    if (flat === undefined || value === undefined) {
       continue;
     }
     mutable[block] = {
@@ -1865,7 +2903,7 @@ function normalizeDeprecatedKeys(configuration: KitConfiguration): string[] {
     };
     delete mutable[flat];
     warnings.push(
-      `warning: '${flat}' is deprecated, is read as '${block}.${option}' and will be removed in 3.0.0; move it into the '${block}' block`
+      `warning: '${flat}' is deprecated, is read as '${block}.${option}' and will be removed in 3.0.0; move it into the '${block}' block`,
     );
   }
   return warnings;
@@ -1880,7 +2918,7 @@ function normalizeDeprecatedKeys(configuration: KitConfiguration): string[] {
  */
 export function loadConfiguration(
   kitDirectory: string,
-  options: ConfigurationLookupOptions = {}
+  options: ConfigurationLookupOptions = {},
 ): KitConfiguration {
   return resolveKitConfiguration(kitDirectory, options).configuration;
 }

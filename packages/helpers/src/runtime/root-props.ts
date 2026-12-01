@@ -36,7 +36,7 @@
  */
 export function mergeRootProps<Props extends object>(
   behaviorProps: Props,
-  consumerProps: object | undefined
+  consumerProps: object | undefined,
 ): Props {
   if (!consumerProps) return behaviorProps;
   const behavior = behaviorProps as Record<string, unknown>;
@@ -52,15 +52,15 @@ export function mergeRootProps<Props extends object>(
     const behaviorValue = behavior[key];
     if (behaviorValue === undefined) continue;
     const consumerValue = consumer[key];
-    if (isHandlerKey(key) && typeof behaviorValue === 'function') {
+    if (isHandlerKey(key) && typeof behaviorValue === "function") {
       merged[key] = isListener(consumerValue)
         ? composeHandlers(consumerValue, behaviorValue as Handler)
         : behaviorValue;
     } else if (consumerValue === undefined || consumerValue === null) {
       merged[key] = behaviorValue;
-    } else if (key === 'class' || key === 'className') {
+    } else if (key === "class" || key === "className") {
       merged[key] = joinClasses(behaviorValue, consumerValue);
-    } else if (key === 'style') {
+    } else if (key === "style") {
       merged[key] = mergeStyles(behaviorValue, consumerValue);
     } else {
       merged[key] = behaviorValue;
@@ -87,12 +87,12 @@ export function mergeRootProps<Props extends object>(
  * ```
  */
 export function consumerClass(
-  consumerProps: object | undefined
+  consumerProps: object | undefined,
 ): string | undefined {
   if (!consumerProps) return undefined;
   const consumer = consumerProps as Record<string, unknown>;
   const joined = joinClasses(consumer.className, consumer.class);
-  return joined === '' ? undefined : joined;
+  return joined === "" ? undefined : joined;
 }
 
 /**
@@ -104,7 +104,7 @@ export function consumerClass(
  *   when none were passed.
  */
 export function withoutClass(
-  consumerProps: object | undefined
+  consumerProps: object | undefined,
 ): Record<string, unknown> | undefined {
   if (!consumerProps) return undefined;
   const {
@@ -121,7 +121,7 @@ const isHandlerKey = (key: string) => /^on[A-Za-z]/.test(key);
 
 /** A callable listener, or a list holding at least one, however nested. */
 const isListener = (value: unknown): boolean =>
-  typeof value === 'function' ||
+  typeof value === "function" ||
   (Array.isArray(value) && value.some(isListener));
 
 /**
@@ -133,7 +133,7 @@ function callListeners(listeners: unknown[], parameters: unknown[]) {
     stopImmediatePropagation?: () => void;
   } | null;
   let stopped = false;
-  if (typeof event?.stopImmediatePropagation === 'function') {
+  if (typeof event?.stopImmediatePropagation === "function") {
     const stopImmediatePropagation = event.stopImmediatePropagation;
     event.stopImmediatePropagation = () => {
       stopImmediatePropagation.call(event);
@@ -142,7 +142,7 @@ function callListeners(listeners: unknown[], parameters: unknown[]) {
   }
   for (const listener of listeners.flat(Infinity) as unknown[]) {
     if (stopped) break;
-    if (typeof listener === 'function') listener(...parameters);
+    if (typeof listener === "function") listener(...parameters);
   }
 }
 
@@ -150,13 +150,13 @@ function composeHandlers(consumerListener: unknown, behaviorHandler: Handler) {
   return (...parameters: unknown[]) => {
     if (Array.isArray(consumerListener)) {
       callListeners(consumerListener, parameters);
-    } else if (typeof consumerListener === 'function') {
+    } else if (typeof consumerListener === "function") {
       consumerListener(...parameters);
     }
     const event = parameters[0];
     if (
       event !== null &&
-      typeof event === 'object' &&
+      typeof event === "object" &&
       (event as { defaultPrevented?: unknown }).defaultPrevented === true
     )
       return;
@@ -166,41 +166,41 @@ function composeHandlers(consumerListener: unknown, behaviorHandler: Handler) {
 
 /** A class value (a string, a list, or a record of switched names) as one string. */
 function classText(value: unknown): string {
-  if (typeof value === 'string') return value;
+  if (typeof value === "string") return value;
   if (Array.isArray(value))
-    return value.map(classText).filter(Boolean).join(' ');
-  if (value !== null && typeof value === 'object') {
+    return value.map(classText).filter(Boolean).join(" ");
+  if (value !== null && typeof value === "object") {
     return Object.keys(value)
       .filter((name) => (value as Record<string, unknown>)[name])
-      .join(' ');
+      .join(" ");
   }
-  return '';
+  return "";
 }
 
 const joinClasses = (first: unknown, second: unknown) =>
-  [classText(first), classText(second)].filter(Boolean).join(' ');
+  [classText(first), classText(second)].filter(Boolean).join(" ");
 
 const isStyleRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** A style as declaration text, a record's camel-case keys spelled as CSS spells them. */
 function styleText(value: unknown): string {
-  if (typeof value === 'string') return value.trim().replace(/;$/, '');
+  if (typeof value === "string") return value.trim().replace(/;$/, "");
   if (Array.isArray(value))
-    return value.map(styleText).filter(Boolean).join('; ');
-  if (!isStyleRecord(value)) return '';
+    return value.map(styleText).filter(Boolean).join("; ");
+  if (!isStyleRecord(value)) return "";
   return Object.entries(value)
     .filter(
       ([, declaration]) =>
-        declaration !== undefined && declaration !== null && declaration !== ''
+        declaration !== undefined && declaration !== null && declaration !== "",
     )
     .map(([property, declaration]) => {
-      const name = property.startsWith('--')
+      const name = property.startsWith("--")
         ? property
         : property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       return `${name}: ${String(declaration)}`;
     })
-    .join('; ');
+    .join("; ");
 }
 
 function mergeStyles(behaviorValue: unknown, consumerValue: unknown): unknown {
@@ -211,5 +211,5 @@ function mergeStyles(behaviorValue: unknown, consumerValue: unknown): unknown {
   // Text on either side, as Svelte passes it and Vue may: the later wins.
   return [styleText(consumerValue), styleText(behaviorValue)]
     .filter(Boolean)
-    .join('; ');
+    .join("; ");
 }

@@ -4,7 +4,7 @@
  * file's content as written stored by hash in `.<kit>/bases/`, the merge
  * base `update` needs.
  */
-import { createHash } from 'node:crypto';
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -13,8 +13,8 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+} from "node:fs";
+import { dirname, join } from "node:path";
 
 /** The ledger format this package writes and reads. */
 export const LEDGER_FORMAT = 1;
@@ -26,7 +26,7 @@ export function ledgerFileName(stem) {
 
 /** The bases directory, relative to the consumer root, for a kit's stem. */
 export function basesDirectoryName(stem) {
-  return join(`.${stem}`, 'bases');
+  return join(`.${stem}`, "bases");
 }
 
 /**
@@ -38,7 +38,7 @@ export function basesDirectoryName(stem) {
 export function normalizeLineEndings(content) {
   const bytes = Buffer.from(content);
   if (bytes.includes(0) || !bytes.includes(13)) return bytes;
-  return Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n'));
+  return Buffer.from(bytes.toString("utf8").replace(/\r\n/g, "\n"));
 }
 
 /**
@@ -53,16 +53,16 @@ export function inLineEndingsOf(content, existing) {
   if (
     existing === undefined ||
     bytes.includes(0) ||
-    !existing.includes('\r\n')
+    !existing.includes("\r\n")
   ) {
     return bytes;
   }
-  return Buffer.from(bytes.toString('utf8').replace(/\r?\n/g, '\r\n'));
+  return Buffer.from(bytes.toString("utf8").replace(/\r?\n/g, "\r\n"));
 }
 
 /** A file's content hash, as the ledger records it: `sha256-<hex>` of its LF form. */
 export function hashOf(content) {
-  return `sha256-${createHash('sha256').update(normalizeLineEndings(content)).digest('hex')}`;
+  return `sha256-${createHash("sha256").update(normalizeLineEndings(content)).digest("hex")}`;
 }
 
 /** The order the ledger lists paths and settings in: by code point. */
@@ -72,20 +72,20 @@ function byCodePoint([first], [second]) {
 
 /** A short, stable id for a settings object: its hash's first 8 hex digits. */
 function settingsId(settings) {
-  return createHash('sha256')
+  return createHash("sha256")
     .update(canonicalJson(settings))
-    .digest('hex')
+    .digest("hex")
     .slice(0, 8);
 }
 
 /** JSON with object keys sorted, so equal settings give one id. */
 function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value !== null && typeof value === 'object') {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
     return `{${Object.keys(value)
       .sort()
       .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
-      .join(',')}}`;
+      .join(",")}}`;
   }
   return JSON.stringify(value);
 }
@@ -102,7 +102,7 @@ export function writeFileAtomically(path, content) {
 }
 
 /** The pieces a ledger entry can be. */
-const PIECES = ['component', 'stylesheet', 're-export', 'helper', 'shared'];
+const PIECES = ["component", "stylesheet", "re-export", "helper", "shared"];
 
 /** A content hash as the ledger records it. */
 const HASH_PATTERN = /^sha256-[0-9a-f]{64}$/;
@@ -116,12 +116,12 @@ const HASH_PATTERN = /^sha256-[0-9a-f]{64}$/;
  */
 function ledgerProblems(ledger) {
   const isObject = (value) =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-  if (!isObject(ledger)) return ['the ledger must be an object'];
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (!isObject(ledger)) return ["the ledger must be an object"];
   const problems = [];
   if (!Number.isInteger(ledger.format) || ledger.format < 1) {
     problems.push(
-      `'format' must be a whole number from 1, not ${JSON.stringify(ledger.format)}`
+      `'format' must be a whole number from 1, not ${JSON.stringify(ledger.format)}`,
     );
   }
   const table = ledger.settings ?? {};
@@ -147,21 +147,21 @@ function ledgerProblems(ledger) {
     }
     if (!PIECES.includes(entry.piece)) {
       problems.push(
-        `${label} has 'piece' ${JSON.stringify(entry.piece)}; a piece is one of ${PIECES.join(', ')}`
+        `${label} has 'piece' ${JSON.stringify(entry.piece)}; a piece is one of ${PIECES.join(", ")}`,
       );
     }
-    if (typeof entry.source !== 'string' || entry.source === '') {
+    if (typeof entry.source !== "string" || entry.source === "") {
       problems.push(`${label} must have a non-empty string 'source'`);
     }
-    for (const key of ['component', 'layer', 'kit', 'add']) {
-      if (entry[key] !== undefined && typeof entry[key] !== 'string') {
+    for (const key of ["component", "layer", "kit", "add"]) {
+      if (entry[key] !== undefined && typeof entry[key] !== "string") {
         problems.push(`${label} must have a string '${key}' when it has one`);
       }
     }
     if (
       entry.components !== undefined &&
       (!Array.isArray(entry.components) ||
-        entry.components.some((owner) => typeof owner !== 'string'))
+        entry.components.some((owner) => typeof owner !== "string"))
     ) {
       problems.push(`${label} must have a list of strings as 'components'`);
     }
@@ -171,31 +171,31 @@ function ledgerProblems(ledger) {
       entry.layer === undefined
     ) {
       problems.push(
-        `${label} must name its 'component', 'components' or 'layer'`
+        `${label} must name its 'component', 'components' or 'layer'`,
       );
     }
-    if (typeof entry.hash !== 'string' || !HASH_PATTERN.test(entry.hash)) {
+    if (typeof entry.hash !== "string" || !HASH_PATTERN.test(entry.hash)) {
       problems.push(
-        `${label} must have a 'hash' of the form sha256-<64 hex digits>`
+        `${label} must have a 'hash' of the form sha256-<64 hex digits>`,
       );
     }
-    for (const key of ['sourceHash', 'merging']) {
+    for (const key of ["sourceHash", "merging"]) {
       if (
         entry[key] !== undefined &&
-        (typeof entry[key] !== 'string' || !HASH_PATTERN.test(entry[key]))
+        (typeof entry[key] !== "string" || !HASH_PATTERN.test(entry[key]))
       ) {
         problems.push(
-          `${label} must have a '${key}' of the form sha256-<64 hex digits> when it has one`
+          `${label} must have a '${key}' of the form sha256-<64 hex digits> when it has one`,
         );
       }
     }
-    if (typeof entry.settings !== 'string') {
+    if (typeof entry.settings !== "string") {
       problems.push(
-        `${label} must name its settings by their id in the 'settings' table`
+        `${label} must name its settings by their id in the 'settings' table`,
       );
     } else if (isObject(table) && !Object.hasOwn(table, entry.settings)) {
       problems.push(
-        `${label} names settings '${entry.settings}', which the 'settings' table does not hold`
+        `${label} names settings '${entry.settings}', which the 'settings' table does not hold`,
       );
     }
   }
@@ -216,21 +216,22 @@ export class Ledger {
     if (existsSync(this.path)) {
       let ledger;
       try {
-        ledger = JSON.parse(readFileSync(this.path, 'utf8'));
+        ledger = JSON.parse(readFileSync(this.path, "utf8"));
       } catch (error) {
+        // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
         throw new Error(
-          `${ledgerFileName(stem)} is not valid JSON: ${error.message}`
+          `${ledgerFileName(stem)} is not valid JSON: ${error.message}`,
         );
       }
-      if (typeof ledger?.format === 'number' && ledger.format > LEDGER_FORMAT) {
+      if (typeof ledger?.format === "number" && ledger.format > LEDGER_FORMAT) {
         throw new Error(
-          `${ledgerFileName(stem)} is format ${ledger.format}, newer than this @scaffold-ui-kit/add reads (${LEDGER_FORMAT}); it was written by a newer @scaffold-ui-kit/add. Update the kit's dependency on it.`
+          `${ledgerFileName(stem)} is format ${ledger.format}, newer than this @scaffold-ui-kit/add reads (${LEDGER_FORMAT}); it was written by a newer @scaffold-ui-kit/add. Update the kit's dependency on it.`,
         );
       }
       const problems = ledgerProblems(ledger);
       if (problems.length > 0) {
         throw new Error(
-          `${ledgerFileName(stem)} is not valid:\n${problems.map((problem) => `  - ${problem}`).join('\n')}\nThe commands write this file; restore it from version control, or finish the merge that left it so.`
+          `${ledgerFileName(stem)} is not valid:\n${problems.map((problem) => `  - ${problem}`).join("\n")}\nThe commands write this file; restore it from version control, or finish the merge that left it so.`,
         );
       }
       // In memory each entry holds its settings object; on disk the
@@ -240,7 +241,7 @@ export class Ledger {
         Object.entries(ledger.files ?? {}).map(([path, entry]) => [
           path,
           { ...entry, settings: table[entry.settings] },
-        ])
+        ]),
       );
     }
   }
@@ -271,13 +272,13 @@ export class Ledger {
 
   /** A stored base's content, or undefined when it is missing. */
   base(hash) {
-    const path = join(this.basesDirectory, hash.replace(/^sha256-/, ''));
+    const path = join(this.basesDirectory, hash.replace(/^sha256-/, ""));
     return existsSync(path) ? readFileSync(path) : undefined;
   }
 
   /** Stores a base by its hash, in its LF form. */
   storeBase(hash, content) {
-    const path = join(this.basesDirectory, hash.replace(/^sha256-/, ''));
+    const path = join(this.basesDirectory, hash.replace(/^sha256-/, ""));
     if (!existsSync(path)) {
       writeFileAtomically(path, normalizeLineEndings(content));
     }
@@ -296,18 +297,18 @@ export class Ledger {
       files[path] = { ...entry, settings: id };
     }
     const settings = Object.fromEntries(
-      Object.entries(table).sort(byCodePoint)
+      Object.entries(table).sort(byCodePoint),
     );
     writeFileAtomically(
       this.path,
-      `${JSON.stringify({ format: LEDGER_FORMAT, settings, files }, null, 2)}\n`
+      `${JSON.stringify({ format: LEDGER_FORMAT, settings, files }, null, 2)}\n`,
     );
     if (!existsSync(this.basesDirectory)) return;
     const named = new Set(
       Object.values(this.files)
         .flatMap((entry) => [entry.hash, entry.merging])
         .filter((hash) => hash !== undefined)
-        .map((hash) => hash.replace(/^sha256-/, ''))
+        .map((hash) => hash.replace(/^sha256-/, "")),
     );
     for (const item of readdirSync(this.basesDirectory, {
       withFileTypes: true,
@@ -315,7 +316,7 @@ export class Ledger {
       // A temporary file is another run's write in progress; anything but
       // a file is not the commands' to remove.
       const { name } = item;
-      if (!item.isFile() || named.has(name) || name.endsWith('.tmp')) continue;
+      if (!item.isFile() || named.has(name) || name.endsWith(".tmp")) continue;
       rmSync(join(this.basesDirectory, name), { force: true });
     }
   }

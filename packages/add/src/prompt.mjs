@@ -3,7 +3,7 @@
  * terminal cannot answer one, so asking there is an error naming what to
  * pass instead.
  */
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from "node:readline/promises";
 
 /** Whether a question can be asked. */
 export function canAsk() {
@@ -23,7 +23,7 @@ export function canAsk() {
 export async function ask(question, { defaultAnswer, missing } = {}) {
   if (!canAsk()) {
     throw new Error(
-      `Non-interactive run with missing choices. ${missing ?? 'Pass the component names and --target.'}`
+      `Non-interactive run with missing choices. ${missing ?? "Pass the component names and --target."}`,
     );
   }
   const readline = createInterface({
@@ -32,11 +32,11 @@ export async function ask(question, { defaultAnswer, missing } = {}) {
   });
   try {
     const suffix =
-      defaultAnswer === undefined || defaultAnswer === ''
-        ? ''
+      defaultAnswer === undefined || defaultAnswer === ""
+        ? ""
         : ` [${defaultAnswer}]`;
     const answer = (await readline.question(`${question}${suffix} `)).trim();
-    return answer === '' ? (defaultAnswer ?? '') : answer;
+    return answer === "" ? (defaultAnswer ?? "") : answer;
   } finally {
     readline.close();
   }
@@ -55,11 +55,11 @@ export async function ask(question, { defaultAnswer, missing } = {}) {
 export async function chooseFrom(
   message,
   choices,
-  { defaultChoice, missing } = {}
+  { defaultChoice, missing } = {},
 ) {
   const answer = await ask(
-    `${message}\n${choices.map((choice, i) => `  ${i + 1}. ${choice}`).join('\n')}\n>`,
-    { defaultAnswer: defaultChoice, missing }
+    `${message}\n${choices.map((choice, i) => `  ${i + 1}. ${choice}`).join("\n")}\n>`,
+    { defaultAnswer: defaultChoice, missing },
   );
   const index = Number.parseInt(answer, 10);
   if (String(index) === answer && index >= 1 && index <= choices.length) {
@@ -72,5 +72,5 @@ export async function chooseFrom(
 /** Asks a yes-or-no question; no, without a terminal. */
 export async function confirm(question) {
   if (!canAsk()) return false;
-  return (await ask(`${question} [y/N]`)).toLowerCase() === 'y';
+  return (await ask(`${question} [y/N]`)).toLowerCase() === "y";
 }

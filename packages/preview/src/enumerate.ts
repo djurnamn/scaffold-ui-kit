@@ -3,14 +3,14 @@
 // defineTemplate object, which is plain data - defineTemplate is identity).
 // Hand-written components live elsewhere, so they are naturally excluded.
 
-import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { componentNameFromFile } from './lib/naming.js';
-import { isTemplateFile } from './lib/template-files.js';
-import { DeclarationResolver, resolveNamedType } from './props-from.js';
-import { partitionImports } from '@js-template-engine/core';
-import type { Template } from '@js-template-engine/types';
-import type { EnumeratedComponent, ModuleImporter } from './lib/types.js';
+import { readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { componentNameFromFile } from "./lib/naming.js";
+import { isTemplateFile } from "./lib/template-files.js";
+import { DeclarationResolver, resolveNamedType } from "./props-from.js";
+import { partitionImports } from "@js-template-engine/core";
+import type { Template } from "@js-template-engine/types";
+import type { EnumeratedComponent, ModuleImporter } from "./lib/types.js";
 
 /** Deep-walk a template tree collecting every `{ type: 'slot' }`: an unnamed one
  *  sets the default flag, a named one is added to the set, and one whose content
@@ -25,34 +25,34 @@ function collectSlots(
     defaultScoped: boolean;
     named: Set<string>;
     scopeRequired: Set<string>;
-  }
+  },
 ): void {
-  if (!node || typeof node !== 'object') return;
+  if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
     for (const child of node) collectSlots(child, into);
     return;
   }
   const record = node as Record<string, unknown>;
-  if (record.type === 'slot') {
+  if (record.type === "slot") {
     const exposes = record.exposes;
     const scoped = Boolean(
-      exposes && typeof exposes === 'object' && Object.keys(exposes).length > 0
+      exposes && typeof exposes === "object" && Object.keys(exposes).length > 0,
     );
-    const named = typeof record.name === 'string' && record.name;
+    const named = typeof record.name === "string" && record.name;
     if (named) into.named.add(named);
     else {
       into.default = true;
       if (scoped) into.defaultScoped = true;
     }
     if (scoped && record.scopeRequired === true)
-      into.scopeRequired.add(named || 'default');
+      into.scopeRequired.add(named || "default");
   }
   for (const value of Object.values(record)) collectSlots(value, into);
 }
 
 /** Whether any element in a template tree sets `passthrough`. */
 function hasPassthrough(node: unknown): boolean {
-  if (!node || typeof node !== 'object') return false;
+  if (!node || typeof node !== "object") return false;
   if (Array.isArray(node)) return node.some(hasPassthrough);
   const record = node as Record<string, unknown>;
   return (
@@ -60,7 +60,7 @@ function hasPassthrough(node: unknown): boolean {
   );
 }
 
-type PropDefinition = EnumeratedComponent['props'][string];
+type PropDefinition = EnumeratedComponent["props"][string];
 
 /**
  * The props a discriminated surface root's branches declare, merged into one
@@ -72,7 +72,7 @@ function branchProps(children: unknown): Record<string, PropDefinition> {
   const roots = Array.isArray(children) ? children : [children];
   if (roots.length !== 1) return {};
   const [root] = roots as Array<Record<string, unknown> | undefined>;
-  if (root?.type !== 'conditional' || !Array.isArray(root.conditions))
+  if (root?.type !== "conditional" || !Array.isArray(root.conditions))
     return {};
   const branches = (
     root.conditions as Array<{ props?: Record<string, PropDefinition> }>
@@ -82,21 +82,21 @@ function branchProps(children: unknown): Record<string, PropDefinition> {
   for (const name of names) {
     const definitions = branches.map((props) => props[name]);
     const present = definitions.filter(
-      (definition): definition is PropDefinition => definition !== undefined
+      (definition): definition is PropDefinition => definition !== undefined,
     );
     const types = [...new Set(present.map((definition) => definition.type))];
     const type =
-      types.includes('true') && types.includes('false')
+      types.includes("true") && types.includes("false")
         ? [
-            'boolean',
-            ...types.filter((each) => each !== 'true' && each !== 'false'),
-          ].join(' | ')
-        : types.join(' | ');
+            "boolean",
+            ...types.filter((each) => each !== "true" && each !== "false"),
+          ].join(" | ")
+        : types.join(" | ");
     const description = present.find(
-      (definition) => definition.description
+      (definition) => definition.description,
     )?.description;
     const documentedDefault = present.find(
-      (definition) => definition.documentedDefault
+      (definition) => definition.documentedDefault,
     )?.documentedDefault;
     merged[name] = {
       type,
@@ -113,7 +113,7 @@ function branchProps(children: unknown): Record<string, PropDefinition> {
 /** A component's shared props followed by any branch prop it does not share. */
 function withBranchProps(
   shared: Record<string, PropDefinition>,
-  children: unknown
+  children: unknown,
 ): Record<string, PropDefinition> {
   const props = { ...shared };
   for (const [name, definition] of Object.entries(branchProps(children))) {
@@ -125,14 +125,14 @@ function withBranchProps(
 /** The import statements a template declares, from every target's
  *  `extensions.<target>.imports`: the same names, from the same modules. */
 function templateImports(extensions: unknown): string[] {
-  if (!extensions || typeof extensions !== 'object') return [];
+  if (!extensions || typeof extensions !== "object") return [];
   const entries = Object.values(extensions as Record<string, unknown>)
     .flatMap((target) =>
-      target && typeof target === 'object'
+      target && typeof target === "object"
         ? ((target as { imports?: unknown }).imports ?? [])
-        : []
+        : [],
     )
-    .filter((entry): entry is string => typeof entry === 'string');
+    .filter((entry): entry is string => typeof entry === "string");
   return [...new Set(partitionImports(entries).importStatements)];
 }
 
@@ -142,7 +142,7 @@ function withResolvedTypes(
   props: Record<string, PropDefinition>,
   templatePath: string,
   imports: readonly string[],
-  resolver: DeclarationResolver
+  resolver: DeclarationResolver,
 ): Record<string, PropDefinition> {
   if (imports.length === 0) return props;
   return Object.fromEntries(
@@ -151,19 +151,19 @@ function withResolvedTypes(
         definition.type,
         templatePath,
         imports,
-        resolver
+        resolver,
       );
       return [
         name,
         resolvedType ? { ...definition, resolvedType } : definition,
       ];
-    })
+    }),
   );
 }
 
 export async function enumerateComponents(
   componentsDirectory: string,
-  importModule: ModuleImporter
+  importModule: ModuleImporter,
 ): Promise<EnumeratedComponent[]> {
   const files = readdirSync(componentsDirectory).filter(isTemplateFile).sort();
 
@@ -171,7 +171,7 @@ export async function enumerateComponents(
   const out: EnumeratedComponent[] = [];
   for (const file of files) {
     const mod = (await importModule(
-      resolve(componentsDirectory, file)
+      resolve(componentsDirectory, file),
     )) as Record<string, unknown>;
     const template = mod.default as
       | {
@@ -183,7 +183,7 @@ export async function enumerateComponents(
           rest?: { tag?: unknown };
         }
       | undefined;
-    if (!template || typeof template !== 'object') continue;
+    if (!template || typeof template !== "object") continue;
     const slots = {
       default: false,
       defaultScoped: false,
@@ -195,14 +195,14 @@ export async function enumerateComponents(
       name: template.name ?? componentNameFromFile(file),
       file,
       template: template as Template,
-      ...(typeof template.description === 'string'
+      ...(typeof template.description === "string"
         ? { description: template.description }
         : {}),
       props: withResolvedTypes(
         withBranchProps(template.props ?? {}, template.children),
         resolve(componentsDirectory, file),
         templateImports(template.extensions),
-        resolver
+        resolver,
       ),
       hasDefaultSlot: slots.default,
       ...(slots.defaultScoped ? { defaultSlotScoped: true } : {}),
@@ -211,7 +211,7 @@ export async function enumerateComponents(
         ? { scopeRequiredSlots: [...slots.scopeRequired] }
         : {}),
       ...(hasPassthrough(template.children) ? { passthrough: true } : {}),
-      ...(typeof template.rest?.tag === 'string'
+      ...(typeof template.rest?.tag === "string"
         ? { rest: { tag: template.rest.tag } }
         : {}),
     });

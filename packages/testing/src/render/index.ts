@@ -8,11 +8,11 @@ export {
   type RenderProps,
   type ScopedSlotFill,
   type SlotFill,
-} from './slots.js';
-export type { Host, HostComponent, RenderOptions } from './host.js';
-export { renderReact } from './react.js';
-export { renderVue } from './vue.js';
-export { renderSvelte } from './svelte.js';
+} from "./slots.js";
+export type { Host, HostComponent, RenderOptions } from "./host.js";
+export { renderReact } from "./react.js";
+export { renderVue } from "./vue.js";
+export { renderSvelte } from "./svelte.js";
 export {
   TARGETS,
   createRenderer,
@@ -20,4 +20,4 @@ export {
   type ComponentLoaders,
   type Renderer,
   type Target,
-} from './renderer.js';
+} from "./renderer.js";

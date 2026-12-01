@@ -3,9 +3,9 @@
 // root and re-renders with each new context, so the view's own state lasts
 // across option changes.
 
-import type { ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-import type { RenderedView, ViewContext } from './views.js';
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import type { RenderedView, ViewContext } from "./views.js";
 
 /** A React view's render function: the view's element tree for a context. */
 export type ReactViewRender = (context: ViewContext) => ReactNode;
@@ -28,10 +28,10 @@ export type ReactViewRender = (context: ViewContext) => ReactNode;
  * ```
  */
 export function reactView(
-  render: ReactViewRender
-): Required<Pick<RenderedView, 'framework' | 'mount'>> {
+  render: ReactViewRender,
+): Required<Pick<RenderedView, "framework" | "mount">> {
   return {
-    framework: 'react',
+    framework: "react",
     mount(element, context, updates) {
       const root = createRoot(element);
       root.render(render(context));

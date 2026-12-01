@@ -8,5 +8,11 @@
     "target": "ES2022"
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "application", "**/*.test.ts", "**/tests/**"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "application",
+    "**/*.test.ts",
+    "**/tests/**"
+  ]
 }

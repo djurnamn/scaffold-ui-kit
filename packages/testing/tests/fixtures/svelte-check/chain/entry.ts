@@ -1,1 +1,1 @@
-export { component } from './middle.js';
+export { component } from "./middle.js";

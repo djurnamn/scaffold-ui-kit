@@ -34,7 +34,7 @@ const FOCUSABLE =
  */
 export function closingOnPressOutside(
   inside: () => (Element | null)[],
-  close: (restoreFocus: boolean) => void
+  close: (restoreFocus: boolean) => void,
 ): () => void {
   const press = (event: PointerEvent) => {
     const target = event.target;
@@ -45,6 +45,6 @@ export function closingOnPressOutside(
     }
     close(!target.closest(FOCUSABLE));
   };
-  document.addEventListener('pointerdown', press, true);
-  return () => document.removeEventListener('pointerdown', press, true);
+  document.addEventListener("pointerdown", press, true);
+  return () => document.removeEventListener("pointerdown", press, true);
 }

@@ -30,7 +30,7 @@ const PREFIX_PATTERN = /^[a-z][a-z0-9-]*$/;
 export function scriptFailureAttribute(prefix: string): string {
   if (!PREFIX_PATTERN.test(prefix)) {
     throw new Error(
-      `The prefix "${prefix}" cannot name an attribute: use lowercase letters, digits and hyphens, starting with a letter.`
+      `The prefix "${prefix}" cannot name an attribute: use lowercase letters, digits and hyphens, starting with a letter.`,
     );
   }
   return `data-${prefix}-scripts`;
@@ -87,17 +87,17 @@ export function scriptFailureAttribute(prefix: string): string {
  * ```
  */
 export function scriptFailureBootstrapScript(
-  options: ScriptFailureBootstrapOptions
+  options: ScriptFailureBootstrapOptions,
 ): string {
   const attribute = scriptFailureAttribute(options.prefix);
   return (
-    '(function(){' +
+    "(function(){" +
     `function failed(){document.documentElement.setAttribute("${attribute}","failed")}` +
     'addEventListener("error",function(event){var target=event.target;' +
     'if(!target||typeof target.tagName!=="string")return;' +
     'if(target.tagName==="SCRIPT"||target.tagName==="LINK"&&' +
     '(target.rel==="modulepreload"||target.rel==="preload"&&target.as==="script"))failed()},true);' +
     'addEventListener("unhandledrejection",function(event){var reason=event.reason;' +
-    'if(reason instanceof TypeError&&/module/i.test(reason.message))failed()})})();'
+    "if(reason instanceof TypeError&&/module/i.test(reason.message))failed()})})();"
   );
 }

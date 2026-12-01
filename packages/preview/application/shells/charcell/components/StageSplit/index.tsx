@@ -18,15 +18,15 @@
 // hidden and out of the split's panels, and the whole split is hidden while
 // no view shows, so the panes keep their place in the tree, and their frames,
 // whichever views open and close.
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, type ReactNode } from "react";
 import {
   SplitterDriver,
   SplitterHandle,
   SplitterHandleRow,
   SplitterPanel,
   SplitterVisual,
-} from 'charcell/react/unlinked';
-import './index.css';
+} from "charcell/react/unlinked";
+import "./index.css";
 
 /** The fewest rows the scenario and events rows keep: a ring and one row inside. */
 const LEAST_ROWS = 3;
@@ -36,7 +36,7 @@ const EVENTS_ROWS = 8;
 
 /** One of the stage's rows, as the split holds it. */
 export interface StageRow {
-  id: 'scenario' | 'grid' | 'events';
+  id: "scenario" | "grid" | "events";
   content: ReactNode;
   shown: boolean;
   /** The row's heading and controls, on the row above it; the scenario row
@@ -49,16 +49,16 @@ export interface StageRow {
 
 export function StageSplit({ rows }: { rows: StageRow[] }) {
   const shown = rows.filter((row) => row.shown);
-  const key = shown.map((row) => row.id).join(',');
+  const key = shown.map((row) => row.id).join(",");
   // The panels follow which rows show, and nothing else.
   const panels = useMemo(() => {
-    const ids = key === '' ? [] : key.split(',');
+    const ids = key === "" ? [] : key.split(",");
     return ids.map((id) =>
       ids.length === 1
         ? { id }
-        : id === 'scenario'
-          ? { id, minimumCells: LEAST_ROWS, defaultCells: 'content' as const }
-          : id === 'events'
+        : id === "scenario"
+          ? { id, minimumCells: LEAST_ROWS, defaultCells: "content" as const }
+          : id === "events"
             ? { id, minimumCells: LEAST_ROWS, defaultCells: EVENTS_ROWS }
             : { id },
     );
@@ -73,19 +73,25 @@ export function StageSplit({ rows }: { rows: StageRow[] }) {
               const above = index > 0 ? shown[index - 1] : undefined;
               // The grid stays in the tree while hidden, in the same place,
               // so its panes keep their frames; another row leaves.
-              if (!row.shown && row.id !== 'grid') return null;
+              if (!row.shown && row.id !== "grid") return null;
               return (
                 <Fragment key={row.id}>
                   {above && (
                     <SplitterHandle
                       label={row.label ?? `resize ${above.id} and ${row.id}`}
-                      {...api.getResizeTriggerProps({ id: `${above.id}:${row.id}` })}
+                      {...api.getResizeTriggerProps({
+                        id: `${above.id}:${row.id}`,
+                      })}
                     />
                   )}
                   {row.shown && row.heading !== undefined && (
                     <SplitterHandleRow start={row.heading} end={row.controls} />
                   )}
-                  <SplitterPanel {...(row.shown ? api.getPanelProps({ id: row.id }) : { hidden: true })}>
+                  <SplitterPanel
+                    {...(row.shown
+                      ? api.getPanelProps({ id: row.id })
+                      : { hidden: true })}
+                  >
                     {row.content}
                   </SplitterPanel>
                 </Fragment>

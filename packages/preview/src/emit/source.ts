@@ -8,22 +8,22 @@ import {
   reactFill,
   reactProps,
   styleProperties,
-} from '../lib/react-spelling.js';
-import { singleJsxRoot } from '../lib/jsx-roots.js';
+} from "../lib/react-spelling.js";
+import { singleJsxRoot } from "../lib/jsx-roots.js";
 import {
   hasFragileWhitespace,
   svelteText,
   vueJunction,
   vueSourceText,
-} from './common.js';
-import { collectParts, collectSlotComponents } from '../lib/slot-fill.js';
+} from "./common.js";
+import { collectParts, collectSlotComponents } from "../lib/slot-fill.js";
 import type {
   JsonValue,
   PartFill,
   SlotFill,
   StoryAround,
   Target,
-} from '../lib/types.js';
+} from "../lib/types.js";
 
 /**
  * A two-way prop the story gives, which the printed source binds to state of
@@ -77,7 +77,7 @@ export interface SourceStory {
   /** The mode the kit builds its Svelte target in, which the state a bound
    *  prop is held in follows: `$state` in runes mode, a plain `let` in
    *  legacy mode (the default). */
-  svelteMode?: 'legacy' | 'runes';
+  svelteMode?: "legacy" | "runes";
   /** How React spells the HTML attributes it renames (`tabindex` as
    *  `tabIndex`), by their HTML names. A story spells a component's
    *  attributes as HTML does; React's source takes `class` as `className`,
@@ -92,7 +92,7 @@ export interface SourceStory {
   exportedTypes?: ReadonlyMap<string, string>;
 }
 
-const INDENT = '  ';
+const INDENT = "  ";
 /** An opening tag longer than this puts each attribute on its own line. */
 const MAXIMUM_WIDTH = 80;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
@@ -101,35 +101,36 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
  *  other control character inside one is a syntax error, and U+2028/U+2029
  *  read as line breaks in some parsers. */
 const STRING_ESCAPES: Record<string, string> = {
-  '\\': '\\\\',
+  "\\": "\\\\",
   "'": "\\'",
-  '\n': '\\n',
-  '\r': '\\r',
-  '\t': '\\t',
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
 };
 
 function stringLiteral(value: string): string {
   const escaped = value.replace(
+    // eslint-disable-next-line no-control-regex -- the range is the point: the control characters a string literal escapes
     /[\\'\u0000-\u001f\u2028\u2029]/g,
     (character) =>
       STRING_ESCAPES[character] ??
-      `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`
+      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
   return `'${escaped}'`;
 }
 
 /** A JavaScript expression for a JSON value, with single-quoted strings. */
 function expression(value: JsonValue): string {
-  if (value === undefined) return 'undefined';
-  if (value === null) return 'null';
-  if (typeof value === 'string') return stringLiteral(value);
-  if (Array.isArray(value)) return `[${value.map(expression).join(', ')}]`;
-  if (typeof value === 'object') {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  if (typeof value === "string") return stringLiteral(value);
+  if (Array.isArray(value)) return `[${value.map(expression).join(", ")}]`;
+  if (typeof value === "object") {
     const entries = Object.entries(value).map(
       ([key, entry]) =>
-        `${IDENTIFIER.test(key) ? key : expression(key)}: ${expression(entry)}`
+        `${IDENTIFIER.test(key) ? key : expression(key)}: ${expression(entry)}`,
     );
-    return entries.length ? `{ ${entries.join(', ')} }` : '{}';
+    return entries.length ? `{ ${entries.join(", ")} }` : "{}";
   }
   return String(value);
 }
@@ -146,9 +147,9 @@ const MINIMUM_VALUE_WIDTH = 40;
  */
 function wrappedExpression(value: JsonValue, width: number): string {
   const single = expression(value);
-  if (single.length <= width || typeof value !== 'object' || value === null)
+  if (single.length <= width || typeof value !== "object" || value === null)
     return single;
-  const [open, close] = Array.isArray(value) ? ['[', ']'] : ['{', '}'];
+  const [open, close] = Array.isArray(value) ? ["[", "]"] : ["{", "}"];
   const inner = Math.max(width - INDENT.length, MINIMUM_VALUE_WIDTH);
   if (
     Array.isArray(value) &&
@@ -156,8 +157,8 @@ function wrappedExpression(value: JsonValue, width: number): string {
     value.every(
       (element) =>
         element === null ||
-        typeof element === 'number' ||
-        typeof element === 'boolean'
+        typeof element === "number" ||
+        typeof element === "boolean",
     )
   ) {
     const lines: string[] = [];
@@ -167,7 +168,7 @@ function wrappedExpression(value: JsonValue, width: number): string {
         lines[last] += ` ${element}`;
       else lines.push(element);
     }
-    return [open, ...lines.map((line) => `${INDENT}${line}`), close].join('\n');
+    return [open, ...lines.map((line) => `${INDENT}${line}`), close].join("\n");
   }
   const items = Array.isArray(value)
     ? value.map((element) => wrappedExpression(element, inner))
@@ -177,9 +178,9 @@ function wrappedExpression(value: JsonValue, width: number): string {
       });
   if (items.length === 0) return single;
   const body = items.map(
-    (item) => `${INDENT}${item.replace(/\n/g, `\n${INDENT}`)},`
+    (item) => `${INDENT}${item.replace(/\n/g, `\n${INDENT}`)},`,
   );
-  return [open, ...body, close].join('\n');
+  return [open, ...body, close].join("\n");
 }
 
 /**
@@ -190,7 +191,7 @@ function wrappedExpression(value: JsonValue, width: number): string {
 function valueWidth(attributeHead: string, depth: number): number {
   return Math.max(
     MAXIMUM_WIDTH - INDENT.length * (depth + 1) - attributeHead.length - 1,
-    MINIMUM_VALUE_WIDTH
+    MINIMUM_VALUE_WIDTH,
   );
 }
 
@@ -213,7 +214,7 @@ interface Dialect {
     name: string,
     value: JsonValue,
     html: boolean,
-    depth: number
+    depth: number,
   ): string;
   text(value: string): string;
   /** The line before a junction, given the content joined onto it, changed
@@ -223,9 +224,9 @@ interface Dialect {
   namedSlot(
     slot: string,
     fill: SlotFill,
-    depth: number
+    depth: number,
   ): { attributes?: string[]; lines?: string[] };
-  raw(fill: Extract<SlotFill, { kind: 'raw' }>): string;
+  raw(fill: Extract<SlotFill, { kind: "raw" }>): string;
   /** A call to a part, as lines at `depth`. */
   part(fill: PartFill, depth: number): string[];
 }
@@ -235,11 +236,11 @@ function attributeList(
   props: Record<string, JsonValue> | undefined,
   html: boolean,
   depth: number,
-  bound: ReadonlyMap<string, string[]> = new Map()
+  bound: ReadonlyMap<string, string[]> = new Map(),
 ): string[] {
   return Object.entries(props ?? {}).flatMap(
     ([name, value]) =>
-      bound.get(name) ?? [dialect.attribute(name, value, html, depth)]
+      bound.get(name) ?? [dialect.attribute(name, value, html, depth)],
   );
 }
 
@@ -250,11 +251,11 @@ function openTag(
   pad: string,
   name: string,
   attributes: string[],
-  selfClosing: boolean
+  selfClosing: boolean,
 ): string[] {
-  const close = selfClosing ? ' />' : '>';
-  const spansLines = attributes.some((attribute) => attribute.includes('\n'));
-  const single = `${pad}<${name}${attributes.length ? ` ${attributes.join(' ')}` : ''}${close}`;
+  const close = selfClosing ? " />" : ">";
+  const spansLines = attributes.some((attribute) => attribute.includes("\n"));
+  const single = `${pad}<${name}${attributes.length ? ` ${attributes.join(" ")}` : ""}${close}`;
   if (
     !spansLines &&
     (single.length <= MAXIMUM_WIDTH || attributes.length === 0)
@@ -263,9 +264,9 @@ function openTag(
   return [
     `${pad}<${name}`,
     ...attributes.flatMap((attribute) =>
-      attribute.split('\n').map((line) => `${pad}${INDENT}${line}`)
+      attribute.split("\n").map((line) => `${pad}${INDENT}${line}`),
     ),
-    `${pad}${selfClosing ? '/>' : '>'}`,
+    `${pad}${selfClosing ? "/>" : ">"}`,
   ];
 }
 
@@ -273,34 +274,34 @@ function openTag(
 function fillLines(dialect: Dialect, fill: SlotFill, depth: number): string[] {
   const pad = INDENT.repeat(depth);
   switch (fill.kind) {
-    case 'text':
+    case "text":
       return [`${pad}${dialect.text(fill.value)}`];
-    case 'raw':
+    case "raw":
       return [`${pad}${dialect.raw(fill)}`];
-    case 'part':
+    case "part":
       return dialect.part(fill, depth);
-    case 'scoped':
+    case "scoped":
       // Scoped content belongs to a named slot; nested elsewhere it renders nothing.
       return [];
-    case 'fragment':
+    case "fragment":
       return fragmentLines(dialect, fill, depth);
-    case 'html':
+    case "html":
       return elementLines(
         dialect,
         fill.tag,
         attributeList(dialect, fill.props, true, depth),
         fill.children,
         {},
-        depth
+        depth,
       );
-    case 'element':
+    case "element":
       return elementLines(
         dialect,
         fill.component,
         attributeList(dialect, fill.props, false, depth),
         fill.children,
         fill.slots ?? {},
-        depth
+        depth,
       );
   }
 }
@@ -308,9 +309,9 @@ function fillLines(dialect: Dialect, fill: SlotFill, depth: number): string[] {
 /** A fragment's children, those of a fragment inside it in its place, and
  *  empty text and scoped content, which renders nothing there, left out. */
 function flattenedChildren(fill: SlotFill): SlotFill[] {
-  if (fill.kind === 'fragment') return fill.children.flatMap(flattenedChildren);
-  if (fill.kind === 'scoped') return [];
-  return fill.kind === 'text' && fill.value === '' ? [] : [fill];
+  if (fill.kind === "fragment") return fill.children.flatMap(flattenedChildren);
+  if (fill.kind === "scoped") return [];
+  return fill.kind === "text" && fill.value === "" ? [] : [fill];
 }
 
 /** Whether a sibling starts (`'start'`) or ends (`'end'`) with whitespace:
@@ -318,16 +319,16 @@ function flattenedChildren(fill: SlotFill): SlotFill[] {
 function edgeSpace(
   dialect: Dialect,
   fill: SlotFill,
-  edge: 'start' | 'end'
+  edge: "start" | "end",
 ): boolean {
   const content =
-    fill.kind === 'text'
+    fill.kind === "text"
       ? fill.value
-      : fill.kind === 'raw'
+      : fill.kind === "raw"
         ? dialect.raw(fill)
         : undefined;
   if (content === undefined) return false;
-  return edge === 'start' ? /^\s/.test(content) : /\s$/.test(content);
+  return edge === "start" ? /^\s/.test(content) : /\s$/.test(content);
 }
 
 /**
@@ -344,7 +345,7 @@ function edgeSpace(
 function fragmentLines(
   dialect: Dialect,
   fill: SlotFill,
-  depth: number
+  depth: number,
 ): string[] {
   const pad = INDENT.repeat(depth);
   const children = flattenedChildren(fill);
@@ -359,31 +360,31 @@ function fragmentLines(
     // text or raw content beside anything in Vue and Svelte, two elements
     // or components in Svelte alone, and two texts in React.
     const flowing = (sibling: SlotFill): boolean =>
-      sibling.kind === 'text' || sibling.kind === 'raw';
+      sibling.kind === "text" || sibling.kind === "raw";
     if (
       previous !== undefined &&
       !glue &&
-      !edgeSpace(dialect, previous, 'end') &&
-      !edgeSpace(dialect, child, 'start') &&
+      !edgeSpace(dialect, previous, "end") &&
+      !edgeSpace(dialect, child, "start") &&
       (dialect.lineBreakIsSpace
         ? flowing(previous) || flowing(child) || dialect.elementBreakIsSpace
-        : previous.kind === 'text' && child.kind === 'text')
+        : previous.kind === "text" && child.kind === "text")
     )
       glue = true;
     let childLines: string[];
-    if (child.kind === 'text') {
+    if (child.kind === "text") {
       const before = previous !== undefined && /^\s/.test(child.value);
       const after = next !== undefined && /\s$/.test(child.value);
       const trimmed = child.value.slice(
         before ? child.value.length - child.value.trimStart().length : 0,
-        after ? child.value.trimEnd().length : child.value.length
+        after ? child.value.trimEnd().length : child.value.length,
       );
-      if (trimmed === '' && (before || after)) {
+      if (trimmed === "" && (before || after)) {
         // Whitespace alone between siblings; at an edge, Vue and Svelte
         // drop it as they do whitespace at an element's edge.
         if (!dialect.lineBreakIsSpace) childLines = [`${pad}{' '}`];
         else if (previous !== undefined && next !== undefined) {
-          childLines = [' '];
+          childLines = [" "];
           glue = true;
           glueNext = true;
         } else childLines = [];
@@ -392,13 +393,13 @@ function fragmentLines(
       } else {
         const space = "{' '}";
         childLines = [
-          `${pad}${before ? space : ''}${dialect.text(trimmed)}${after ? space : ''}`,
+          `${pad}${before ? space : ""}${dialect.text(trimmed)}${after ? space : ""}`,
         ];
       }
     } else childLines = fillLines(dialect, child, depth);
     if (childLines.length === 0) return;
     if (glue && lines.length > 0) {
-      const first = childLines[0] === ' ' ? ' ' : childLines[0].trimStart();
+      const first = childLines[0] === " " ? " " : childLines[0].trimStart();
       const last = dialect.junction(lines.pop()!, first);
       lines.push(`${last}${first}`, ...childLines.slice(1));
     } else lines.push(...childLines);
@@ -413,17 +414,17 @@ function elementLines(
   attributes: string[],
   children: SlotFill | undefined,
   named: Record<string, SlotFill>,
-  depth: number
+  depth: number,
 ): string[] {
   const pad = INDENT.repeat(depth);
   const allAttributes = [...attributes];
   const namedLines: string[] = [];
   // Scoped content for the default slot is printed as a scoped slot is: the
   // function child, `#default`, the `children` snippet.
-  const scopedChildren = children?.kind === 'scoped' ? children : undefined;
+  const scopedChildren = children?.kind === "scoped" ? children : undefined;
   const slotEntries: Array<[string, SlotFill]> = [
     ...(scopedChildren
-      ? [['default', scopedChildren] as [string, SlotFill]]
+      ? [["default", scopedChildren] as [string, SlotFill]]
       : []),
     ...Object.entries(named),
   ];
@@ -441,7 +442,7 @@ function elementLines(
   if (
     content.length === 1 &&
     namedLines.length === 0 &&
-    children?.kind === 'text' &&
+    children?.kind === "text" &&
     open.length === 1
   ) {
     const line = `${open[0]}${content[0].trim()}</${name}>`;
@@ -454,12 +455,12 @@ const react: Dialect = {
   lineBreakIsSpace: false,
   elementBreakIsSpace: false,
   attribute(name, value, html, depth) {
-    const key = html && name === 'class' ? 'className' : name;
-    if (html && name === 'style' && typeof value === 'string')
+    const key = html && name === "class" ? "className" : name;
+    if (html && name === "style" && typeof value === "string")
       return `style={${styleObject(value)}}`;
     if (value === true) return key;
     // A quoted JSX attribute reads `&` as a character reference.
-    if (typeof value === 'string' && !/["\n&]/.test(value))
+    if (typeof value === "string" && !/["\n&]/.test(value))
       return `${key}="${value}"`;
     return `${key}={${wrappedExpression(value, valueWidth(`${key}={`, depth))}}`;
   },
@@ -471,28 +472,28 @@ const react: Dialect = {
       : value,
   junction: (line) => line,
   namedSlot(slot, fill, depth) {
-    if (fill.kind === 'scoped') {
+    if (fill.kind === "scoped") {
       if (!fill.react) return {};
       const head =
-        fill.reactScope === 'positional'
-          ? `(${fill.parameters.join(', ')})`
-          : `({ ${fill.parameters.join(', ')} })`;
+        fill.reactScope === "positional"
+          ? `(${fill.parameters.join(", ")})`
+          : `({ ${fill.parameters.join(", ")} })`;
       // Sibling roots or text are no arrow body until a fragment holds them.
       const content = singleJsxRoot(fill.react);
-      const body = content.includes('\n') ? `(${content})` : content;
+      const body = content.includes("\n") ? `(${content})` : content;
       // A render function named `children` reads as the element's child.
-      if (fill.slot.react === 'children')
+      if (fill.slot.react === "children")
         return { lines: [`${INDENT.repeat(depth)}{${head} => ${body}}`] };
       return { attributes: [`${fill.slot.react}={${head} => ${body}}`] };
     }
-    if (fill.kind === 'text')
+    if (fill.kind === "text")
       return { attributes: [react.attribute(slot, fill.value, false, depth)] };
     // A raw body in a React prop: sibling roots, or text, are one expression
     // in a fragment.
-    if (fill.kind === 'raw') {
-      if (fill.react.trim() === '') return {};
+    if (fill.kind === "raw") {
+      if (fill.react.trim() === "") return {};
       const content = singleJsxRoot(fill.react);
-      const body = content.includes('\n') ? `(${content})` : content;
+      const body = content.includes("\n") ? `(${content})` : content;
       return { attributes: [`${slot}={${body}}`] };
     }
     // Content in a React prop: text alone is a string, one line stays on the
@@ -501,7 +502,7 @@ const react: Dialect = {
     // anything, are held in a fragment.
     const flattened = flattenedChildren(fill);
     if (flattened.length === 0) return {};
-    if (flattened.length === 1 && flattened[0].kind === 'text')
+    if (flattened.length === 1 && flattened[0].kind === "text")
       return {
         attributes: [react.attribute(slot, flattened[0].value, false, depth)],
       };
@@ -516,12 +517,12 @@ const react: Dialect = {
         ],
       };
     const block = siblings
-      ? ['<>', ...lines.map((line) => `${INDENT}${line}`), '</>']
+      ? ["<>", ...lines.map((line) => `${INDENT}${line}`), "</>"]
       : lines;
     return {
       attributes: [
-        [`${slot}={`, ...block.map((line) => `${INDENT}${line}`), '}'].join(
-          '\n'
+        [`${slot}={`, ...block.map((line) => `${INDENT}${line}`), "}"].join(
+          "\n",
         ),
       ],
     };
@@ -535,20 +536,20 @@ const vue: Dialect = {
   elementBreakIsSpace: false,
   attribute(name, value, _html, depth) {
     if (value === true) return name;
-    if (typeof value === 'string' && !/["\n]/.test(value))
+    if (typeof value === "string" && !/["\n]/.test(value))
       return `${name}="${value}"`;
-    return `:${name}="${wrappedExpression(value, valueWidth(`:${name}="`, depth)).replace(/"/g, '&quot;')}"`;
+    return `:${name}="${wrappedExpression(value, valueWidth(`:${name}="`, depth)).replace(/"/g, "&quot;")}"`;
   },
   text: vueSourceText,
   // A `{` before content starting with one would open an interpolation.
   junction: vueJunction,
   namedSlot(slot, fill, depth) {
     const pad = INDENT.repeat(depth);
-    if (fill.kind === 'scoped') {
+    if (fill.kind === "scoped") {
       return fill.vue
         ? {
             lines: [
-              `${pad}<template #${fill.slot.vue}="{ ${fill.parameters.join(', ')} }">`,
+              `${pad}<template #${fill.slot.vue}="{ ${fill.parameters.join(", ")} }">`,
               `${pad}${INDENT}${fill.vue}`,
               `${pad}</template>`,
             ],
@@ -572,7 +573,7 @@ const svelte: Dialect = {
   elementBreakIsSpace: true,
   attribute(name, value, _html, depth) {
     if (value === true) return name;
-    if (typeof value === 'string' && !/["\n{}]/.test(value))
+    if (typeof value === "string" && !/["\n{}]/.test(value))
       return `${name}="${value}"`;
     return `${name}={${wrappedExpression(value, valueWidth(`${name}={`, depth))}}`;
   },
@@ -580,11 +581,11 @@ const svelte: Dialect = {
   junction: (line) => line,
   namedSlot(slot, fill, depth) {
     const pad = INDENT.repeat(depth);
-    if (fill.kind === 'scoped') {
+    if (fill.kind === "scoped") {
       return fill.svelte
         ? {
             lines: [
-              `${pad}{#snippet ${fill.slot.svelte}({ ${fill.parameters.join(', ')} })}`,
+              `${pad}{#snippet ${fill.slot.svelte}({ ${fill.parameters.join(", ")} })}`,
               `${pad}${INDENT}${fill.svelte}`,
               `${pad}{/snippet}`,
             ],
@@ -609,7 +610,7 @@ const svelte: Dialect = {
 function componentCall(
   dialect: Dialect,
   fill: PartFill,
-  depth: number
+  depth: number,
 ): string[] {
   return elementLines(
     dialect,
@@ -617,7 +618,7 @@ function componentCall(
     attributeList(dialect, fill.props, false, depth),
     undefined,
     {},
-    depth
+    depth,
   );
 }
 
@@ -646,7 +647,7 @@ function besideLines(
   dialect: Dialect,
   story: SourceStory,
   component: string[],
-  depth: number
+  depth: number,
 ): string[] {
   const { before, after } = story.around ?? {};
   return [
@@ -659,14 +660,14 @@ function besideLines(
 /** A part's destructured props with their type: each parameter's own, or `any`. */
 function typedParameters(part: PartFill): string {
   const types = part.parameters.map(
-    (name) => `${name}: ${part.parameterTypes?.[name] ?? 'any'}`
+    (name) => `${name}: ${part.parameterTypes?.[name] ?? "any"}`,
   );
-  return `{ ${part.parameters.join(', ')} }: { ${types.join('; ')} }`;
+  return `{ ${part.parameters.join(", ")} }: { ${types.join("; ")} }`;
 }
 
 /** A body's lines at `depth`, each of its own lines indented. */
 function bodyLines(body: string, depth: number): string[] {
-  return body.split('\n').map((line) => `${INDENT.repeat(depth)}${line}`);
+  return body.split("\n").map((line) => `${INDENT.repeat(depth)}${line}`);
 }
 
 /** `import { A, B as C, type D } from 'module';` lines, one per module, in
@@ -676,7 +677,7 @@ function bodyLines(body: string, depth: number): string[] {
 function importLines(
   story: SourceStory,
   only?: Set<string>,
-  types: readonly string[] = []
+  types: readonly string[] = [],
 ): string[] {
   const byModule = new Map<string, { names: string[]; types: string[] }>();
   const entry = (module: string) => {
@@ -687,7 +688,7 @@ function importLines(
   for (const [local, { module, exported }] of story.imports) {
     if (only && !only.has(local)) continue;
     entry(module).names.push(
-      exported === local ? local : `${exported} as ${local}`
+      exported === local ? local : `${exported} as ${local}`,
     );
   }
   for (const type of types) {
@@ -696,8 +697,8 @@ function importLines(
   }
   return [...byModule].map(([module, { names, types: typeNames }]) =>
     names.length === 0
-      ? `import type { ${typeNames.join(', ')} } from '${module}';`
-      : `import { ${[...names, ...typeNames.map((type) => `type ${type}`)].join(', ')} } from '${module}';`
+      ? `import type { ${typeNames.join(", ")} } from '${module}';`
+      : `import { ${[...names, ...typeNames.map((type) => `type ${type}`)].join(", ")} } from '${module}';`,
   );
 }
 
@@ -713,25 +714,25 @@ const BUILT_IN_TYPE_WORDS =
  */
 function writableTypeNames(
   type: string,
-  exported: ReadonlyMap<string, string> = new Map()
+  exported: ReadonlyMap<string, string> = new Map(),
 ): string[] | undefined {
   const names: string[] = [];
   const rest = type
-    .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, '')
-    .replace(BUILT_IN_TYPE_WORDS, '')
+    .replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, "")
+    .replace(BUILT_IN_TYPE_WORDS, "")
     .replace(/[A-Za-z_$][\w$]*/g, (name) => {
       if (!exported.has(name)) return name;
       if (!names.includes(name)) names.push(name);
-      return '';
+      return "";
     })
-    .replace(/-?\d+(?:\.\d+)?/g, '');
+    .replace(/-?\d+(?:\.\d+)?/g, "");
   return /^[\s|&()[\]<>,]*$/.test(rest) ? names : undefined;
 }
 
 /** The type a JSON value is inferred as where state starts from it, when it
  *  is a primitive's: `boolean`, `number` or `string`. */
 function inferredType(value: JsonValue): string | undefined {
-  return ['boolean', 'number', 'string'].includes(typeof value)
+  return ["boolean", "number", "string"].includes(typeof value)
     ? typeof value
     : undefined;
 }
@@ -750,7 +751,7 @@ function stateType(
   binding: SourceBinding,
   value: JsonValue,
   propsType: (prop: string) => string,
-  exportedTypes?: ReadonlyMap<string, string>
+  exportedTypes?: ReadonlyMap<string, string>,
 ): { type?: string; propsLookup?: boolean; typeImports?: string[] } {
   const declared = binding.declaredType?.trim();
   const inferred = inferredType(value);
@@ -785,7 +786,7 @@ function printedStory(story: SourceStory, target: Target): SourceStory {
   // A name the story imports as a component is a value, never a type.
   const exportedTypes = story.exportedTypes
     ? new Map(
-        [...story.exportedTypes].filter(([name]) => !story.imports.has(name))
+        [...story.exportedTypes].filter(([name]) => !story.imports.has(name)),
       )
     : undefined;
   return { ...story, props, ...(exportedTypes ? { exportedTypes } : {}) };
@@ -798,9 +799,9 @@ function boundOf(story: SourceStory, target: Target): SourceBinding[] {
     (binding) =>
       binding.prop in story.props &&
       IDENTIFIER.test(binding.prop) &&
-      (target !== 'react' ||
+      (target !== "react" ||
         (binding.changeProp !== undefined &&
-          IDENTIFIER.test(binding.changeProp)))
+          IDENTIFIER.test(binding.changeProp))),
   );
 }
 
@@ -812,7 +813,7 @@ function setterName(name: string): string {
 /** The story as a React component module, the attributes it gives a
  *  component spelled as React takes them (see `reactAttributeNames`). */
 export function reactSource(given: SourceStory): string {
-  const printed = printedStory(given, 'react');
+  const printed = printedStory(given, "react");
   const names = printed.reactAttributeNames ?? {};
   const declares = (component: string, name: string): boolean =>
     printed.imports.get(component)?.declaredAttributes?.includes(name) === true;
@@ -821,14 +822,14 @@ export function reactSource(given: SourceStory): string {
     props: reactProps(
       printed.props,
       (name) => declares(printed.component, name),
-      names
+      names,
     ) as Record<string, JsonValue>,
     children: reactFill(printed.children, declares, names),
     named: Object.fromEntries(
       Object.entries(printed.named).map(([slot, fill]) => [
         slot,
         reactFill(fill, declares, names),
-      ])
+      ]),
     ),
     ...(printed.around
       ? {
@@ -844,7 +845,7 @@ export function reactSource(given: SourceStory): string {
       : {}),
   };
   // A bound prop's state, and its value and setter passed to the component.
-  const bindings = boundOf(story, 'react');
+  const bindings = boundOf(story, "react");
   let propsLookup = false;
   const typeImports = new Set<string>();
   const states = bindings.map((binding) => {
@@ -857,11 +858,11 @@ export function reactSource(given: SourceStory): string {
       binding,
       value,
       (prop) => `ComponentProps<typeof ${story.component}>['${prop}']`,
-      story.exportedTypes
+      story.exportedTypes,
     );
     propsLookup ||= looked === true;
     for (const name of named ?? []) typeImports.add(name);
-    return `${INDENT}const [${binding.prop}, ${setterName(binding.prop)}] = useState${type ? `<${type}>` : ''}(${expression(value)});`;
+    return `${INDENT}const [${binding.prop}, ${setterName(binding.prop)}] = useState${type ? `<${type}>` : ""}(${expression(value)});`;
   });
   const bound = new Map(
     bindings.map((binding) => [
@@ -870,7 +871,7 @@ export function reactSource(given: SourceStory): string {
         `${binding.prop}={${binding.prop}}`,
         `${binding.changeProp}={${setterName(binding.prop)}}`,
       ],
-    ])
+    ]),
   );
   // Content beside the component is returned in a fragment with it.
   const beside = hasAround(story);
@@ -881,7 +882,7 @@ export function reactSource(given: SourceStory): string {
     attributeList(react, story.props, false, depth, bound),
     story.children,
     story.named,
-    depth
+    depth,
   );
   const pad = INDENT.repeat(2);
   const body = beside
@@ -897,31 +898,31 @@ export function reactSource(given: SourceStory): string {
     `${INDENT}return (`,
     ...bodyLines(singleJsxRoot(part.react), 2),
     `${INDENT});`,
-    '}',
-    '',
+    "}",
+    "",
   ]);
   return [
     ...(states.length
       ? [
-          `import { useState${propsLookup ? ', type ComponentProps' : ''} } from 'react';`,
+          `import { useState${propsLookup ? ", type ComponentProps" : ""} } from 'react';`,
         ]
       : []),
     ...importLines(story, undefined, [...typeImports]),
-    '',
+    "",
     ...parts,
     `export function ${story.component}Example() {`,
-    ...(states.length ? [...states, ''] : []),
+    ...(states.length ? [...states, ""] : []),
     ...returned,
-    '}',
-    '',
-  ].join('\n');
+    "}",
+    "",
+  ].join("\n");
 }
 
 /** The story as a Vue single-file component. */
 export function vueSource(given: SourceStory): string {
-  const story = printedStory(given, 'vue');
+  const story = printedStory(given, "vue");
   // A bound prop's ref, bound with `v-model`.
-  const bindings = boundOf(story, 'vue');
+  const bindings = boundOf(story, "vue");
   const typeImports = new Set<string>();
   const states = bindings.map((binding) => {
     const value = story.props[binding.prop];
@@ -929,10 +930,10 @@ export function vueSource(given: SourceStory): string {
       binding,
       value,
       (prop) => `InstanceType<typeof ${story.component}>['$props']['${prop}']`,
-      story.exportedTypes
+      story.exportedTypes,
     );
     for (const name of named ?? []) typeImports.add(name);
-    return `const ${binding.prop} = ref${type ? `<${type}>` : ''}(${expression(value)});`;
+    return `const ${binding.prop} = ref${type ? `<${type}>` : ""}(${expression(value)});`;
   });
   const bound = new Map(
     bindings.map((binding) => [
@@ -942,7 +943,7 @@ export function vueSource(given: SourceStory): string {
           ? `v-model="${binding.prop}"`
           : `v-model:${binding.prop}="${binding.prop}"`,
       ],
-    ])
+    ]),
   );
   const body = besideLines(
     vue,
@@ -953,9 +954,9 @@ export function vueSource(given: SourceStory): string {
       attributeList(vue, story.props, false, 1, bound),
       story.children,
       story.named,
-      1
+      1,
     ),
-    1
+    1,
   );
   // A part is a single-file component of its own, printed after the story's
   // under a comment naming its file; each imports what it uses.
@@ -973,38 +974,38 @@ export function vueSource(given: SourceStory): string {
     ...(states.length ? ["import { ref } from 'vue';"] : []),
     ...importLines(story, used, [...typeImports]),
     ...parts.map((part) => `import ${part.name} from './${part.name}.vue';`),
-    ...(states.length ? ['', ...states] : []),
-    '</script>',
-    '',
-    '<template>',
+    ...(states.length ? ["", ...states] : []),
+    "</script>",
+    "",
+    "<template>",
     ...body,
-    '</template>',
-    '',
+    "</template>",
+    "",
     ...parts.flatMap((part) => [
       `<!-- ${part.name}.vue -->`,
       '<script setup lang="ts">',
       ...importLines(story, new Set(part.imports)),
-      ...(part.imports?.length ? [''] : []),
+      ...(part.imports?.length ? [""] : []),
       part.parameterTypes
-        ? `defineProps<{ ${part.parameters.map((name) => `${name}: ${part.parameterTypes?.[name] ?? 'any'}`).join('; ')} }>();`
-        : `defineProps([${part.parameters.map((name) => stringLiteral(name)).join(', ')}]);`,
-      '</script>',
-      '',
-      '<template>',
+        ? `defineProps<{ ${part.parameters.map((name) => `${name}: ${part.parameterTypes?.[name] ?? "any"}`).join("; ")} }>();`
+        : `defineProps([${part.parameters.map((name) => stringLiteral(name)).join(", ")}]);`,
+      "</script>",
+      "",
+      "<template>",
       ...bodyLines(part.vue, 1),
-      '</template>',
-      '',
+      "</template>",
+      "",
     ]),
-  ].join('\n');
+  ].join("\n");
 }
 
 /** The story as a Svelte component. */
 export function svelteSource(given: SourceStory): string {
-  const story = printedStory(given, 'svelte');
+  const story = printedStory(given, "svelte");
   // A bound prop's state, bound with `bind:`: `$state` in runes mode, a plain
   // `let` in legacy mode.
-  const bindings = boundOf(story, 'svelte');
-  const runes = story.svelteMode === 'runes';
+  const bindings = boundOf(story, "svelte");
+  const runes = story.svelteMode === "runes";
   let propsLookup = false;
   const typeImports = new Set<string>();
   const states = bindings.map((binding) => {
@@ -1017,16 +1018,16 @@ export function svelteSource(given: SourceStory): string {
       binding,
       value,
       (prop) => `ComponentProps<typeof ${story.component}>['${prop}']`,
-      story.exportedTypes
+      story.exportedTypes,
     );
     propsLookup ||= looked === true;
     for (const name of named ?? []) typeImports.add(name);
     return runes
-      ? `${INDENT}let ${binding.prop} = $state${type ? `<${type}>` : ''}(${expression(value)});`
-      : `${INDENT}let ${binding.prop}${type ? `: ${type}` : ''} = ${expression(value)};`;
+      ? `${INDENT}let ${binding.prop} = $state${type ? `<${type}>` : ""}(${expression(value)});`
+      : `${INDENT}let ${binding.prop}${type ? `: ${type}` : ""} = ${expression(value)};`;
   });
   const bound = new Map(
-    bindings.map((binding) => [binding.prop, [`bind:${binding.prop}`]])
+    bindings.map((binding) => [binding.prop, [`bind:${binding.prop}`]]),
   );
   const body = besideLines(
     svelte,
@@ -1037,16 +1038,16 @@ export function svelteSource(given: SourceStory): string {
       attributeList(svelte, story.props, false, 0, bound),
       story.children,
       story.named,
-      0
+      0,
     ),
-    0
+    0,
   );
   // A part is a snippet at the top of the markup.
   const parts = partsOf(story).flatMap((part) => [
     `{#snippet ${part.name}(${typedParameters(part)})}`,
     ...bodyLines(part.svelte, 1),
-    '{/snippet}',
-    '',
+    "{/snippet}",
+    "",
   ]);
   return [
     '<script lang="ts">',
@@ -1054,15 +1055,15 @@ export function svelteSource(given: SourceStory): string {
       ? [`${INDENT}import type { ComponentProps } from 'svelte';`]
       : []),
     ...importLines(story, undefined, [...typeImports]).map(
-      (line) => `${INDENT}${line}`
+      (line) => `${INDENT}${line}`,
     ),
-    ...(states.length ? ['', ...states] : []),
-    '</script>',
-    '',
+    ...(states.length ? ["", ...states] : []),
+    "</script>",
+    "",
     ...parts,
     ...body,
-    '',
-  ].join('\n');
+    "",
+  ].join("\n");
 }
 
 /**
@@ -1077,7 +1078,7 @@ export function svelteSource(given: SourceStory): string {
  */
 export function inDeclarationOrder(
   props: Record<string, JsonValue>,
-  declared: readonly string[]
+  declared: readonly string[],
 ): Record<string, JsonValue> {
   const ordered: Record<string, JsonValue> = {};
   for (const name of declared) if (name in props) ordered[name] = props[name];

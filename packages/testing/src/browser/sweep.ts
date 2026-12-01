@@ -13,10 +13,10 @@ import {
   type PreviewManifestComponent,
   type PreviewOptionValues,
   type PreviewScriptedTarget,
-} from '@scaffold-ui-kit/preview/testing';
+} from "@scaffold-ui-kit/preview/testing";
 
-import { formatViolation, scanAccessibility, type ScanOptions } from './axe.js';
-import { walkKeyboard, type KeyboardPage } from './keyboard.js';
+import { formatViolation, scanAccessibility, type ScanOptions } from "./axe.js";
+import { walkKeyboard, type KeyboardPage } from "./keyboard.js";
 
 /** One state of a component a sweep mounts. */
 export interface SweepState {
@@ -34,7 +34,7 @@ export interface SweepState {
 }
 
 /** The state id of a component's default props. */
-export const DEFAULT_STATE = 'default';
+export const DEFAULT_STATE = "default";
 
 /**
  * The states a sweep mounts for a component: its default props, then each
@@ -49,13 +49,13 @@ export const DEFAULT_STATE = 'default';
 export function sweepStates(component: PreviewManifestComponent): SweepState[] {
   const defaults = component.defaultProps ?? {};
   const twoWay = new Set(
-    (component.bindings ?? []).map((binding) => binding.prop)
+    (component.bindings ?? []).map((binding) => binding.prop),
   );
   const mounted = (props: Record<string, unknown>) =>
     Object.fromEntries(
       Object.entries(props).filter(
-        ([name, value]) => value !== null || twoWay.has(name)
-      )
+        ([name, value]) => value !== null || twoWay.has(name),
+      ),
     );
   return [
     { id: DEFAULT_STATE, label: DEFAULT_STATE, props: mounted(defaults) },
@@ -66,7 +66,7 @@ export function sweepStates(component: PreviewManifestComponent): SweepState[] {
       if (
         scenario.content?.default !== undefined &&
         component.previewDefaults?.children !== undefined &&
-        !('children' in (scenario.props ?? {}))
+        !("children" in (scenario.props ?? {}))
       ) {
         delete props.children;
       }
@@ -84,7 +84,7 @@ export function sweepStates(component: PreviewManifestComponent): SweepState[] {
  *  own that renders in the target. */
 export function sweepsComponent(
   component: PreviewManifestComponent,
-  target: PreviewScriptedTarget
+  target: PreviewScriptedTarget,
 ): boolean {
   return (
     component.standalone !== false &&
@@ -93,15 +93,15 @@ export function sweepsComponent(
 }
 
 /** The rule name a keyboard walk's failure is known by. */
-export const KEYBOARD_RULE = 'keyboard';
+export const KEYBOARD_RULE = "keyboard";
 
 /** The rule name a render failure is known by: a story that threw as it
  *  rendered. */
-export const RENDER_RULE = 'render';
+export const RENDER_RULE = "render";
 
 /** The label of a sweep's first pass, under the preview's default option
  *  values; the keyboard walk runs in it alone. */
-export const BASE_PASS = 'base';
+export const BASE_PASS = "base";
 
 /** A violation a kit accepts, with the reason. */
 export interface KnownViolation {
@@ -143,7 +143,7 @@ export interface SweepOptions {
   /** The violations the kit accepts. */
   known?: KnownViolation[];
   /** The axe rule tags; WCAG 2.1 A and AA by default. */
-  tags?: ScanOptions['tags'];
+  tags?: ScanOptions["tags"];
   /** Further axe passes under option values, after the first pass. */
   passes?: SweepPass[];
   /** Walk each state with the keyboard (the default) or not. */
@@ -193,7 +193,7 @@ function violationLine(violation: OccurredViolation): string {
 /** Whether two records are the same violation. */
 function isSameViolation(
   first: OccurredViolation,
-  second: OccurredViolation
+  second: OccurredViolation,
 ): boolean {
   return (
     first.rule === second.rule &&
@@ -206,7 +206,7 @@ function isSameViolation(
 
 function isKnown(
   known: KnownViolation[],
-  violation: OccurredViolation
+  violation: OccurredViolation,
 ): boolean {
   return known.some(
     (entry) =>
@@ -214,7 +214,7 @@ function isKnown(
       entry.component === violation.component &&
       entry.states.includes(violation.state) &&
       (!entry.targets || entry.targets.includes(violation.target)) &&
-      (!entry.passes || entry.passes.includes(violation.pass))
+      (!entry.passes || entry.passes.includes(violation.pass)),
   );
 }
 
@@ -229,21 +229,21 @@ function isKnown(
  */
 function assertKnownViolations(known: KnownViolation[]): void {
   for (const entry of known) {
-    if ('scenarios' in entry) {
+    if ("scenarios" in entry) {
       throw new Error(
-        `The known violation ${entry.rule} @ ${entry.component} uses the key 'scenarios'; list the states it occurs in under 'states' instead.`
+        `The known violation ${entry.rule} @ ${entry.component} uses the key 'scenarios'; list the states it occurs in under 'states' instead.`,
       );
     }
     if (!Array.isArray(entry.states)) {
       throw new Error(
-        `The known violation ${entry.rule} @ ${entry.component} has no 'states' list; list the states it occurs in under 'states'.`
+        `The known violation ${entry.rule} @ ${entry.component} has no 'states' list; list the states it occurs in under 'states'.`,
       );
     }
   }
 }
 
 /** The body elements that are never a story's content. */
-const NON_CONTENT_TAGS = ['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE', 'NOSCRIPT'];
+const NON_CONTENT_TAGS = ["SCRIPT", "STYLE", "LINK", "TEMPLATE", "NOSCRIPT"];
 
 /** Whether a mounted story rendered anything: in the mount, or on the body
  *  beside it, as a toast region does. A child of the body that holds the
@@ -257,11 +257,11 @@ function rendered(argument: {
   if (!mount) return false;
   return (
     mount.childElementCount > 0 ||
-    (mount.textContent ?? '').trim() !== '' ||
+    (mount.textContent ?? "").trim() !== "" ||
     [...document.body.children].some(
       (element) =>
         !element.contains(mount) &&
-        !argument.nonContentTags.includes(element.tagName)
+        !argument.nonContentTags.includes(element.tagName),
     )
   );
 }
@@ -299,18 +299,18 @@ function holdsElements(mountId: string): boolean {
 export async function sweepComponent(
   page: KeyboardPage,
   component: PreviewManifestComponent,
-  options: SweepOptions
+  options: SweepOptions,
 ): Promise<ComponentSweep> {
   const { target, known = [], keyboard = true } = options;
   assertKnownViolations(known);
   if (component.standalone === false) {
     throw new Error(
-      `${component.id} has no story of its own; it renders inside its root, so a sweep of it would check nothing.`
+      `${component.id} has no story of its own; it renders inside its root, so a sweep of it would check nothing.`,
     );
   }
   if (component.targets && !component.targets.includes(target)) {
     throw new Error(
-      `${component.id} does not render in target '${target}', so a sweep there would check nothing. It renders in: ${component.targets.join(', ') || 'no target'}.`
+      `${component.id} does not render in target '${target}', so a sweep there would check nothing. It renders in: ${component.targets.join(", ") || "no target"}.`,
     );
   }
   const states = sweepStates(component);
@@ -328,7 +328,7 @@ export async function sweepComponent(
     rule: string,
     state: SweepState,
     line: string,
-    pass: string
+    pass: string,
   ) => {
     const violation: OccurredViolation = {
       rule,
@@ -360,7 +360,7 @@ export async function sweepComponent(
       await mountStory(page, story, state.props);
       await waitForStory(page, story).catch((error: Error) => {
         throw new Error(
-          `${component.id} [${state.id}] in ${target}: ${error.message}`
+          `${component.id} [${state.id}] in ${target}: ${error.message}`,
         );
       });
       await settle(page);
@@ -373,7 +373,7 @@ export async function sweepComponent(
         }))
       ) {
         empty.push(
-          `${stateName(state, passLabel)} rendered nothing, so nothing was scanned or walked`
+          `${stateName(state, passLabel)} rendered nothing, so nothing was scanned or walked`,
         );
         continue;
       }
@@ -402,7 +402,7 @@ export async function sweepComponent(
                 KEYBOARD_RULE,
                 state,
                 `${KEYBOARD_RULE} - ${failure}`,
-                BASE_PASS
+                BASE_PASS,
               );
             }
           }
@@ -413,8 +413,8 @@ export async function sweepComponent(
         record(
           RENDER_RULE,
           state,
-          `${RENDER_RULE} - the story threw as it rendered: ${thrown || '(no message)'}`,
-          passLabel
+          `${RENDER_RULE} - the story threw as it rendered: ${thrown || "(no message)"}`,
+          passLabel,
         );
       }
     }
@@ -445,7 +445,7 @@ export async function sweepComponent(
 export function staleViolations(
   known: KnownViolation[],
   sweeps: ComponentSweep[],
-  target: PreviewScriptedTarget
+  target: PreviewScriptedTarget,
 ): string[] {
   assertKnownViolations(known);
   const swept = new Map(sweeps.map((sweep) => [sweep.component, sweep]));
@@ -454,7 +454,7 @@ export function staleViolations(
     .filter(
       (entry) =>
         swept.has(entry.component) &&
-        (!entry.targets || entry.targets.includes(target))
+        (!entry.targets || entry.targets.includes(target)),
     )
     .flatMap((entry) => {
       const ran = swept.get(entry.component)?.passes ?? [BASE_PASS];
@@ -471,7 +471,7 @@ export function staleViolations(
         .filter((pass) => !ran.includes(pass))
         .map(
           (pass) =>
-            `${entry.rule} @ ${entry.component} (${target}) names the pass '${pass}', which no sweep ran (it ran: ${ran.join(', ')})`
+            `${entry.rule} @ ${entry.component} (${target}) names the pass '${pass}', which no sweep ran (it ran: ${ran.join(", ")})`,
         );
       return entry.states
         .flatMap((state) => {
@@ -479,20 +479,20 @@ export function staleViolations(
             return ran.some((pass) => hasOccurred(state, pass))
               ? []
               : [
-                  `${violationLine(violation(state, ran.join(', ')))} no longer occurs`,
+                  `${violationLine(violation(state, ran.join(", ")))} no longer occurs`,
                 ];
           }
           return entry.passes
             .filter((pass) => ran.includes(pass) && !hasOccurred(state, pass))
             .map(
               (pass) =>
-                `${violationLine(violation(state, pass))} no longer occurs`
+                `${violationLine(violation(state, pass))} no longer occurs`,
             );
         })
         .concat(neverRan)
         .map(
           (line) =>
-            `${line}; remove it from the known violations (${entry.reason})`
+            `${line}; remove it from the known violations (${entry.reason})`,
         );
     });
 }
@@ -513,23 +513,23 @@ function unreachableViolations(
   known: KnownViolation[],
   components: PreviewManifestComponent[],
   storyIds: string[],
-  target: PreviewScriptedTarget
+  target: PreviewScriptedTarget,
 ): string[] {
   const given = new Set(
     components
       .filter((component) => component.standalone !== false)
-      .map((component) => component.id)
+      .map((component) => component.id),
   );
   return known
     .filter(
       (entry) =>
         (!entry.targets || entry.targets.includes(target)) &&
         !given.has(entry.component) &&
-        !storyIds.includes(entry.component)
+        !storyIds.includes(entry.component),
     )
     .map(
       (entry) =>
-        `${entry.rule} @ ${entry.component} (${target}): this preview has no story with that id; remove it from the known violations (${entry.reason})`
+        `${entry.rule} @ ${entry.component} (${target}): this preview has no story with that id; remove it from the known violations (${entry.reason})`,
     );
 }
 
@@ -571,18 +571,18 @@ export interface PreviewSweep {
 export async function sweepPreview(
   page: KeyboardPage,
   components: PreviewManifestComponent[],
-  options: SweepOptions
+  options: SweepOptions,
 ): Promise<PreviewSweep> {
   assertKnownViolations(options.known ?? []);
   const covered = components.filter((component) =>
-    sweepsComponent(component, options.target)
+    sweepsComponent(component, options.target),
   );
   if (covered.length === 0) {
     const targets = [
       ...new Set(components.flatMap((component) => component.targets ?? [])),
     ];
     throw new Error(
-      `A sweep in target '${options.target}' would check nothing: none of the ${components.length} components given has a story of its own there. They render in: ${targets.join(', ') || 'no target listed'}.`
+      `A sweep in target '${options.target}' would check nothing: none of the ${components.length} components given has a story of its own there. They render in: ${targets.join(", ") || "no target listed"}.`,
     );
   }
   const sweeps: ComponentSweep[] = [];
@@ -592,10 +592,10 @@ export async function sweepPreview(
   return {
     sweeps,
     failures: sweeps.flatMap((sweep) =>
-      sweep.failures.map((failure) => `${sweep.component} ${failure}`)
+      sweep.failures.map((failure) => `${sweep.component} ${failure}`),
     ),
     empty: sweeps.flatMap((sweep) =>
-      sweep.empty.map((line) => `${sweep.component} ${line}`)
+      sweep.empty.map((line) => `${sweep.component} ${line}`),
     ),
     stale: [
       ...staleViolations(options.known ?? [], sweeps, options.target),
@@ -603,7 +603,7 @@ export async function sweepPreview(
         options.known ?? [],
         components,
         await readStoryIds(page),
-        options.target
+        options.target,
       ),
     ],
   };

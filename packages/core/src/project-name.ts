@@ -1,10 +1,10 @@
 /** Names that cannot be used as a kit's package name. */
 const reservedNames = [
-  'node_modules',
-  'favicon.ico',
-  'package.json',
-  'init',
-  'build',
+  "node_modules",
+  "favicon.ico",
+  "package.json",
+  "init",
+  "build",
 ];
 
 /**
@@ -18,19 +18,19 @@ const reservedNames = [
  */
 export function validateProjectName(name: string): true | string {
   if (name.length === 0) {
-    return 'Project name is required';
+    return "Project name is required";
   }
   if (name.length > 214) {
-    return 'Project name must be at most 214 characters';
+    return "Project name must be at most 214 characters";
   }
   if (name.toLowerCase() !== name) {
-    return 'Project name must be lowercase';
+    return "Project name must be lowercase";
   }
   if (!/^[a-z0-9-_.]+$/.test(name)) {
-    return 'Project name may only contain lowercase letters, numbers, hyphens, underscores, and dots';
+    return "Project name may only contain lowercase letters, numbers, hyphens, underscores, and dots";
   }
   if (/^[-_.]/.test(name)) {
-    return 'Project name cannot start with a hyphen, underscore, or dot';
+    return "Project name cannot start with a hyphen, underscore, or dot";
   }
   if (reservedNames.includes(name)) {
     return `'${name}' cannot be used as a project name`;

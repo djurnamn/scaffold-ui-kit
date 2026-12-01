@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import {
   dirname,
   extname,
@@ -8,11 +8,14 @@ import {
   relative,
   resolve,
   sep,
-} from 'node:path';
+} from "node:path";
 
-import type { StylesheetPlacement } from '@js-template-engine/types';
+import type { NameCasing, NamingRoot } from "@js-template-engine/core";
+import { isTargetExtension } from "@js-template-engine/core";
+import type { StylesheetPlacement } from "@js-template-engine/types";
 
 import {
+  baseStylesheetModuleName,
   sharedModuleNames,
   type AddOwnership,
   type BemMode,
@@ -24,24 +27,28 @@ import {
   type SvelteMode,
   type TailwindOutput,
   type TargetName,
-} from './configuration';
-import { stylingExtensionsOf } from './extensions';
+} from "./configuration";
+import {
+  classScopeOf,
+  everyTargetExtension,
+  stylingExtensionsOf,
+} from "./extensions";
 import {
   directoryImportOf,
   importOf,
   type PackageExports,
-} from './package-exports';
-import { packageOfPath, type KitLayout } from './kit-packages';
+} from "./package-exports";
+import { packageOfPath, type KitLayout } from "./kit-packages";
 import {
   resolveRelativeImport,
   type ScriptedTargetName,
-} from './stylesheet-links';
+} from "./stylesheet-links";
 
 /** The manifest format this release writes. */
 export const KIT_MANIFEST_FORMAT = 1;
 
 /** Where the build writes the kit manifest, relative to the kit root. */
-export const KIT_MANIFEST_PATH = 'dist/scaffold-ui-kit-manifest.json';
+export const KIT_MANIFEST_PATH = "dist/scaffold-ui-kit-manifest.json";
 
 /**
  * What a kit package hands its consumer command: every component with its
@@ -90,6 +97,16 @@ export interface KitManifest {
   /** The BEM extension's options, every default filled; `bem` in `styling`. */
   bem?: KitManifestBem;
   /**
+   * The SUIT CSS extension's options, every default filled; `suit` in
+   * `styling`.
+   */
+  suit?: KitManifestSuit;
+  /**
+   * What every naming convention of the kit receives, `root` filled with
+   * its default; present when `bem` or `suit` is in `styling`.
+   */
+  naming?: KitManifestNaming;
+  /**
    * The Tailwind extension's options, every default filled; `tailwind` in
    * `styling`.
    */
@@ -98,8 +115,31 @@ export interface KitManifest {
   svelte?: KitManifestSvelte;
   /** How each component links its stylesheet (the kit configuration's). */
   stylesheetLink: KitStylesheetLink;
-  /** The stylesheet language the build emitted. */
-  stylingLanguage: 'css' | 'scss';
+  /**
+   * The stylesheet language the build emitted. Under `'vanilla-extract'`
+   * each stylesheet is a TypeScript module, `<Name>.css.ts`, which a
+   * consumer's vanilla-extract build extracts the CSS of.
+   */
+  stylingLanguage: "css" | "scss" | "less" | "vanilla-extract";
+  /** How the build wrote nested styles in a `css` kit. */
+  stylingNesting: "flat" | "native";
+  /**
+   * Whether the build wrote stylesheets whose classes are global names or
+   * CSS Modules stylesheets (`<Name>.module.css`), whose classes each
+   * component reads from the stylesheet it imports.
+   */
+  stylingClassScope: "global" | "module";
+  /**
+   * How a component links a stylesheet whose classes it reads from the
+   * link, as the class scope describes it: the binding a script imports the
+   * classes as, and the attribute a style block takes. Absent under the
+   * global scope, whose components link a stylesheet for its side effect.
+   * `add` writes a copy's link in this form, and makes no copy without one.
+   */
+  classScopeLink?: {
+    binding?: { form: "default" | "namespace"; name: string };
+    styleBlockAttribute?: string;
+  };
   /** Where the build placed each component's stylesheet. */
   stylesheetPlacement: StylesheetPlacement;
   /**
@@ -124,7 +164,64 @@ export interface KitManifest {
   components: Record<string, KitManifestComponent>;
   /** The shared modules, in configuration order. */
   shared: KitManifestSharedModule[];
+  /**
+   * The kit's base stylesheet, which every component's face and page links
+   * ahead of its own stylesheet: the shared module it belongs to, by name,
+   * and its file among the module's files, relative to the root of the
+   * module's package - the module itself, or a file of a directory module.
+   * A consumer copies or imports it with the first component they add.
+   * Absent when the kit has none.
+   */
+  baseStylesheet?: KitManifestBaseStylesheet;
+  /**
+   * For a kit delivered in several stylings, the name of the default one,
+   * which the manifest's own keys describe.
+   */
+  defaultStyling?: string;
+  /**
+   * For a kit delivered in several stylings, each by name, in the kit's
+   * order. The default styling's entry is empty, since the manifest's own
+   * keys describe it; every other entry holds, for its styling, the keys of
+   * {@link KitManifestStylingDelivery}, which stand in place of the
+   * manifest's own. A component a styling leaves out is absent from that
+   * styling's `components`.
+   */
+  stylings?: Record<string, Partial<KitManifestStylingDelivery>>;
+  /**
+   * For a kit delivered in several stylings, the keys of the manifest that
+   * are one styling's: a reader takes each of them from the styling's entry
+   * of `stylings` alone, where a key the entry leaves out is absent for
+   * that styling, and every other key from the manifest itself.
+   */
+  stylingKeys?: string[];
 }
+
+/**
+ * The keys of a {@link KitManifest} that describe the kit whichever styling
+ * is read. Every other key is one styling's, so a key the manifest gains is
+ * recorded per styling unless it is listed here.
+ */
+export const KIT_MANIFEST_KIT_KEYS = [
+  "format",
+  "generator",
+  "kit",
+  "packages",
+  "targets",
+  "svelte",
+  "consumerConfiguration",
+  "defaultStyling",
+  "stylings",
+  "stylingKeys",
+] as const satisfies readonly (keyof KitManifest)[];
+
+/**
+ * What a {@link KitManifest} records per styling of a kit delivered in
+ * several: every key but the kit's own ({@link KIT_MANIFEST_KIT_KEYS}).
+ */
+export type KitManifestStylingDelivery = Omit<
+  KitManifest,
+  (typeof KIT_MANIFEST_KIT_KEYS)[number]
+>;
 
 /** The cascade layer a {@link KitManifest}'s components are styled in. */
 export interface KitManifestStylingLayer {
@@ -153,7 +250,7 @@ export interface KitManifestStyling {
    * what an element is, and a stylesheet selects on them; `'utility'`
    * classes each apply one declaration.
    */
-  classKind: 'semantic' | 'utility';
+  classKind: "semantic" | "utility";
 }
 
 /** The BEM extension's options as a {@link KitManifest} records them. */
@@ -162,20 +259,91 @@ export interface KitManifestBem {
   elementSeparator: string;
   /** The separator before a modifier. */
   modifierSeparator: string;
+  /**
+   * How a state is written: as a modifier of its node, or as a class of
+   * its own.
+   */
+  state: "modifier" | "class";
+  /** What a state's class starts with; present under `state: 'class'`. */
+  statePrefix?: string;
+  /** The case of each part of a name. */
+  casing: Record<"block" | "element" | "modifier" | "state", NameCasing>;
   /** Whether classes are literal strings or `bem(...)` calls. */
   mode: BemMode;
   /** The package `bem(...)` is imported from under `'runtime'`. */
   importSource: string;
 }
 
+/** The SUIT CSS extension's options as a {@link KitManifest} records them. */
+export interface KitManifestSuit {
+  /** The case of each part of a name. */
+  casing: Record<
+    "componentName" | "descendantName" | "modifier" | "state",
+    NameCasing
+  >;
+}
+
+/** What every naming convention of a kit receives, as a {@link KitManifest} records it. */
+export interface KitManifestNaming {
+  /** The word put in front of every component's name, when the kit sets one. */
+  namespace?: string;
+  /** When a component's root element is named without a name of its own. */
+  root: NamingRoot;
+}
+
 /** The Tailwind extension's options as a {@link KitManifest} records them. */
 export interface KitManifestTailwind {
-  /** Whether the utilities pass through as classes or are converted to styles. */
+  /**
+   * Whether the utilities pass through as classes, are converted to styles,
+   * or are written as `@apply` statements in the components' stylesheets.
+   */
   output: TailwindOutput;
   /** The selector `dark:` utilities follow under `output: 'styles'`, when set. */
   darkSelector?: string;
   /** Whether authored styles are converted into utility classes. */
   convertStyles: boolean;
+  /**
+   * The stylesheet the components' `@apply` statements resolve against, as
+   * their `@reference` names it, or `false` when they name none. Recorded
+   * when the kit writes `@apply` statements: under `output: 'apply'` or
+   * `unconvertible: 'apply'`.
+   */
+  reference?: string | false;
+  /**
+   * What happens to a utility `output: 'styles'` cannot convert, recorded
+   * when it is not an error: it stays a class, or is written as an `@apply`
+   * statement. Either way the components need a Tailwind build.
+   */
+  unconvertible?: "keep-class" | "apply";
+  /**
+   * Recorded as `'keep-style'` when a style `convertStyles` cannot write as
+   * utilities stays a stylesheet rule.
+   */
+  unconvertedStyles?: "keep-style";
+  /**
+   * The function the built components pass class sources through, recorded
+   * when the kit sets one: the module they import it from and its name. A
+   * project the components are copied into needs that module.
+   */
+  classMerge?: { importSource: string; name: string };
+  /**
+   * What the kit's utilities were compiled with, recorded when the kit
+   * converts through the installed `tailwindcss` or asks it which classes
+   * are utilities: the theme stylesheet's kit-relative path when it has
+   * one, and whether each element carries a reset from Tailwind's
+   * preflight.
+   */
+  compiler?: { theme?: string; preflightReset?: boolean };
+  /**
+   * Recorded as `true` when composed utilities are written as plain
+   * declarations where they sit in one rule.
+   */
+  plainComposition?: true;
+  /**
+   * Recorded when utilities are read from class strings: `true`, or the
+   * classes that stay the kit's own.
+   */
+  classSource?: true | { except: string[] };
 }
 
 /** The Svelte extension's options as a {@link KitManifest} records them. */
@@ -230,6 +398,16 @@ export interface KitManifestTargetFiles {
   /** Under `stylesheetLink: 'both'`, the component's linked module. */
   linked?: KitManifestFile;
   /**
+   * The components whose stylesheets this one links ahead of its own after
+   * the kit's base stylesheet, by name, in cascade order: on the html
+   * target the components its page renders and the ones its template
+   * declares, on a scripted target the declared ones, each with what it
+   * depends on, and only those with a stylesheet. Absent when there are
+   * none. A consumer who copies the component copies their stylesheets, or
+   * imports them from the package, and links them in this order.
+   */
+  stylesheetDependencies?: string[];
+  /**
    * The files the component reaches through relative imports that are no
    * component's own pieces, such as a hand-written driver's helper modules,
    * each imports first. A consumer who copies the component copies them.
@@ -255,6 +433,14 @@ export interface KitManifestFile {
    * an html page's stylesheet links.
    */
   imports: string[];
+}
+
+/** The base stylesheet of a {@link KitManifest}. */
+export interface KitManifestBaseStylesheet {
+  /** The name of the shared module the stylesheet belongs to. */
+  module: string;
+  /** The stylesheet, relative to the root of the module's package. */
+  path: string;
 }
 
 /** One shared module of a {@link KitManifest}. */
@@ -291,6 +477,8 @@ export interface BuiltComponentFiles {
   css?: string;
   /** The linked module, absolute. */
   linked?: string;
+  /** The components whose stylesheets it links ahead of its own, in order. */
+  stylesheetDependencies?: string[];
 }
 
 /** What {@link createKitManifest} needs from the build. */
@@ -317,6 +505,11 @@ export interface KitManifestInput {
    * package the manifest is written into.
    */
   packages?: { layout: KitLayout; target: ScriptedTargetName };
+  /**
+   * Where the targets were built, relative to the kit root: `dist`, or one
+   * styling's directory in a kit delivered in several.
+   */
+  distDirectory?: string;
 }
 
 /** The manifest, or the problems that keep the build from writing it. */
@@ -336,6 +529,45 @@ interface KitPackage {
 }
 
 /**
+ * The manifest's record of how a component links a stylesheet it reads its
+ * classes from, taken from the class scope's description; nothing under a
+ * scope that binds no classes.
+ */
+function classScopeLinkOf(
+  configuration: KitConfiguration,
+): Pick<KitManifest, "classScopeLink"> {
+  // The scope a stylesheet language brings is described the same way as
+  // one the kit selects. Its links are read as the targets write them: the
+  // import a script binds, and the attribute of the scoped style block a
+  // target declares for it.
+  const links = classScopeOf(configuration)?.links ?? [];
+  const binding = links.find((link) => link.kind === "binding");
+  const blocks = links.flatMap((link) =>
+    link.kind === "scoped-block" ? [link.block] : [],
+  );
+  const styleBlock = everyTargetExtension()
+    .filter(isTargetExtension)
+    .flatMap((target) =>
+      blocks.flatMap(
+        (block) => target.stylesheetLinks?.scopedBlocks?.[block] ?? [],
+      ),
+    )[0];
+  if (binding === undefined && styleBlock === undefined) {
+    return {};
+  }
+  return {
+    classScopeLink: {
+      ...(binding === undefined
+        ? {}
+        : { binding: { form: binding.form, name: binding.name } }),
+      ...(styleBlock === undefined
+        ? {}
+        : { styleBlockAttribute: styleBlock.attribute }),
+    },
+  };
+}
+
+/**
  * Builds the kit manifest from what the build wrote, and settles how the
  * kit's consumers may own its components.
  *
@@ -346,8 +578,9 @@ interface KitPackage {
  * each gap. Also reported as errors: a part that names no component of the
  * kit, belongs to two compounds or has parts of its own, and, under a
  * declared ownership, a `package.json` `files` that leaves the manifest out
- * (a warning otherwise). A shared module whose source does not exist is a
- * warning and left out.
+ * (a warning otherwise), and likewise a `files` that leaves out a shared
+ * module, which the consumer command copies from the published package. A
+ * shared module whose source does not exist is a warning and left out.
  *
  * @param input - The kit, its configuration, and the build's components.
  * @returns The manifest, the errors and the warnings; the manifest is
@@ -355,7 +588,7 @@ interface KitPackage {
  */
 export function createKitManifest(input: KitManifestInput): KitManifestResult {
   const { kitDirectory, configuration } = input;
-  const configurationName = input.configurationName ?? 'scaffold-ui-kit.ts';
+  const configurationName = input.configurationName ?? "scaffold-ui-kit.ts";
   const errors: string[] = [];
   const warnings: string[] = [];
   const kitPackage = readKitPackage(kitDirectory);
@@ -380,18 +613,26 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
     layout === undefined
       ? configuration.targets
       : [input.packages!.target as TargetName];
-  const declared = configuration.add?.ownership;
-  const linksBoth = configuration.stylesheetLink === 'both';
+  // A component of a CSS Modules kit reads its classes from its own
+  // stylesheet, so the two are copied together: the kit is built for full
+  // ownership.
+  const declared =
+    configuration.add?.ownership ??
+    (configuration.stylingClassScope === "module" ||
+    configuration.stylingLanguage === "vanilla-extract"
+      ? "full"
+      : undefined);
+  const linksBoth = configuration.stylesheetLink === "both";
   const packageJsonLabel = (entry: ManifestPackage): string =>
-    toPosixPath(relative(kitDirectory, join(entry.directory, 'package.json')));
+    toPosixPath(relative(kitDirectory, join(entry.directory, "package.json")));
   // A file's package and path there; one outside every package is an error.
   const locate = (
-    path: string
+    path: string,
   ): { package: ManifestPackage; path: string } | undefined => {
     const found = packageOfPath(packages, path);
     if (found === undefined) {
       errors.push(
-        `${toPosixPath(relative(kitDirectory, path))}: error: lies outside the kit root and every package of the kit, so no package publishes it`
+        `${toPosixPath(relative(kitDirectory, path))}: error: lies outside the kit root and every package of the kit, so no package publishes it`,
       );
     }
     return found;
@@ -402,19 +643,19 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   const describeIn = (
     found: { package: ManifestPackage; path: string },
     absolutePath: string,
-    importable: boolean
+    importable: boolean,
   ): KitManifestFile => {
     const specifier = importable
       ? importOf(
           found.package.name,
           found.package.packageJson.exports,
-          found.path
+          found.path,
         )
       : undefined;
     if (found.package !== own) {
       referenced.set(
         found.package,
-        (referenced.get(found.package) ?? new Set()).add(found.path)
+        (referenced.get(found.package) ?? new Set()).add(found.path),
       );
     }
     return {
@@ -430,7 +671,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   const recordGap = (
     entry: ManifestPackage,
     path: string,
-    suggestion: string
+    suggestion: string,
   ): void => {
     const key = `${packageJsonLabel(entry)}\u0000${suggestion}`;
     gaps.set(key, (gaps.get(key) ?? new Set()).add(path));
@@ -442,7 +683,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
 
   const membership = compoundMembership(
     input.parts,
-    new Set(input.components.keys())
+    new Set(input.components.keys()),
   );
   errors.push(...membership.errors);
 
@@ -482,7 +723,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
           located = false;
           return { path: toPosixPath(path), imports: [] };
         }
-        return describeIn(found, path, target !== 'html');
+        return describeIn(found, path, target !== "html");
       };
       const entry: KitManifestTargetFiles = {
         component: describe(built.component),
@@ -496,24 +737,30 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
       if (built.linked !== undefined) {
         entry.linked = describe(built.linked);
       }
+      if (
+        built.stylesheetDependencies !== undefined &&
+        built.stylesheetDependencies.length > 0
+      ) {
+        entry.stylesheetDependencies = [...built.stylesheetDependencies];
+      }
       const helpers = helpersOf(
         built.component,
         layout === undefined
-          ? join(kitDirectory, 'dist', target)
-          : join(own.directory, 'dist'),
-        piecesOf.get(target) ?? new Set()
+          ? join(kitDirectory, input.distDirectory ?? "dist", target)
+          : join(own.directory, "dist"),
+        piecesOf.get(target) ?? new Set(),
       ).map((path) => describe(path));
       if (helpers.length > 0) {
         entry.helpers = helpers;
       }
       // A consumer imports from the package what they leave in it; the html
       // target has no module to import, so its consumers copy everything.
-      if (target !== 'html' && located) {
+      if (target !== "html" && located) {
         const componentPackage = packageNamed(entry.component.package);
         const componentExport = suggestedExport(
           entry.component.path,
           target,
-          linksBoth && layout === undefined
+          linksBoth && layout === undefined,
         );
         if (entry.component.import === undefined) {
           recordGap(componentPackage, entry.component.path, componentExport);
@@ -522,7 +769,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
           // An SFC target's export of its directory reaches a sheet beside
           // the component too.
           const besideSingleFileComponent =
-            (target === 'vue' || target === 'svelte') &&
+            (target === "vue" || target === "svelte") &&
             entry.css.package === entry.component.package &&
             posix.dirname(entry.css.path) ===
               posix.dirname(entry.component.path);
@@ -534,8 +781,8 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
               : suggestedExport(
                   entry.css.path,
                   target,
-                  linksBoth && layout === undefined
-                )
+                  linksBoth && layout === undefined,
+                ),
           );
         } else if (entry.stylesheet !== undefined && entry.css === undefined) {
           uncompiled.add(entry.stylesheet.path);
@@ -558,32 +805,38 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   const authoredModules = configuration.add?.shared ?? [];
   const namings = sharedModuleNames(authoredModules);
   const shared: KitManifestSharedModule[] = [];
+  // The shared modules a package's "files" would leave unpublished.
+  const unpublished: Array<{
+    holder: ManifestPackage;
+    name: string;
+    source: string;
+  }> = [];
   authoredModules.forEach((sharedModule, index) => {
     const sourcePath = join(kitDirectory, sharedModule.source);
     if (!existsSync(sourcePath)) {
       warnings.push(
-        `${configurationName}: warning: add.shared[${index}] names '${sharedModule.source}', which does not exist in the kit; it is left out of the manifest`
+        `${configurationName}: warning: add.shared[${index}] names '${sharedModule.source}', which does not exist in the kit; it is left out of the manifest`,
       );
       return;
     }
     const found = packageOfPath(packages, sourcePath);
     if (found === undefined) {
       errors.push(
-        `${configurationName}: error: add.shared[${index}] names '${sharedModule.source}', which lies outside the kit root and every package of the kit`
+        `${configurationName}: error: add.shared[${index}] names '${sharedModule.source}', which lies outside the kit root and every package of the kit`,
       );
       return;
     }
     const naming = namings[index];
     if (naming.collided !== undefined) {
       warnings.push(
-        `${configurationName}: warning: add.shared[${index}] takes the name '${naming.name}', since another shared module is named '${naming.collided}'; give it a 'name' of its own`
+        `${configurationName}: warning: add.shared[${index}] takes the name '${naming.name}', since another shared module is named '${naming.collided}'; give it a 'name' of its own`,
       );
     }
     const { entry, isDirectory, unreached } = describeSharedModule(
       found.package,
       found.package === own ? undefined : found.package.name,
       { ...sharedModule, source: found.path },
-      naming.name
+      naming.name,
     );
     if (found.package !== own) {
       referenced.set(
@@ -591,43 +844,63 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
         new Set([
           ...(referenced.get(found.package) ?? []),
           ...entry.files.map((file) => file.path),
-        ])
+        ]),
       );
     }
     const suggestion = suggestedSharedExport(
       entry.name,
       entry.source,
       isDirectory,
-      entry.files.map((file) => file.path)
+      entry.files.map((file) => file.path),
     );
     for (const path of unreached) {
       recordGap(found.package, path, suggestion);
     }
+    // The consumer command copies the module from the published package,
+    // which holds it only when "files" does. Another package's files are
+    // checked with everything else the manifest points at there.
+    const listedFiles = found.package.packageJson.files;
+    if (
+      found.package === own &&
+      Array.isArray(listedFiles) &&
+      entry.files.some((file) => !isCoveredByFiles(listedFiles, file.path))
+    ) {
+      unpublished.push({
+        holder: found.package,
+        name: entry.name,
+        source: entry.source,
+      });
+    }
     shared.push(entry);
   });
+  for (const { holder, name, source } of unpublished) {
+    warnings.push(
+      `${packageJsonLabel(holder)}: warning: "files" leaves out ${source}, the shared module '${name}', so the published package does not hold what the kit's consumer command copies; add ${JSON.stringify(source)} to "files"`,
+    );
+  }
 
   // Every leavable piece has an import, or the consumers copy them all.
   const ownership: AddOwnership =
-    declared ?? (gaps.size === 0 && uncompiled.size === 0 ? 'partial' : 'full');
-  const failsOnGaps = declared === 'partial';
+    declared ?? (gaps.size === 0 && uncompiled.size === 0 ? "partial" : "full");
+  const failsOnGaps = declared === "partial";
   const reportsGaps = declared === undefined || failsOnGaps;
   if (reportsGaps) {
     for (const [key, pathSet] of gaps) {
-      const [label, suggestion] = key.split('\u0000');
+      const [label, suggestion] = key.split("\u0000");
       const paths = [...pathSet];
       const listed =
         paths.length > 3
-          ? `${paths.slice(0, 3).join(', ')} and ${paths.length - 3} more`
-          : paths.join(', ');
+          ? `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more`
+          : paths.join(", ");
       (failsOnGaps ? errors : warnings).push(
-        `${label}: ${failsOnGaps ? 'error' : 'warning'}: no export reaches ${listed}; for example, add ${suggestion} to "exports"`
+        `${label}: ${failsOnGaps ? "error" : "warning"}: no export reaches ${listed}; for example, add ${suggestion} to "exports"`,
       );
     }
   }
   if (declared === undefined && uncompiled.size > 0) {
     const paths = [...uncompiled];
     warnings.push(
-      `${configurationName}: warning: ${paths.length} component stylesheet${paths.length === 1 ? ' is' : 's are'} not compiled to CSS for consumers (${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ' and more' : ''}); the build compiles them under stylesheetLink "both" or a declared add.ownership of "partial"`
+      `${configurationName}: warning: ${paths.length} component stylesheet${paths.length === 1 ? " is" : "s are"} not compiled to CSS for consumers (${paths.slice(0, 3).join(", ")}${paths.length > 3 ? " and more" : ""}); the build compiles them under stylesheetLink "both" or a declared add.ownership of "partial"`,
     );
   }
   if (
@@ -637,7 +910,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
     (failsOnGaps ? errors : warnings).push(
       failsOnGaps
         ? 'package.json: note: under add.ownership "partial" a consumer who copies only part of a component imports the rest from the package, by its exports. A kit that exports nothing per piece builds only for full ownership: set add.ownership to "full" to have its consumers copy every piece instead.'
-        : 'package.json: note: not every piece a consumer could leave in the package is exported, so the manifest records ownership "full" and the kit\'s consumers copy every piece of a component. Export each piece and set add.ownership to "partial" to let a consumer own part of one, or set "full" to say so and silence these warnings.'
+        : 'package.json: note: not every piece a consumer could leave in the package is exported, so the manifest records ownership "full" and the kit\'s consumers copy every piece of a component. Export each piece and set add.ownership to "partial" to let a consumer own part of one, or set "full" to say so and silence these warnings.',
     );
   }
 
@@ -645,15 +918,18 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   // package; a component that links its own stylesheet loads the kit's
   // sheet beside their copy.
   const linksOwnStylesheet =
-    (configuration.stylesheetLink ?? 'component') === 'component';
+    (configuration.stylesheetLink ?? "component") === "component";
   const hasLinkedStylesheets = Object.values(components).some((component) =>
     Object.entries(component.files).some(
-      ([target, files]) => target !== 'html' && files?.stylesheet !== undefined
-    )
+      ([target, files]) => target !== "html" && files?.stylesheet !== undefined,
+    ),
   );
-  if (ownership === 'partial' && linksOwnStylesheet && hasLinkedStylesheets) {
+  if (ownership === "partial" && linksOwnStylesheet && hasLinkedStylesheets) {
+    // A kit that declares no ownership is told why the manifest records
+    // partial, and how to choose full instead.
+    const inferred = declared === undefined;
     warnings.push(
-      `${configurationName}: warning: under add.ownership "partial" with stylesheetLink "component", a consumer who owns only a component's stylesheet imports the component from the package, which loads the kit's stylesheet too, beside their copy${configuration.stylingLayer !== undefined && typeof configuration.stylingLayer !== 'string' && configuration.stylingLayer.owned !== undefined ? " (the copy's rules win in the owned layer, but both load)" : ''}; set stylesheetLink to "both" so the package offers the component unlinked`
+      `${configurationName}: warning: ${inferred ? 'every piece is exported, so the manifest records add.ownership "partial"; ' : ""}under add.ownership "partial" with stylesheetLink "component", a consumer who owns only a component's stylesheet imports the component from the package, which loads the kit's stylesheet too, beside their copy${configuration.stylingLayer !== undefined && typeof configuration.stylingLayer !== "string" && configuration.stylingLayer.owned !== undefined ? " (the copy's rules win in the owned layer, but both load)" : ""}; set stylesheetLink to "both" so the package offers the component unlinked${inferred ? ', or set add.ownership to "full" to have a consumer copy a component with its stylesheet' : ""}`,
     );
   }
 
@@ -662,7 +938,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
     !isCoveredByFiles(own.packageJson.files, KIT_MANIFEST_PATH)
   ) {
     (declared === undefined ? warnings : errors).push(
-      `${packageJsonLabel(own)}: ${declared === undefined ? 'warning' : 'error'}: "files" leaves out ${KIT_MANIFEST_PATH}, which the kit's consumer command reads; add "dist"`
+      `${packageJsonLabel(own)}: ${declared === undefined ? "warning" : "error"}: "files" leaves out ${KIT_MANIFEST_PATH}, which the kit's consumer command reads; add "dist"`,
     );
   }
   // A file another package holds is published only if its "files" has it.
@@ -670,29 +946,29 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
     const listedFiles = entry.packageJson.files;
     if (!Array.isArray(listedFiles)) continue;
     const left = [...paths].filter(
-      (path) => !isCoveredByFiles(listedFiles, path)
+      (path) => !isCoveredByFiles(listedFiles, path),
     );
     if (left.length === 0) continue;
     (declared === undefined ? warnings : errors).push(
-      `${packageJsonLabel(entry)}: ${declared === undefined ? 'warning' : 'error'}: "files" leaves out ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}, which the components and their consumer command use; add ${left.length === 1 ? 'it' : 'them'} or a directory above`
+      `${packageJsonLabel(entry)}: ${declared === undefined ? "warning" : "error"}: "files" leaves out ${left.slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}, which the components and their consumer command use; add ${left.length === 1 ? "it" : "them"} or a directory above`,
     );
   }
 
   const loadPaths = (configuration.loadPaths ?? []).map(
     (path): string | KitManifestLoadPath => {
       const normalized = posix
-        .normalize(path.replace(/\\/g, '/'))
-        .replace(/\/+$/, '');
+        .normalize(path.replace(/\\/g, "/"))
+        .replace(/\/+$/, "");
       if (layout === undefined) {
         return normalized;
       }
       const found = packageOfPath(
         packages,
-        join(kitDirectory, normalized, '.load-path')
+        join(kitDirectory, normalized, ".load-path"),
       );
       if (found === undefined) {
         errors.push(
-          `${configurationName}: error: loadPaths names '${path}', which lies outside the kit root and every package of the kit`
+          `${configurationName}: error: loadPaths names '${path}', which lies outside the kit root and every package of the kit`,
         );
         return normalized;
       }
@@ -700,7 +976,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
       return found.package === own
         ? directory
         : { package: found.package.name, path: directory };
-    }
+    },
   );
 
   const layer = configuration.stylingLayer;
@@ -711,7 +987,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   const stylingLayer: KitManifestStylingLayer | undefined =
     layer === undefined
       ? undefined
-      : typeof layer === 'string'
+      : typeof layer === "string"
         ? { name: layer }
         : {
             name: layer.name,
@@ -723,7 +999,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   return {
     manifest: {
       format: KIT_MANIFEST_FORMAT,
-      generator: { name: 'scaffold-ui-kit', version: ownVersion() },
+      generator: { name: "scaffold-ui-kit", version: ownVersion() },
       kit: {
         name: kitName,
         ...(kitPackage.version === undefined
@@ -740,7 +1016,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
                 [...layout.targets].map(([target, entry]) => [
                   target,
                   entry.name,
-                ])
+                ]),
               ),
             },
           }),
@@ -750,9 +1026,12 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
         classKind: extension.classKind,
       })),
       ...extensionBlocksOf(configuration, manifestTargets),
-      stylesheetLink: configuration.stylesheetLink ?? 'component',
-      stylingLanguage: configuration.stylingLanguage ?? 'css',
-      stylesheetPlacement: configuration.stylesheetPlacement ?? 'in-file',
+      stylesheetLink: configuration.stylesheetLink ?? "component",
+      stylingLanguage: configuration.stylingLanguage ?? "css",
+      stylingNesting: configuration.stylingNesting ?? "flat",
+      stylingClassScope: configuration.stylingClassScope ?? "global",
+      ...classScopeLinkOf(configuration),
+      stylesheetPlacement: configuration.stylesheetPlacement ?? "in-file",
       loadPaths,
       consumerConfiguration:
         configuration.add?.consumerConfiguration ??
@@ -762,6 +1041,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
       ...(stylingLayer === undefined ? {} : { stylingLayer }),
       components,
       shared,
+      ...baseStylesheetEntry(kitDirectory, configuration, shared, packages),
     },
     errors,
     warnings,
@@ -769,37 +1049,181 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
 }
 
 /**
+ * The manifest's `baseStylesheet`: the shared module the kit's base
+ * stylesheet belongs to and its file there, when the manifest lists that
+ * module with the file.
+ */
+function baseStylesheetEntry(
+  kitDirectory: string,
+  configuration: KitConfiguration,
+  shared: readonly KitManifestSharedModule[],
+  packages: readonly ManifestPackage[],
+): Pick<KitManifest, "baseStylesheet"> {
+  const name = baseStylesheetModuleName(configuration);
+  if (name === undefined || configuration.baseStylesheet === undefined) {
+    return {};
+  }
+  const found = packageOfPath(
+    packages,
+    join(kitDirectory, configuration.baseStylesheet),
+  );
+  const sharedModule = shared.find((entry) => entry.name === name);
+  const file = sharedModule?.files.find((entry) => entry.path === found?.path);
+  return file === undefined
+    ? {}
+    : { baseStylesheet: { module: name, path: file.path } };
+}
+
+/**
+ * The options of the `tailwind` block that work through the installed
+ * `tailwindcss`, as the manifest records them: `compiler` where the build
+ * loads one, `plainComposition` where it applies and `classSource` when
+ * set. A kit that sets none of them records nothing.
+ */
+function manifestCompilerOptions(
+  tailwind: NonNullable<KitConfiguration["tailwind"]>,
+): Pick<KitManifestTailwind, "compiler" | "plainComposition" | "classSource"> {
+  const converts = (tailwind.output ?? "classes") === "styles";
+  const reads =
+    tailwind.classSource !== undefined && tailwind.classSource !== false;
+  const requested = tailwind.compiler;
+  const loads =
+    requested !== undefined && requested !== false && (converts || reads);
+  return {
+    ...(loads
+      ? {
+          compiler: {
+            ...(requested !== true && requested.theme !== undefined
+              ? { theme: requested.theme }
+              : {}),
+            ...(requested !== true && requested.preflightReset === true
+              ? { preflightReset: true }
+              : {}),
+          },
+        }
+      : {}),
+    ...(loads && converts && tailwind.plainComposition === true
+      ? { plainComposition: true as const }
+      : {}),
+    ...(loads && reads
+      ? {
+          classSource:
+            typeof tailwind.classSource === "object" &&
+            (tailwind.classSource.except ?? []).length > 0
+              ? { except: [...(tailwind.classSource.except ?? [])] }
+              : (true as const),
+        }
+      : {}),
+  };
+}
+
+/**
+ * Whether a kit's Tailwind extension writes `@apply` statements into the
+ * components' stylesheets: under `output: 'apply'`, and under
+ * `output: 'styles'` with `unconvertible: 'apply'`.
+ *
+ * @param configuration - The kit configuration, or one styling's.
+ * @returns Whether the built stylesheets can hold `@apply` statements.
+ */
+export function tailwindWritesApply(configuration: KitConfiguration): boolean {
+  const tailwind = configuration.tailwind ?? {};
+  return (
+    configuration.styling.includes("tailwind") &&
+    (tailwind.output === "apply" ||
+      (tailwind.output === "styles" && tailwind.unconvertible === "apply"))
+  );
+}
+
+/**
  * The per-extension blocks the manifest records, for the extensions in use:
- * `bem` and `tailwind` when the kit applies them, `svelte` when the
+ * `bem`, `suit` and `tailwind` when the kit applies them, `naming` when it
+ * applies a naming convention, `svelte` when the
  * manifest's targets include it, each option filled with the default its
  * extension takes when the configuration leaves it out.
  */
 function extensionBlocksOf(
   configuration: KitConfiguration,
-  targets: readonly TargetName[]
-): Pick<KitManifest, 'bem' | 'tailwind' | 'svelte'> {
-  const blocks: Pick<KitManifest, 'bem' | 'tailwind' | 'svelte'> = {};
-  if (configuration.styling.includes('bem')) {
+  targets: readonly TargetName[],
+): Pick<KitManifest, "bem" | "suit" | "naming" | "tailwind" | "svelte"> {
+  const blocks: Pick<
+    KitManifest,
+    "bem" | "suit" | "naming" | "tailwind" | "svelte"
+  > = {};
+  if (configuration.styling.includes("bem")) {
     const bem = configuration.bem ?? {};
     blocks.bem = {
-      elementSeparator: bem.elementSeparator ?? '__',
-      modifierSeparator: bem.modifierSeparator ?? '--',
-      mode: bem.mode ?? 'literal',
-      importSource: bem.importSource ?? 'use-bem',
+      elementSeparator: bem.elementSeparator ?? "__",
+      modifierSeparator: bem.modifierSeparator ?? "--",
+      state: bem.state ?? "modifier",
+      ...(bem.state === "class"
+        ? { statePrefix: bem.statePrefix ?? "is-" }
+        : {}),
+      casing: {
+        block: bem.casing?.block ?? "kebab",
+        element: bem.casing?.element ?? "kebab",
+        modifier: bem.casing?.modifier ?? "kebab",
+        state: bem.casing?.state ?? "kebab",
+      },
+      mode: bem.mode ?? "literal",
+      importSource: bem.importSource ?? "use-bem",
     };
   }
-  if (configuration.styling.includes('tailwind')) {
+  if (configuration.styling.includes("suit")) {
+    const casing = configuration.suit?.casing;
+    blocks.suit = {
+      casing: {
+        componentName: casing?.componentName ?? "pascal",
+        descendantName: casing?.descendantName ?? "camel",
+        modifier: casing?.modifier ?? "camel",
+        state: casing?.state ?? "camel",
+      },
+    };
+  }
+  if (
+    configuration.styling.includes("bem") ||
+    configuration.styling.includes("suit")
+  ) {
+    const naming = configuration.naming ?? {};
+    blocks.naming = {
+      ...(naming.namespace === undefined
+        ? {}
+        : { namespace: naming.namespace }),
+      root: naming.root ?? "named-components",
+    };
+  }
+  if (configuration.styling.includes("tailwind")) {
     const tailwind = configuration.tailwind ?? {};
     blocks.tailwind = {
-      output: tailwind.output ?? 'classes',
+      output: tailwind.output ?? "classes",
       ...(tailwind.darkSelector === undefined
         ? {}
         : { darkSelector: tailwind.darkSelector }),
       convertStyles: tailwind.convertStyles ?? false,
+      ...(tailwindWritesApply(configuration)
+        ? { reference: tailwind.reference ?? "tailwindcss" }
+        : {}),
+      ...((tailwind.output ?? "classes") === "styles" &&
+      tailwind.unconvertible !== undefined &&
+      tailwind.unconvertible !== "error"
+        ? { unconvertible: tailwind.unconvertible }
+        : {}),
+      ...(tailwind.convertStyles === true &&
+      tailwind.unconvertedStyles === "keep-style"
+        ? { unconvertedStyles: "keep-style" as const }
+        : {}),
+      ...(tailwind.classMerge === undefined
+        ? {}
+        : {
+            classMerge: {
+              importSource: tailwind.classMerge.importSource,
+              name: tailwind.classMerge.name,
+            },
+          }),
+      ...manifestCompilerOptions(tailwind),
     };
   }
-  if (targets.includes('svelte')) {
-    blocks.svelte = { mode: configuration.svelte?.mode ?? 'legacy' };
+  if (targets.includes("svelte")) {
+    blocks.svelte = { mode: configuration.svelte?.mode ?? "legacy" };
   }
   return blocks;
 }
@@ -823,23 +1247,23 @@ function extensionBlocksOf(
 export function sharedModulesOf(
   kitDirectory: string,
   sharedModules: SharedModule[],
-  packageDirectories: readonly string[] = []
+  packageDirectories: readonly string[] = [],
 ): KitManifestSharedModule[] {
   const packages: ManifestPackage[] = [kitDirectory, ...packageDirectories].map(
     (directory) => {
       const packageJson = readKitPackage(directory);
       return {
-        name: packageJson.name ?? '',
+        name: packageJson.name ?? "",
         directory: resolve(directory),
         packageJson,
       };
-    }
+    },
   );
   const namings = sharedModuleNames(sharedModules);
   return sharedModules.map((sharedModule, index) => {
     const found = packageOfPath(
       packages,
-      join(kitDirectory, sharedModule.source)
+      join(kitDirectory, sharedModule.source),
     );
     const holder = found?.package ?? packages[0];
     return describeSharedModule(
@@ -848,7 +1272,7 @@ export function sharedModulesOf(
       found === undefined
         ? sharedModule
         : { ...sharedModule, source: found.path },
-      namings[index].name
+      namings[index].name,
     ).entry;
   });
 }
@@ -878,7 +1302,7 @@ function describeSharedModule(
   holder: ManifestPackage,
   recordedPackage: string | undefined,
   sharedModule: SharedModule,
-  name: string
+  name: string,
 ): {
   entry: KitManifestSharedModule;
   isDirectory: boolean;
@@ -888,7 +1312,7 @@ function describeSharedModule(
   const exportsField = holder.packageJson.exports;
   const packageName = holder.name;
   const toKitPath = (path: string): string =>
-    relative(packageDirectory, path).split(sep).join('/');
+    relative(packageDirectory, path).split(sep).join("/");
   const sourcePath = resolve(packageDirectory, sharedModule.source);
   const source = toKitPath(sourcePath);
   const exclude = sharedModule.exclude ?? [];
@@ -903,7 +1327,7 @@ function describeSharedModule(
         !exclude.some((excluded) => {
           const excludedPath = posix.join(source, excluded);
           return path === excludedPath || path.startsWith(`${excludedPath}/`);
-        })
+        }),
     );
   const specifier = isDirectory
     ? directoryImportOf(packageName, exportsField, source, moduleFiles)
@@ -928,7 +1352,7 @@ function describeSharedModule(
       ...(recordedPackage === undefined ? {} : { package: recordedPackage }),
       source,
       ...(specifier === undefined ? {} : { import: specifier }),
-      copy: sharedModule.copy ?? 'all',
+      copy: sharedModule.copy ?? "all",
       files,
     },
   };
@@ -948,10 +1372,10 @@ function describeSharedModule(
 function helpersOf(
   componentPath: string,
   targetDirectory: string,
-  pieces: Set<string>
+  pieces: Set<string>,
 ): string[] {
   const fromTarget = relative(targetDirectory, componentPath);
-  if (fromTarget.startsWith('..') || isAbsolute(fromTarget)) {
+  if (fromTarget.startsWith("..") || isAbsolute(fromTarget)) {
     return [];
   }
   const helpers: string[] = [];
@@ -962,7 +1386,7 @@ function helpersOf(
       const resolved = resolveRelativeImport(
         targetDirectory,
         toPosixPath(relative(targetDirectory, path)),
-        specifier
+        specifier,
       );
       if (resolved === undefined) continue;
       const resolvedPath = resolve(targetDirectory, resolved);
@@ -978,18 +1402,18 @@ function helpersOf(
 
 /** A path in forward slashes. */
 function toPosixPath(path: string): string {
-  return path.split(sep).join('/');
+  return path.split(sep).join("/");
 }
 
 /** The version of scaffold-ui-kit writing the manifest. */
 function ownVersion(): string {
   try {
     const { version } = JSON.parse(
-      readFileSync(join(__dirname, '..', 'package.json'), 'utf8')
+      readFileSync(join(__dirname, "..", "package.json"), "utf8"),
     ) as { version?: string };
-    return version ?? '0.0.0';
+    return version ?? "0.0.0";
   } catch {
-    return '0.0.0';
+    return "0.0.0";
   }
 }
 
@@ -1001,13 +1425,13 @@ function ownVersion(): string {
  * @returns The file name, such as `'acme-ui.json'` for `'@acme/ui'`.
  */
 export function defaultConsumerConfiguration(packageName: string): string {
-  return `${packageName.replace(/^@/, '').replace('/', '-')}.json`;
+  return `${packageName.replace(/^@/, "").replace("/", "-")}.json`;
 }
 
 /** Each part's compound and each compound's parts. */
 function compoundMembership(
   parts: Map<string, string[]>,
-  componentNames: Set<string>
+  componentNames: Set<string>,
 ): {
   parts: Map<string, string[]>;
   partOf: Map<string, string>;
@@ -1021,14 +1445,14 @@ function compoundMembership(
     for (const part of rootParts) {
       if (!componentNames.has(part)) {
         errors.push(
-          `${root}: error: parts names '${part}', which is not a component of the kit`
+          `${root}: error: parts names '${part}', which is not a component of the kit`,
         );
         continue;
       }
       const owner = partOf.get(part);
       if (owner !== undefined) {
         errors.push(
-          `${root}: error: parts names '${part}', which is already a part of '${owner}'; a part belongs to one compound`
+          `${root}: error: parts names '${part}', which is already a part of '${owner}'; a part belongs to one compound`,
         );
         continue;
       }
@@ -1042,7 +1466,7 @@ function compoundMembership(
   for (const [part, root] of partOf) {
     if (recorded.has(part)) {
       errors.push(
-        `${part}: error: is a part of '${root}' and lists parts of its own; list them on '${root}' instead`
+        `${part}: error: is a part of '${root}' and lists parts of its own; list them on '${root}' instead`,
       );
     }
   }
@@ -1052,8 +1476,8 @@ function compoundMembership(
 /** `DialogTrigger` → `dialog-trigger`. */
 function kebabCase(name: string): string {
   return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
     .toLowerCase();
 }
 
@@ -1068,20 +1492,25 @@ function kebabCase(name: string): string {
 function suggestedExport(
   path: string,
   target: TargetName,
-  linksBoth: boolean
+  linksBoth: boolean,
 ): string {
   const directory = posix.dirname(path);
   const extension = extname(path);
-  let keyDirectory = directory.replace(/^dist(\/|$)/, '');
-  const isModule = ['.ts', '.tsx', '.vue', '.svelte'].includes(extension);
-  if (linksBoth && isModule && keyDirectory === target) {
-    keyDirectory = `${target}/unlinked`;
+  let keyDirectory = directory.replace(/^dist(\/|$)/, "");
+  const isModule = [".ts", ".tsx", ".vue", ".svelte"].includes(extension);
+  // A target's directory, at the root of `dist` or below a styling's.
+  if (
+    linksBoth &&
+    isModule &&
+    (keyDirectory === target || keyDirectory.endsWith(`/${target}`))
+  ) {
+    keyDirectory = `${keyDirectory}/unlinked`;
   }
-  const keyBase = keyDirectory === '' ? '.' : `./${keyDirectory}`;
-  if (extension === '.ts' || extension === '.tsx') {
+  const keyBase = keyDirectory === "" ? "." : `./${keyDirectory}`;
+  if (extension === ".ts" || extension === ".tsx") {
     return `"${keyBase}/*": "./${directory}/*${extension}"`;
   }
-  if (extension === '.vue' || extension === '.svelte') {
+  if (extension === ".vue" || extension === ".svelte") {
     return `"${keyBase}/*": "./${directory}/*"`;
   }
   return `"${keyBase}/*${extension}": "./${directory}/*${extension}"`;
@@ -1092,14 +1521,14 @@ function suggestedSharedExport(
   name: string,
   source: string,
   isDirectory: boolean,
-  files: string[]
+  files: string[],
 ): string {
   if (!isDirectory) {
     return `"./${name}${extname(source)}": "./${source}"`;
   }
   const extensions = new Set(files.map((file) => extname(file)));
-  const extension = extensions.size === 1 ? [...extensions][0] : '';
-  return `"./${name}/*": "./${source}/*${extension === '.ts' || extension === '.js' ? extension : ''}"`;
+  const extension = extensions.size === 1 ? [...extensions][0] : "";
+  return `"./${name}/*": "./${source}/*${extension === ".ts" || extension === ".js" ? extension : ""}"`;
 }
 
 /** Every file under a directory, absolute, sorted. */
@@ -1107,7 +1536,7 @@ function filesUnder(directory: string): string[] {
   const files: string[] = [];
   const visit = (current: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true }).sort(
-      (first, second) => first.name.localeCompare(second.name)
+      (first, second) => first.name.localeCompare(second.name),
     )) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
@@ -1123,17 +1552,18 @@ function filesUnder(directory: string): string[] {
 
 /** The files a consumer imports on their own: modules and stylesheets. */
 const importableExtensions = [
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.vue',
-  '.svelte',
-  '.scss',
-  '.sass',
-  '.css',
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".vue",
+  ".svelte",
+  ".scss",
+  ".sass",
+  ".less",
+  ".css",
 ];
 
 /** Whether a file is a module or a stylesheet, as opposed to an asset. */
@@ -1168,9 +1598,9 @@ function isTypeOnlyStatement(statement: string): boolean {
     return false;
   }
   const names = braced[1]
-    .split(',')
+    .split(",")
     .map((name) => name.trim())
-    .filter((name) => name !== '');
+    .filter((name) => name !== "");
   return names.length > 0 && names.every(isTypeOnlySpecifier);
 }
 
@@ -1182,10 +1612,10 @@ function isTypeOnlyStatement(statement: string): boolean {
  */
 function isTypeOnlySpecifier(name: string): boolean {
   const words = name.split(/\s+/);
-  if (words[0] !== 'type' || words.length < 2) {
+  if (words[0] !== "type" || words.length < 2) {
     return false;
   }
-  return !(words[1] === 'as' && words.length === 3);
+  return !(words[1] === "as" && words.length === 3);
 }
 
 /**
@@ -1199,34 +1629,34 @@ function isTypeOnlySpecifier(name: string): boolean {
  */
 export function importsOf(
   path: string,
-  options: ImportsOfOptions = {}
+  options: ImportsOfOptions = {},
 ): string[] {
   const extension = extname(path);
   const patterns: RegExp[] = [];
   const sassOnly = options.sassOnly === true;
   const code = [
-    '.ts',
-    '.tsx',
-    '.js',
-    '.jsx',
-    '.mjs',
-    '.cjs',
-    '.vue',
-    '.svelte',
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs",
+    ".vue",
+    ".svelte",
   ];
-  const styles = ['.scss', '.sass', '.css', '.vue', '.svelte'];
+  const styles = [".scss", ".sass", ".less", ".css", ".vue", ".svelte"];
   if (code.includes(extension) && !sassOnly) {
     patterns.push(
       /^[ \t]*import\s+[^;'"]*?\bfrom\s*(['"])([^'"]+)\1/gm,
       /^[ \t]*export\s+(?:\*|type\s+\*|\{[^}]*\}|type\s+\{[^}]*\})\s*(?:as\s+\w+\s+)?from\s*(['"])([^'"]+)\1/gm,
       /^[ \t]*import\s*(['"])([^'"]+)\1/gm,
-      /\bimport\s*\(\s*(['"])([^'"]+)\1\s*\)/g
+      /\bimport\s*\(\s*(['"])([^'"]+)\1\s*\)/g,
     );
   }
   if (styles.includes(extension)) {
     patterns.push(/^[ \t]*@(?:use|forward|import)\s+(['"])([^'"]+)\1/gm);
   }
-  if (extension === '.html' && !sassOnly) {
+  if (extension === ".html" && !sassOnly) {
     patterns.push(/<link\b[^>]*\bhref=(["'])([^"']+)\1/g);
   }
   // Only a file whose imports are read is read: a shared module may hold
@@ -1234,7 +1664,7 @@ export function importsOf(
   if (patterns.length === 0 || !existsSync(path)) {
     return [];
   }
-  const content = readFileSync(path, 'utf8');
+  const content = readFileSync(path, "utf8");
   const found: Array<{ index: number; specifier: string }> = [];
   for (const pattern of patterns) {
     for (const match of content.matchAll(pattern)) {
@@ -1246,13 +1676,13 @@ export function importsOf(
   }
   if (styles.includes(extension) && !sassOnly) {
     for (const match of content.matchAll(
-      /\burl\(\s*(['"]?)([^'")\s]+)\1\s*\)/g
+      /\burl\(\s*(['"]?)([^'")\s]+)\1\s*\)/g,
     )) {
       // A relative path, its query and fragment left off; not a data URL,
       // an absolute URL, a root path or a fragment.
-      const reference = match[2].replace(/[?#].*$/, '');
+      const reference = match[2].replace(/[?#].*$/, "");
       if (
-        reference === '' ||
+        reference === "" ||
         /^[a-z][a-z0-9+.-]*:/i.test(match[2]) ||
         /^[/#]/.test(match[2])
       ) {
@@ -1268,7 +1698,7 @@ export function importsOf(
     ...new Set(
       found
         .sort((first, second) => first.index - second.index)
-        .map((entry) => entry.specifier)
+        .map((entry) => entry.specifier),
     ),
   ];
 }
@@ -1279,40 +1709,40 @@ export function importsOf(
  */
 function isCoveredByFiles(entries: unknown[], path: string): boolean {
   const candidates = path
-    .split('/')
-    .map((_, index, parts) => parts.slice(0, index + 1).join('/'));
+    .split("/")
+    .map((_, index, parts) => parts.slice(0, index + 1).join("/"));
   return entries.some((entry) => {
-    if (typeof entry !== 'string' || entry.startsWith('!')) {
+    if (typeof entry !== "string" || entry.startsWith("!")) {
       return false;
     }
-    const normalized = entry.replace(/^\.\//, '').replace(/\/+$/, '');
+    const normalized = entry.replace(/^\.\//, "").replace(/\/+$/, "");
     if (!/[*?]/.test(normalized)) {
       return candidates.includes(normalized);
     }
     const pattern = new RegExp(
       `^${normalized
-        .split('**')
+        .split("**")
         .map((part) =>
           part
-            .split('*')
+            .split("*")
             .map((piece) =>
-              piece.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, '[^/]')
+              piece.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, "[^/]"),
             )
-            .join('[^/]*')
+            .join("[^/]*"),
         )
-        .join('.*')}$`
+        .join(".*")}$`,
     );
     return candidates.some((candidate) => pattern.test(candidate));
   });
 }
 
 function readKitPackage(kitDirectory: string): KitPackage {
-  const packagePath = join(kitDirectory, 'package.json');
+  const packagePath = join(kitDirectory, "package.json");
   if (!existsSync(packagePath)) {
     return {};
   }
   try {
-    return JSON.parse(readFileSync(packagePath, 'utf8')) as KitPackage;
+    return JSON.parse(readFileSync(packagePath, "utf8")) as KitPackage;
   } catch {
     return {};
   }

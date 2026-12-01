@@ -3,7 +3,7 @@ import {
   COLOR_TYPE,
   SIZE_TYPE,
   SIZES,
-  modifiersFor,
+  variantFor,
   stylesApiProps,
   when,
 } from '../template-helpers/kit';
@@ -45,7 +45,6 @@ export default defineTemplate({
       type: 'element',
       tag: { $expression: "component ?? 'button'", default: 'button' },
       passthrough: true,
-      extensions: { bem: { block: 'mk-button' } },
       attributes: {
         type: { $expression: "component === 'a' ? undefined : type" },
         class: [{ $expression: 'classNames?.root' }],
@@ -91,37 +90,38 @@ export default defineTemplate({
           color: 'var(--mk-color-white)',
           ':hover': { background: 'var(--button-hover)' },
           ':disabled': { cursor: 'not-allowed', opacity: 0.6 },
-          '&.mk-button--light': {
+          $expression: 'styles?.root',
+        },
+      },
+      variants: [
+        variantFor('variant', VARIANTS, {
+          light: {
             background: 'var(--button-light)',
             color: 'var(--button-color)',
           },
-          '&.mk-button--outline': {
+          outline: {
             background: 'transparent',
             borderColor: 'var(--button-color)',
             color: 'var(--button-color)',
           },
-          '&.mk-button--subtle': {
+          subtle: {
             background: 'transparent',
             color: 'var(--button-color)',
           },
-          '&.mk-button--full-width': { display: 'flex', width: '100%' },
-          $expression: 'styles?.root',
-        },
-      },
-      conditionalAttributes: [
-        ...modifiersFor('mk-button', 'variant', VARIANTS),
-        ...modifiersFor('mk-button', 'size', SIZES),
+        }),
+        variantFor('size', SIZES),
         {
           condition: 'fullWidth',
-          attributes: { class: ['mk-button--full-width'] },
+          modifier: 'full-width',
+          style: { display: 'flex', width: '100%' },
         },
-        { condition: 'loading', attributes: { class: ['mk-button--loading'] } },
+        { condition: 'loading', modifier: 'loading' },
       ],
       children: [
         when('loading', {
           type: 'element',
           tag: 'span',
-          extensions: { bem: { element: 'loader' } },
+          naming: { part: 'loader' },
           attributes: {
             class: [{ $expression: 'classNames?.loader' }],
             'aria-hidden': 'true',
@@ -140,7 +140,7 @@ export default defineTemplate({
         {
           type: 'element',
           tag: 'span',
-          extensions: { bem: { element: 'inner' } },
+          naming: { part: 'inner' },
           attributes: {
             class: [{ $expression: 'classNames?.inner' }],
             style: {
@@ -150,17 +150,16 @@ export default defineTemplate({
               $expression: 'styles?.inner',
             },
           },
-          conditionalAttributes: [
-            {
-              condition: 'loading',
-              attributes: { class: ['mk-button__inner--hidden'] },
-            },
+          // `opacity: 0` hides the label while loading; `visibility: hidden` would also
+          // take it out of the accessibility tree and leave the button with no name.
+          variants: [
+            { condition: 'loading', modifier: 'hidden', style: { opacity: 0 } },
           ],
           children: [
             when('leftSection', {
               type: 'element',
               tag: 'span',
-              extensions: { bem: { element: 'section', modifiers: ['left'] } },
+              naming: { part: 'section', modifiers: ['left'] },
               attributes: {
                 class: [{ $expression: 'classNames?.section' }],
                 style: { $expression: 'styles?.section' },
@@ -171,7 +170,7 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'span',
-              extensions: { bem: { element: 'label' } },
+              naming: { part: 'label' },
               attributes: {
                 class: [{ $expression: 'classNames?.label' }],
                 style: { $expression: 'styles?.label' },
@@ -181,7 +180,7 @@ export default defineTemplate({
             when('rightSection', {
               type: 'element',
               tag: 'span',
-              extensions: { bem: { element: 'section', modifiers: ['right'] } },
+              naming: { part: 'section', modifiers: ['right'] },
               attributes: {
                 class: [{ $expression: 'classNames?.section' }],
                 style: { $expression: 'styles?.section' },
@@ -194,8 +193,5 @@ export default defineTemplate({
       ],
     },
   ],
-  // `opacity: 0` hides the label while loading; `visibility: hidden` would also
-  // take it out of the accessibility tree and leave the button with no name.
-  style:
-    '@keyframes mk-spin {\n  to { transform: rotate(360deg); }\n}\n.mk-button__inner--hidden { opacity: 0; }',
+  style: '@keyframes mk-spin {\n  to { transform: rotate(360deg); }\n}',
 });

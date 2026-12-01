@@ -3,30 +3,30 @@
 // the resolved story refuses children on one, so check, generate and build all
 // name the mistake instead of the Svelte build failing on it.
 
-import { compile } from 'svelte/compiler';
-import { describe, expect, it } from 'vitest';
-import { emitReactRegistry } from '../src/emit/react';
-import { emitSvelteWrapper } from '../src/emit/svelte';
-import { emitVueRegistry } from '../src/emit/vue';
-import { resolveStory } from '../src/model';
+import { compile } from "svelte/compiler";
+import { describe, expect, it } from "vitest";
+import { emitReactRegistry } from "../src/emit/react";
+import { emitSvelteWrapper } from "../src/emit/svelte";
+import { emitVueRegistry } from "../src/emit/vue";
+import { resolveStory } from "../src/model";
 import type {
   EnumeratedComponent,
   SlotFill,
   ResolvedStory,
-} from '../src/lib/types';
+} from "../src/lib/types";
 
 const kit = (_name: string, target: string) => `kit/${target}`;
 
 const image: SlotFill = {
-  kind: 'html',
-  tag: 'img',
-  props: { src: 'hero.png', alt: '' },
+  kind: "html",
+  tag: "img",
+  props: { src: "hero.png", alt: "" },
 };
 
 function model(over: Partial<ResolvedStory> = {}): ResolvedStory {
   return {
-    name: 'Hero',
-    title: 'Components/Hero',
+    name: "Hero",
+    title: "Components/Hero",
     omit: false,
     standalone: true,
     unlisted: false,
@@ -34,13 +34,13 @@ function model(over: Partial<ResolvedStory> = {}): ResolvedStory {
     defaultProps: {},
     scenarios: [],
     slotComponents: [],
-    contentSlots: { default: true, named: ['media'] },
-    targets: ['react', 'vue', 'svelte'],
+    contentSlots: { default: true, named: ["media"] },
+    targets: ["react", "vue", "svelte"],
     slots: {
       default: {
-        kind: 'html',
-        tag: 'p',
-        children: { kind: 'fragment', children: [{ kind: 'html', tag: 'br' }] },
+        kind: "html",
+        tag: "p",
+        children: { kind: "fragment", children: [{ kind: "html", tag: "br" }] },
       },
       named: { media: image },
     },
@@ -48,49 +48,49 @@ function model(over: Partial<ResolvedStory> = {}): ResolvedStory {
   };
 }
 
-describe('a void element in an html fill', () => {
-  it('is self-closed in the React registry', () => {
+describe("a void element in an html fill", () => {
+  it("is self-closed in the React registry", () => {
     const registry = emitReactRegistry([model()], kit);
     expect(registry).toContain('media={<img src={"hero.png"} alt={""} />}');
-    expect(registry).toContain('<p><br /></p>');
-    expect(registry).not.toContain('</img>');
-    expect(registry).not.toContain('</br>');
+    expect(registry).toContain("<p><br /></p>");
+    expect(registry).not.toContain("</img>");
+    expect(registry).not.toContain("</br>");
   });
 
-  it('is self-closed in the Vue registry', () => {
+  it("is self-closed in the Vue registry", () => {
     const registry = emitVueRegistry([model()], kit);
     expect(registry).toContain(
-      `<template #media><img :src='\\"hero.png\\"' :alt='\\"\\"' /></template>`
+      `<template #media><img :src='\\"hero.png\\"' :alt='\\"\\"' /></template>`,
     );
-    expect(registry).toContain('<p><br /></p>');
-    expect(registry).not.toContain('</img>');
+    expect(registry).toContain("<p><br /></p>");
+    expect(registry).not.toContain("</img>");
   });
 
-  it('is self-closed in the Svelte wrapper, which the Svelte compiler accepts', () => {
-    const wrapper = emitSvelteWrapper(model(), () => './barrel.js');
+  it("is self-closed in the Svelte wrapper, which the Svelte compiler accepts", () => {
+    const wrapper = emitSvelteWrapper(model(), () => "./barrel.js");
     expect(wrapper.source).toContain(
-      '{#snippet media()}<img src={"hero.png"} alt={""} />{/snippet}'
+      '{#snippet media()}<img src={"hero.png"} alt={""} />{/snippet}',
     );
-    expect(wrapper.source).not.toContain('</img>');
+    expect(wrapper.source).not.toContain("</img>");
     expect(() =>
       compile(wrapper.source, {
-        generate: 'client',
+        generate: "client",
         filename: wrapper.fileName,
-      })
+      }),
     ).not.toThrow();
   });
 });
 
-describe('resolveStory - children on a void element', () => {
+describe("resolveStory - children on a void element", () => {
   const component: EnumeratedComponent = {
-    name: 'Hero',
-    file: 'Hero.ts',
+    name: "Hero",
+    file: "Hero.ts",
     props: {},
     hasDefaultSlot: true,
-    slotNames: ['media'],
+    slotNames: ["media"],
   };
 
-  it('refuses them, naming the component and the tag, at any depth', () => {
+  it("refuses them, naming the component and the tag, at any depth", () => {
     expect(() =>
       resolveStory(
         component,
@@ -98,15 +98,15 @@ describe('resolveStory - children on a void element', () => {
           slots: {
             named: {
               media: {
-                kind: 'fragment',
+                kind: "fragment",
                 children: [
                   {
-                    kind: 'html',
-                    tag: 'figure',
+                    kind: "html",
+                    tag: "figure",
                     children: {
-                      kind: 'html',
-                      tag: 'img',
-                      children: { kind: 'text', value: 'caption' },
+                      kind: "html",
+                      tag: "img",
+                      children: { kind: "text", value: "caption" },
                     },
                   },
                 ],
@@ -114,16 +114,16 @@ describe('resolveStory - children on a void element', () => {
             },
           },
         },
-        {}
-      )
+        {},
+      ),
     ).toThrow(
-      'Hero: the html fill <img> has children - img is a void element and takes none'
+      "Hero: the html fill <img> has children - img is a void element and takes none",
     );
   });
 
-  it('accepts a void element without them', () => {
+  it("accepts a void element without them", () => {
     expect(() =>
-      resolveStory(component, { slots: { named: { media: image } } }, {})
+      resolveStory(component, { slots: { named: { media: image } } }, {}),
     ).not.toThrow();
   });
 });

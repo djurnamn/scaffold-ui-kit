@@ -8,11 +8,14 @@
 // shows as its number. The controller keeps the choice, and the address with
 // it (`width=768`). With no pane widths in the catalog and none chosen there
 // is nothing to pick, and no select.
-import { usePreviewController, usePreviewState } from '../../controller-context';
-import { Select, type SelectOption } from '../Select';
+import {
+  usePreviewController,
+  usePreviewState,
+} from "../../controller-context";
+import { Select, type SelectOption } from "../Select";
 
 /** The select's value while the panes fit the stage. */
-const FIT = 'fit';
+const FIT = "fit";
 
 /** Whether there is a width to pick: the catalog offers some, or one is
  *  chosen. */
@@ -29,16 +32,26 @@ export function PaneWidth() {
   if (paneWidths.length === 0 && paneWidth === undefined) return null;
   const options: SelectOption[] = [
     { value: FIT, label: FIT },
-    ...paneWidths.map(({ label, width }) => ({ value: String(width), label: `${label} ${width}` })),
+    ...paneWidths.map(({ label, width }) => ({
+      value: String(width),
+      label: `${label} ${width}`,
+    })),
   ];
-  if (paneWidth !== undefined && !paneWidths.some(({ width }) => width === paneWidth))
+  if (
+    paneWidth !== undefined &&
+    !paneWidths.some(({ width }) => width === paneWidth)
+  )
     options.push({ value: String(paneWidth), label: String(paneWidth) });
   return (
     <Select
       label="width"
       testId="select-pane-width"
       value={paneWidth === undefined ? FIT : String(paneWidth)}
-      onChange={(value) => controller.actions.setPaneWidth(value === FIT ? undefined : Number(value))}
+      onChange={(value) =>
+        controller.actions.setPaneWidth(
+          value === FIT ? undefined : Number(value),
+        )
+      }
       options={options}
     />
   );

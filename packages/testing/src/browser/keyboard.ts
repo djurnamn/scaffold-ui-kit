@@ -8,7 +8,7 @@ import {
   PREVIEW_MOUNT_ELEMENT_ID,
   readRenderError,
   type PreviewPage,
-} from '@scaffold-ui-kit/preview/testing';
+} from "@scaffold-ui-kit/preview/testing";
 
 /** A page that takes key presses as well; a Playwright `Page` is one. */
 export interface KeyboardPage extends PreviewPage {
@@ -23,7 +23,7 @@ export interface KeyboardPage extends PreviewPage {
 export interface KeyboardWalk {
   /** What was walked: the `mount`, or the `modal` open on the page, which
    *  keeps focus inside it. */
-  scope: 'mount' | 'modal';
+  scope: "mount" | "modal";
   /** The tabbable elements in the scope, in document order, each described
    *  as `tag#id`, or by its tag and first three classes when it has no id. */
   expected: string[];
@@ -38,11 +38,11 @@ export interface KeyboardWalk {
 }
 
 /** The attribute that numbers the tabbable elements during a walk. */
-const WALK_ATTRIBUTE = 'data-keyboard-walk';
+const WALK_ATTRIBUTE = "data-keyboard-walk";
 /** The attribute that marks the stops placed before and after the mount. */
-const SENTINEL_ATTRIBUTE = 'data-keyboard-walk-sentinel';
+const SENTINEL_ATTRIBUTE = "data-keyboard-walk-sentinel";
 /** The attribute that marks the modal a walk goes around. */
-const SCOPE_ATTRIBUTE = 'data-keyboard-walk-scope';
+const SCOPE_ATTRIBUTE = "data-keyboard-walk-scope";
 
 /** How many presses in a row may leave focus on the modal itself or on the
  *  body as Tab comes around a modal: a native dialog passes through the
@@ -96,7 +96,7 @@ function prepareWalk(argument: {
   sentinelAttribute: string;
   scopeAttribute: string;
 }): {
-  scope: 'mount' | 'modal';
+  scope: "mount" | "modal";
   stops: string[];
   segmented: string[];
   composites: string[];
@@ -104,29 +104,29 @@ function prepareWalk(argument: {
   const mount = document.getElementById(argument.mountId);
   if (!mount) throw new Error(`No element has the id ${argument.mountId}.`);
   const selector = [
-    'a[href]',
-    'area[href]',
-    'button',
+    "a[href]",
+    "area[href]",
+    "button",
     'input:not([type="hidden"])',
-    'select',
-    'textarea',
-    'iframe',
-    'audio[controls]',
-    'video[controls]',
-    'summary',
+    "select",
+    "textarea",
+    "iframe",
+    "audio[controls]",
+    "video[controls]",
+    "summary",
     '[contenteditable]:not([contenteditable="false"])',
-    '[tabindex]',
-  ].join(',');
+    "[tabindex]",
+  ].join(",");
   const shown = (element: HTMLElement) =>
     element.getClientRects().length > 0 &&
-    getComputedStyle(element).visibility !== 'hidden';
+    getComputedStyle(element).visibility !== "hidden";
   const modals = [
     ...document.querySelectorAll<HTMLElement>('dialog, [aria-modal="true"]'),
   ].filter((element) =>
     element instanceof HTMLDialogElement &&
-    element.getAttribute('aria-modal') !== 'true'
-      ? element.matches(':modal')
-      : shown(element) && !element.closest('[inert]')
+    element.getAttribute("aria-modal") !== "true"
+      ? element.matches(":modal")
+      : shown(element) && !element.closest("[inert]"),
   );
   const modal =
     [...modals]
@@ -137,42 +137,42 @@ function prepareWalk(argument: {
   const isEditingHost = (element: HTMLElement) =>
     element.isContentEditable &&
     element.parentElement?.isContentEditable !== true &&
-    !element.hasAttribute('tabindex');
+    !element.hasAttribute("tabindex");
   const candidates = [...root.querySelectorAll<HTMLElement>(selector)].filter(
     (element) =>
       (element.tabIndex >= 0 || isEditingHost(element)) &&
       element.parentElement?.isContentEditable !== true &&
       !(element as HTMLButtonElement).disabled &&
-      !element.closest('[inert]') &&
-      !element.closest('fieldset[disabled]') &&
-      shown(element)
+      !element.closest("[inert]") &&
+      !element.closest("fieldset[disabled]") &&
+      shown(element),
   );
   const radioGroups = new Map<string, HTMLInputElement[]>();
   for (const element of candidates) {
     if (
       element instanceof HTMLInputElement &&
-      element.type === 'radio' &&
+      element.type === "radio" &&
       element.name
     ) {
-      const key = `${element.form?.id ?? ''}\u0000${element.name}`;
+      const key = `${element.form?.id ?? ""}\u0000${element.name}`;
       radioGroups.set(key, [...(radioGroups.get(key) ?? []), element]);
     }
   }
   const tabbable = candidates.filter((element) => {
     if (
       !(element instanceof HTMLInputElement) ||
-      element.type !== 'radio' ||
+      element.type !== "radio" ||
       !element.name
     ) {
       return true;
     }
     const group =
-      radioGroups.get(`${element.form?.id ?? ''}\u0000${element.name}`) ?? [];
+      radioGroups.get(`${element.form?.id ?? ""}\u0000${element.name}`) ?? [];
     const checked = group.find((radio) => radio.checked);
     return element === (checked ?? group[0]);
   });
   const scrolls = (overflow: string, visible: number, content: number) =>
-    (overflow === 'auto' || overflow === 'scroll') && content > visible;
+    (overflow === "auto" || overflow === "scroll") && content > visible;
   const isScroller = (element: HTMLElement) => {
     const style = getComputedStyle(element);
     return (
@@ -183,12 +183,12 @@ function prepareWalk(argument: {
   // Innermost first: a scroller that takes a stop is a focusable child of
   // the scrollers around it.
   const scrollers: HTMLElement[] = [];
-  for (const element of [...root.querySelectorAll('*')].reverse()) {
+  for (const element of [...root.querySelectorAll("*")].reverse()) {
     if (
       element instanceof HTMLElement &&
       !element.matches(selector) &&
       !element.isContentEditable &&
-      !element.closest('[inert]') &&
+      !element.closest("[inert]") &&
       shown(element) &&
       isScroller(element) &&
       ![...tabbable, ...scrollers].some((stop) => element.contains(stop))
@@ -199,7 +199,7 @@ function prepareWalk(argument: {
   const stops = [...tabbable, ...scrollers].sort((first, second) =>
     first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING
       ? -1
-      : 1
+      : 1,
   );
   const describe = (element: HTMLElement) =>
     element.tagName.toLowerCase() +
@@ -208,96 +208,96 @@ function prepareWalk(argument: {
       : [...element.classList]
           .slice(0, 3)
           .map((name) => `.${name}`)
-          .join(''));
+          .join(""));
   stops.forEach((element, index) =>
-    element.setAttribute(argument.walkAttribute, String(index))
+    element.setAttribute(argument.walkAttribute, String(index)),
   );
   const itemRoles: Record<string, string[]> = {
-    listbox: ['option'],
-    grid: ['gridcell', 'columnheader', 'rowheader'],
-    tree: ['treeitem'],
-    tablist: ['tab'],
-    menu: ['menuitem', 'menuitemcheckbox', 'menuitemradio'],
-    radiogroup: ['radio'],
+    listbox: ["option"],
+    grid: ["gridcell", "columnheader", "rowheader"],
+    tree: ["treeitem"],
+    tablist: ["tab"],
+    menu: ["menuitem", "menuitemcheckbox", "menuitemradio"],
+    radiogroup: ["radio"],
   };
   const compositeSelector = Object.keys(itemRoles)
     .map((role) => `[role="${role}"]`)
-    .join(',');
+    .join(",");
   const takesTab = (element: HTMLElement) =>
     tabbable.some((stop) => element === stop || element.contains(stop));
   const isNamedElsewhere = (element: HTMLElement) =>
-    element.id !== '' &&
+    element.id !== "" &&
     [
       ...document.querySelectorAll(
-        '[aria-controls], [aria-owns], [aria-activedescendant]'
+        "[aria-controls], [aria-owns], [aria-activedescendant]",
       ),
     ].some((other) =>
-      ['aria-controls', 'aria-owns', 'aria-activedescendant'].some((name) =>
-        (other.getAttribute(name) ?? '').split(/\s+/).includes(element.id)
-      )
+      ["aria-controls", "aria-owns", "aria-activedescendant"].some((name) =>
+        (other.getAttribute(name) ?? "").split(/\s+/).includes(element.id),
+      ),
     );
   const composites: string[] = [];
   for (const composite of [
     ...(root.matches(compositeSelector) ? [root] : []),
     ...root.querySelectorAll<HTMLElement>(compositeSelector),
   ]) {
-    if (!shown(composite) || composite.closest('[inert]')) continue;
-    const role = composite.getAttribute('role')!;
+    if (!shown(composite) || composite.closest("[inert]")) continue;
+    const role = composite.getAttribute("role")!;
     const items = [
       ...composite.querySelectorAll<HTMLElement>(
-        itemRoles[role]!.map((item) => `[role="${item}"]`).join(',')
+        itemRoles[role]!.map((item) => `[role="${item}"]`).join(","),
       ),
     ].filter(
       (item) =>
         item.closest(compositeSelector) === composite &&
-        !(item instanceof HTMLInputElement && item.type === 'radio') &&
+        !(item instanceof HTMLInputElement && item.type === "radio") &&
         !(item as HTMLButtonElement).disabled &&
-        item.getAttribute('aria-disabled') !== 'true' &&
-        shown(item)
+        item.getAttribute("aria-disabled") !== "true" &&
+        shown(item),
     );
     const stopsInside = items.filter(takesTab).length;
     if (items.length > 1 && stopsInside === items.length) {
       composites.push(
-        `${role} ${describe(composite)}: all ${items.length} of its items take Tab; it is one tab stop, and the arrow keys move inside it`
+        `${role} ${describe(composite)}: all ${items.length} of its items take Tab; it is one tab stop, and the arrow keys move inside it`,
       );
     } else if (
       items.length > 0 &&
       stopsInside === 0 &&
       !tabbable.includes(composite) &&
-      !composite.hasAttribute('aria-activedescendant') &&
+      !composite.hasAttribute("aria-activedescendant") &&
       !composite.contains(document.activeElement) &&
       !isNamedElsewhere(composite)
     ) {
       composites.push(
-        `${role} ${describe(composite)}: none of its ${items.length === 1 ? 'items' : `${items.length} items`} takes Tab, and neither does it, so the keyboard cannot reach it`
+        `${role} ${describe(composite)}: none of its ${items.length === 1 ? "items" : `${items.length} items`} takes Tab, and neither does it, so the keyboard cannot reach it`,
       );
     }
   }
   if (modal) {
-    modal.setAttribute(argument.scopeAttribute, '');
+    modal.setAttribute(argument.scopeAttribute, "");
   } else {
-    for (const position of ['beforebegin', 'afterend'] as const) {
-      const sentinel = document.createElement('span');
+    for (const position of ["beforebegin", "afterend"] as const) {
+      const sentinel = document.createElement("span");
       sentinel.tabIndex = 0;
       sentinel.setAttribute(argument.sentinelAttribute, position);
       mount.insertAdjacentElement(position, sentinel);
     }
     (
       document.querySelector(
-        `[${argument.sentinelAttribute}="beforebegin"]`
+        `[${argument.sentinelAttribute}="beforebegin"]`,
       ) as HTMLElement
     ).focus();
   }
-  const segmentedTypes = ['date', 'time', 'datetime-local', 'month', 'week'];
+  const segmentedTypes = ["date", "time", "datetime-local", "month", "week"];
   return {
-    scope: modal ? 'modal' : 'mount',
+    scope: modal ? "modal" : "mount",
     composites,
     stops: stops.map(describe),
     segmented: stops.flatMap((element, index) =>
       element instanceof HTMLInputElement &&
       segmentedTypes.includes(element.type)
         ? [String(index)]
-        : []
+        : [],
     ),
   };
 }
@@ -320,12 +320,12 @@ async function settledFocusPosition(argument: {
 }): Promise<string> {
   const read = (): string => {
     const active = document.activeElement as HTMLElement | null;
-    if (!active || active === document.body) return 'body';
+    if (!active || active === document.body) return "body";
     const sentinel = active.getAttribute(argument.sentinelAttribute);
-    if (sentinel) return sentinel === 'beforebegin' ? 'before' : 'after';
+    if (sentinel) return sentinel === "beforebegin" ? "before" : "after";
     const index = active.getAttribute(argument.walkAttribute);
     if (index !== null) return index;
-    if (active.hasAttribute(argument.scopeAttribute)) return 'scope';
+    if (active.hasAttribute(argument.scopeAttribute)) return "scope";
     const description =
       active.tagName.toLowerCase() +
       (active.id
@@ -333,11 +333,11 @@ async function settledFocusPosition(argument: {
         : [...active.classList]
             .slice(0, 3)
             .map((name) => `.${name}`)
-            .join(''));
+            .join(""));
     const scope =
       document.querySelector(`[${argument.scopeAttribute}]`) ??
       document.getElementById(argument.mountId);
-    return `${scope?.contains(active) ? 'unlisted' : 'outside'}:${description}`;
+    return `${scope?.contains(active) ? "unlisted" : "outside"}:${description}`;
   };
   const frame = () =>
     new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -367,7 +367,7 @@ async function holdStartingStop(argument: {
   sentinelAttribute: string;
 }): Promise<void> {
   const stop = document.querySelector(
-    `[${argument.sentinelAttribute}="beforebegin"]`
+    `[${argument.sentinelAttribute}="beforebegin"]`,
   ) as HTMLElement;
   const frame = () =>
     new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -394,12 +394,12 @@ function finishWalk(argument: {
   scopeAttribute: string;
 }) {
   for (const element of document.querySelectorAll(
-    `[${argument.walkAttribute}]`
+    `[${argument.walkAttribute}]`,
   )) {
     element.removeAttribute(argument.walkAttribute);
   }
   for (const sentinel of document.querySelectorAll(
-    `[${argument.sentinelAttribute}]`
+    `[${argument.sentinelAttribute}]`,
   )) {
     sentinel.remove();
   }
@@ -448,7 +448,7 @@ function finishWalk(argument: {
  */
 export async function walkKeyboard(
   page: KeyboardPage,
-  options: WalkKeyboardOptions = {}
+  options: WalkKeyboardOptions = {},
 ): Promise<KeyboardWalk> {
   const mountId = options.mountId ?? PREVIEW_MOUNT_ELEMENT_ID;
   const attributes = {
@@ -458,19 +458,19 @@ export async function walkKeyboard(
   };
   const elementCount = await page.evaluate(
     (id) => document.getElementById(id)?.childElementCount,
-    mountId
+    mountId,
   );
   if (!elementCount) {
     throw new Error(
       elementCount === undefined
         ? `walkKeyboard: no element has the id ${mountId}, so a walk would check nothing. Mount a story on a preview page first, or pass the \`mountId\` of an element on a page of your own.`
-        : `walkKeyboard: the element #${mountId} holds no elements, so a walk would check nothing. Mount a story first, or pass the \`mountId\` of a page of your own.`
+        : `walkKeyboard: the element #${mountId} holds no elements, so a walk would check nothing. Mount a story first, or pass the \`mountId\` of a page of your own.`,
     );
   }
   const renderError = await readRenderError(page);
   if (renderError !== undefined) {
     throw new Error(
-      `walkKeyboard: the mounted story threw as it rendered, so a walk would check nothing: ${renderError}`
+      `walkKeyboard: the mounted story threw as it rendered, so a walk would check nothing: ${renderError}`,
     );
   }
   const {
@@ -519,7 +519,7 @@ export async function walkKeyboard(
     while (reached.length <= expected.length) {
       await page.keyboard.press(key);
       const position = await settledPosition();
-      if (position === 'scope' || position === 'body') {
+      if (position === "scope" || position === "body") {
         pressesBetweenEnds += 1;
         if (
           expected.length === 0 ||
@@ -555,30 +555,30 @@ export async function walkKeyboard(
         order.every(
           (_, index) =>
             reached[index] ===
-            order[(order.indexOf(reached[0]!) + index) % order.length]
+            order[(order.indexOf(reached[0]!) + index) % order.length],
         );
   try {
     const order = expected.map((_, index) => String(index));
     const failures: string[] = [];
     let forward: string[];
     let backward: string[];
-    if (scope === 'modal') {
+    if (scope === "modal") {
       const around = expected.length
-        ? `${expected.join(' → ')} and around to the first again`
-        : 'focus to stay in the modal';
+        ? `${expected.join(" → ")} and around to the first again`
+        : "focus to stay in the modal";
       const aroundBack = expected.length
-        ? `${[...expected].reverse().join(' → ')} and around to the first again`
-        : 'focus to stay in the modal';
-      forward = await walkAround('Tab');
-      backward = await walkAround('Shift+Tab');
+        ? `${[...expected].reverse().join(" → ")} and around to the first again`
+        : "focus to stay in the modal";
+      forward = await walkAround("Tab");
+      backward = await walkAround("Shift+Tab");
       if (!wentAround(forward, order)) {
         failures.push(
-          `Tab: expected ${around}, from wherever the modal put focus; focus went to ${forward.map(describeStop).join(' → ') || 'nothing'}`
+          `Tab: expected ${around}, from wherever the modal put focus; focus went to ${forward.map(describeStop).join(" → ") || "nothing"}`,
         );
       }
       if (!wentAround(backward, [...order].reverse())) {
         failures.push(
-          `Shift+Tab: expected ${aroundBack}; focus went to ${backward.map(describeStop).join(' → ') || 'nothing'}`
+          `Shift+Tab: expected ${aroundBack}; focus went to ${backward.map(describeStop).join(" → ") || "nothing"}`,
         );
       }
       if (failures.length === 0) {
@@ -587,16 +587,16 @@ export async function walkKeyboard(
       }
     } else {
       await page.evaluate(holdStartingStop, attributes);
-      forward = await walk('Tab', 'after');
-      backward = await walk('Shift+Tab', 'before');
+      forward = await walk("Tab", "after");
+      backward = await walk("Shift+Tab", "before");
       if (forward.join() !== order.join()) {
         failures.push(
-          `Tab: expected ${expected.join(' → ') || 'nothing'}; focus went to ${forward.map(describeStop).join(' → ') || 'nothing'}`
+          `Tab: expected ${expected.join(" → ") || "nothing"}; focus went to ${forward.map(describeStop).join(" → ") || "nothing"}`,
         );
       }
       if (backward.join() !== [...order].reverse().join()) {
         failures.push(
-          `Shift+Tab: expected ${[...expected].reverse().join(' → ') || 'nothing'}; focus went to ${backward.map(describeStop).join(' → ') || 'nothing'}`
+          `Shift+Tab: expected ${[...expected].reverse().join(" → ") || "nothing"}; focus went to ${backward.map(describeStop).join(" → ") || "nothing"}`,
         );
       }
     }

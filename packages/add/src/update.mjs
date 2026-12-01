@@ -2,12 +2,13 @@
  * The `update` command: brings copies to what the installed kit writes,
  * replacing untouched files and merging the kit's changes into edited ones.
  */
-import { isText } from './kit.mjs';
-import { hashOf, inLineEndingsOf, normalizeLineEndings } from './ledger.mjs';
-import { hasGit, mergeFile } from './merge.mjs';
-import { partComesWithRoot } from './plan.mjs';
-import { entryFor, sameContent } from './project.mjs';
-import { recheck } from './recheck.mjs';
+import { isText } from "./kit.mjs";
+import { hashOf, inLineEndingsOf, normalizeLineEndings } from "./ledger.mjs";
+import { hasGit, mergeFile } from "./merge.mjs";
+import { partComesWithRoot } from "./plan.mjs";
+import { entryFor, sameContent } from "./project.mjs";
+import { recheck } from "./recheck.mjs";
+import { stampedSettings } from "./stylings.mjs";
 
 /**
  * Runs `update [component...]`; no names updates every copy. Exits
@@ -19,19 +20,19 @@ import { recheck } from './recheck.mjs';
  */
 export function updateCommand(project, requests, commandName) {
   const { kit, ledger } = project;
-  const comparable = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const comparable = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
   const wanted = new Set(requests.map(comparable));
   const all = ledger.entries().filter(([, entry]) => kit.answersFor(entry));
   const ownersOf = (entry) =>
     entry.components ??
     (entry.component !== undefined ? [entry.component] : []);
   const recorded = new Set(
-    all.flatMap(([, entry]) => ownersOf(entry)).map(comparable)
+    all.flatMap(([, entry]) => ownersOf(entry)).map(comparable),
   );
   for (const request of requests) {
     if (!recorded.has(comparable(request))) {
       throw new Error(
-        `No copy of '${request}' is recorded here; copy it with \`${commandName} add ${request}\`.`
+        `No copy of '${request}' is recorded here; copy it with \`${commandName} add ${request}\`.`,
       );
     }
   }
@@ -43,15 +44,17 @@ export function updateCommand(project, requests, commandName) {
   const otherParts = new Map();
   for (const [, entry] of all) {
     if (
-      entry.piece !== 'component' ||
+      entry.piece !== "component" ||
       entry.component === undefined ||
       !wanted.has(comparable(entry.component))
     ) {
       continue;
     }
     const target = entry.settings?.target;
-    for (const part of kit.component(entry.component)?.parts ?? []) {
-      const parts = partComesWithRoot(kit, target, part)
+    // Read in the styling the copy was made in.
+    const recorded = kit.readingOf(kit.stylingOf(entry)) ?? kit;
+    for (const part of recorded.component(entry.component)?.parts ?? []) {
+      const parts = partComesWithRoot(recorded, target, part)
         ? coveredParts
         : otherParts;
       if (!parts.has(target)) parts.set(target, new Set());
@@ -64,12 +67,14 @@ export function updateCommand(project, requests, commandName) {
     wanted.size === 0
       ? all
       : all.filter(([, entry]) =>
-          ownersOf(entry).some((owner) => covers(owner, entry.settings?.target))
+          ownersOf(entry).some((owner) =>
+            covers(owner, entry.settings?.target),
+          ),
         );
   const leftParts = all.filter(
     ([, entry]) =>
       otherParts.get(entry.settings?.target)?.has(entry.component) &&
-      !entries.some(([, covered]) => covered === entry)
+      !entries.some(([, covered]) => covered === entry),
   );
   const skippedShared =
     wanted.size === 0
@@ -79,11 +84,11 @@ export function updateCommand(project, requests, commandName) {
     console.log(`No copies of ${kit.name} recorded here.`);
     return;
   }
-  const { expected, planned, added, warnings } = recheck(
+  const { expected, planned, dropped, added, warnings } = recheck(
     kit,
     ledger,
     entries,
-    project.settings?.layout?.shared
+    project.settings?.layout?.shared,
   );
   // The parts left out that the kit has moved on from, for the closing line.
   const { expected: leftExpected } = recheck(kit, ledger, leftParts);
@@ -97,7 +102,7 @@ export function updateCommand(project, requests, commandName) {
             now !== undefined && base !== undefined && !sameContent(base, now)
           );
         })
-        .map(([, entry]) => entry.component)
+        .map(([, entry]) => entry.component),
     ),
   ];
 
@@ -107,63 +112,63 @@ export function updateCommand(project, requests, commandName) {
     const action = settle(path, entry);
     // A write would turn a symbolic link into a file and leave its target
     // as it was, so a link is never written over.
-    return ['replace', 'merge'].includes(action.kind) &&
+    return ["replace", "merge"].includes(action.kind) &&
       project.isSymbolicLink(path)
-      ? { path, entry, kind: 'symbolic-link' }
+      ? { path, entry, kind: "symbolic-link" }
       : action;
   });
   function settle(path, entry) {
     const theirs = expected.get(path);
     const disk = project.readFile(path);
     const base = ledger.base(entry.hash);
-    if (theirs === undefined) return { path, entry, kind: 'removed' };
-    if (disk === undefined) return { path, entry, kind: 'missing' };
+    if (theirs === undefined) return { path, entry, kind: "removed" };
+    if (disk === undefined) return { path, entry, kind: "missing" };
     const untouched = hashOf(disk) === entry.hash;
     const markers =
       !untouched &&
       isText(path) &&
-      /^<{7} /m.test(disk.toString('utf8')) &&
-      /^>{7} /m.test(disk.toString('utf8'));
+      /^<{7} /m.test(disk.toString("utf8")) &&
+      /^>{7} /m.test(disk.toString("utf8"));
     if (entry.merging !== undefined && !markers) {
       // A conflict resolved: the consumer's file already holds the kit
       // version it conflicted with, or is merged on from it.
       if (hashOf(theirs) === entry.merging) {
-        return { path, entry, kind: 'resolved', theirs };
+        return { path, entry, kind: "resolved", theirs };
       }
       const merged = ledger.base(entry.merging);
       if (merged !== undefined) {
-        return { path, entry, kind: 'merge', theirs, disk, base: merged };
+        return { path, entry, kind: "merge", theirs, disk, base: merged };
       }
     }
     if (markers) {
       return {
         path,
         entry,
-        kind: entry.merging !== undefined ? 'unresolved' : 'foreign-markers',
+        kind: entry.merging !== undefined ? "unresolved" : "foreign-markers",
         theirs,
       };
     }
     if (base !== undefined && sameContent(base, theirs)) {
-      return { path, entry, kind: 'unchanged', theirs };
+      return { path, entry, kind: "unchanged", theirs };
     }
     if (untouched && sameContent(disk, theirs)) {
       // Its base is missing, and it already holds what the kit writes.
-      return { path, entry, kind: 'unchanged', theirs };
+      return { path, entry, kind: "unchanged", theirs };
     }
-    if (untouched) return { path, entry, kind: 'replace', theirs, disk };
+    if (untouched) return { path, entry, kind: "replace", theirs, disk };
     if (sameContent(disk, theirs))
-      return { path, entry, kind: 'matches', theirs };
-    if (base === undefined) return { path, entry, kind: 'no-base', theirs };
-    if (!isText(path)) return { path, entry, kind: 'binary', theirs };
-    return { path, entry, kind: 'merge', theirs, disk, base };
+      return { path, entry, kind: "matches", theirs };
+    if (base === undefined) return { path, entry, kind: "no-base", theirs };
+    if (!isText(path)) return { path, entry, kind: "binary", theirs };
+    return { path, entry, kind: "merge", theirs, disk, base };
   }
-  if (actions.some((action) => action.kind === 'merge') && !hasGit()) {
+  if (actions.some((action) => action.kind === "merge") && !hasGit()) {
     throw new Error(
-      "update merges edited files with git merge-file, and git is not on the path. Install git and run update again, or take the kit's version with add <component> --force, or remove a shared file and run add <component> again."
+      "update merges edited files with git merge-file, and git is not on the path. Install git and run update again, or take the kit's version with add <component> --force, or remove a shared file and run add <component> again.",
     );
   }
   for (const action of actions) {
-    if (action.kind !== 'merge') continue;
+    if (action.kind !== "merge") continue;
     const display = project.display(action.path);
     const { content, conflicts } = mergeFile(
       {
@@ -175,7 +180,7 @@ export function updateCommand(project, requests, commandName) {
         ours: display,
         base: `${display} (${action.entry.kit})`,
         theirs: `${kit.name} ${kit.version}`,
-      }
+      },
     );
     action.merged = content;
     action.conflicts = conflicts;
@@ -183,13 +188,13 @@ export function updateCommand(project, requests, commandName) {
   const additions = added.filter(
     ({ file, settings }) =>
       wanted.size === 0 ||
-      file.piece === 'shared' ||
+      file.piece === "shared" ||
       // Planned only from the copies this run covers: what they now reach.
       file.requested === false ||
       (file.components !== undefined
         ? [...file.components]
         : [file.component]
-      ).some((owner) => owner !== undefined && covers(owner, settings.target))
+      ).some((owner) => owner !== undefined && covers(owner, settings.target)),
   );
   for (const { file } of additions) project.checkInside(file.path);
 
@@ -197,6 +202,7 @@ export function updateCommand(project, requests, commandName) {
   const lines = [];
   const say = (text, error = false) => lines.push({ text, error });
   let conflicted = 0;
+  let refused = 0;
   try {
     for (const action of actions) {
       const { path, entry } = action;
@@ -206,69 +212,84 @@ export function updateCommand(project, requests, commandName) {
       const record = (base) =>
         ledger.set(
           path,
-          entryFor(planned.get(path) ?? entry, kit, entry.settings, base),
-          base
+          // With the styling the copy is in written out, so it keeps it.
+          entryFor(
+            planned.get(path) ?? entry,
+            kit,
+            stampedSettings(kit, entry),
+            base,
+          ),
+          base,
         );
       switch (action.kind) {
-        case 'removed':
-          say(
-            `warning: kept ${display} (${kit.name} ${kit.version} no longer writes it)`,
-            true
-          );
+        case "removed":
+          if (dropped.has(path)) {
+            // Never brought to another styling without being asked to.
+            refused += 1;
+            say(
+              `kept ${display} (copied in the '${dropped.get(path)}' styling, which ${kit.name} ${kit.version} no longer has; update does not move a copy to another styling: ${entry.layer !== undefined ? "remove it and run add <component> again" : `copy it again with \`${commandName} add ${(entry.components ?? [entry.component]).join(" ")}\``})`,
+              true,
+            );
+          } else {
+            say(
+              `warning: kept ${display} (${kit.name} ${kit.version} no longer writes it)`,
+              true,
+            );
+          }
           break;
-        case 'missing':
+        case "missing":
           say(
             `warning: ${display} is missing; copy it again with \`${commandName} add\``,
-            true
+            true,
           );
           break;
-        case 'unchanged':
+        case "unchanged":
           // The same content, now at the installed versions and source.
           record(ledger.base(entry.hash) ?? action.theirs);
           break;
-        case 'symbolic-link':
+        case "symbolic-link":
           conflicted += 1;
           say(
             `skipped ${display} (a symbolic link; update writes only regular files, so replace the link with the file it points to and run update again)`,
-            true
+            true,
           );
           break;
-        case 'replace':
+        case "replace":
           project.writeFile(path, inLineEndingsOf(action.theirs, action.disk));
           record(action.theirs);
           say(`updated ${display}`);
           break;
-        case 'matches':
+        case "matches":
           record(action.theirs);
           say(`updated ${display} (already matches the kit)`);
           break;
-        case 'no-base':
-        case 'binary':
+        case "no-base":
+        case "binary":
           conflicted += 1;
           say(
-            `conflict ${display} (${action.kind === 'binary' ? 'an edited binary file' : 'edited, and its stored base is missing'}; kept yours; ${takeTheKitsVersion(action.entry, commandName)})`,
-            true
+            `conflict ${display} (${action.kind === "binary" ? "an edited binary file" : "edited, and its stored base is missing"}; kept yours; ${takeTheKitsVersion(action.entry, commandName)})`,
+            true,
           );
           break;
-        case 'resolved':
+        case "resolved":
           record(action.theirs);
           say(`resolved ${display}`);
           break;
-        case 'unresolved':
+        case "unresolved":
           conflicted += 1;
           say(
             `conflict ${display} (still holds conflict markers; resolve them and run update again)`,
-            true
+            true,
           );
           break;
-        case 'foreign-markers':
+        case "foreign-markers":
           conflicted += 1;
           say(
             `conflict ${display} (holds conflict markers update did not write; resolve them, or ${takeTheKitsVersion(action.entry, commandName)})`,
-            true
+            true,
           );
           break;
-        case 'merge':
+        case "merge":
           project.writeFile(path, inLineEndingsOf(action.merged, action.disk));
           if (action.conflicts > 0) {
             // The old entry stays until the consumer resolves the markers
@@ -280,11 +301,11 @@ export function updateCommand(project, requests, commandName) {
               { ...entry, merging: hashOf(action.theirs) },
               // Its own base, if it is still stored; never another under
               // its hash.
-              ledger.base(entry.hash)
+              ledger.base(entry.hash),
             );
             say(
-              `conflict ${display} (${action.conflicts} conflict${action.conflicts === 1 ? '' : 's'} marked in the file; resolve ${action.conflicts === 1 ? 'it' : 'them'} and run update again)`,
-              true
+              `conflict ${display} (${action.conflicts} conflict${action.conflicts === 1 ? "" : "s"} marked in the file; resolve ${action.conflicts === 1 ? "it" : "them"} and run update again)`,
+              true,
             );
           } else {
             record(action.theirs);
@@ -299,14 +320,14 @@ export function updateCommand(project, requests, commandName) {
       if (disk === undefined && project.isSymbolicLink(file.path)) {
         say(
           `warning: skipped ${display} (a symbolic link to nothing; update writes only regular files)`,
-          true
+          true,
         );
         continue;
       }
       if (disk !== undefined && !sameContent(disk, file.content)) {
         say(
           `warning: kept ${display} (already present, and not what the kit writes there)`,
-          true
+          true,
         );
         continue;
       }
@@ -314,9 +335,9 @@ export function updateCommand(project, requests, commandName) {
       ledger.set(
         file.path,
         entryFor(file, kit, settings, file.content),
-        file.content
+        file.content,
       );
-      say(`${disk === undefined ? 'added' : 'kept'} ${display}`);
+      say(`${disk === undefined ? "added" : "kept"} ${display}`);
     }
   } finally {
     ledger.save();
@@ -327,24 +348,24 @@ export function updateCommand(project, requests, commandName) {
   for (const warning of warnings) console.error(`warning: ${warning}`);
   if (skippedShared > 0) {
     console.log(
-      `Left ${skippedShared} shared file${skippedShared === 1 ? '' : 's'} as ${skippedShared === 1 ? 'it is' : 'they are'}: \`${commandName} update\` without names updates shared modules too.`
+      `Left ${skippedShared} shared file${skippedShared === 1 ? "" : "s"} as ${skippedShared === 1 ? "it is" : "they are"}: \`${commandName} update\` without names updates shared modules too.`,
     );
   }
   if (differingParts.length > 0) {
     const one = differingParts.length === 1;
     console.log(
-      `Left ${differingParts.join(', ')} as ${one ? 'it is' : 'they are'}, though the kit would write ${one ? 'it' : 'them'} differently now: \`${commandName} update ${differingParts.join(' ')}\` brings ${one ? 'it' : 'them'} in.`
+      `Left ${differingParts.join(", ")} as ${one ? "it is" : "they are"}, though the kit would write ${one ? "it" : "them"} differently now: \`${commandName} update ${differingParts.join(" ")}\` brings ${one ? "it" : "them"} in.`,
     );
   }
-  if (conflicted > 0) {
+  if (conflicted > 0 || refused > 0) {
     process.exitCode = 1;
   } else if (
     !actions.some((action) =>
-      ['replace', 'matches', 'merge', 'resolved'].includes(action.kind)
+      ["replace", "matches", "merge", "resolved"].includes(action.kind),
     )
   ) {
     console.log(
-      `Every copy${requests.length > 0 ? ` of ${requests.join(', ')}` : ''} is up to date with ${kit.name} ${kit.version}.`
+      `Every copy${requests.length > 0 ? ` of ${requests.join(", ")}` : ""} is up to date with ${kit.name} ${kit.version}.`,
     );
   }
 }
@@ -359,5 +380,5 @@ function takeTheKitsVersion(entry, commandName) {
     return "remove it and run add <component> again to take the kit's";
   }
   const owners = entry.components ?? [entry.component];
-  return `take the kit's version with \`${commandName} add ${owners.join(' or ')} --force\``;
+  return `take the kit's version with \`${commandName} add ${owners.join(" or ")} --force\``;
 }

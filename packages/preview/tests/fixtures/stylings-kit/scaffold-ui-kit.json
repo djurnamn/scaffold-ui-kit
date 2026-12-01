@@ -1,0 +1,34 @@
+{
+  "name": "stylings-kit",
+  "targets": ["react", "vue", "svelte", "html"],
+  "stylesheetPlacement": "separate-file",
+  "defaultStyling": "semantic",
+  "stylings": {
+    "utility": {
+      "styling": ["tailwind"],
+      "stylesheetPlacement": "in-file",
+      "exclude": ["Menu"],
+      "preview": {
+        "themes": [
+          { "id": "plain", "label": "Plain", "css": "themes/utility.css" }
+        ]
+      }
+    },
+    "semantic": { "styling": ["bem"] }
+  },
+  "preview": {
+    "shell": "preview/shell.ts",
+    "sources": [
+      {
+        "id": "kit",
+        "label": "Components",
+        "order": 0,
+        "moduleBase": "stylings-kit/{styling}",
+        "templatesDirectory": "src/components"
+      }
+    ],
+    "themes": [
+      { "id": "plain", "label": "Plain", "css": "themes/semantic.css" }
+    ]
+  }
+}

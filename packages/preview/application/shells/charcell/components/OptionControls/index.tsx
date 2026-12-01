@@ -2,14 +2,22 @@
 // holds: the kit's options and the shell's own. An option says what it means,
 // and this shell decides where it goes (placement.ts). The widget follows the
 // option's kind: a select for a choice, an on/off toggle for a boolean.
-import { Field as CharcellField, Toggle } from 'charcell/react/unlinked';
-import { useId } from 'react';
-import { optionKind, type OptionValue, type PreviewOptionDescriptor } from '../../../../../src/shell';
-import type { CharcellRegion } from '../../configuration';
-import { usePreviewController, usePreviewState, useShellConfiguration } from '../../controller-context';
-import { optionPlacement } from '../../placement';
-import { Select } from '../Select';
-import { Hint } from '../Hint';
+import { Field as CharcellField, Toggle } from "charcell/react/unlinked";
+import { useId } from "react";
+import {
+  optionKind,
+  type OptionValue,
+  type PreviewOptionDescriptor,
+} from "../../../../../src/shell";
+import type { CharcellRegion } from "../../configuration";
+import {
+  usePreviewController,
+  usePreviewState,
+  useShellConfiguration,
+} from "../../controller-context";
+import { optionPlacement } from "../../placement";
+import { Select } from "../Select";
+import { Hint } from "../Hint";
 
 // One preview-option control (a Select or an on/off toggle).
 function OptionControl({
@@ -22,7 +30,7 @@ function OptionControl({
   onChange: (value: OptionValue) => void;
 }) {
   const labelId = useId();
-  if (optionKind(option) === 'boolean') {
+  if (optionKind(option) === "boolean") {
     // The toggle's text is its state; the option's label names it.
     return (
       <CharcellField label={option.label} labelId={labelId}>
@@ -32,7 +40,7 @@ function OptionControl({
               variant="dense"
               {...hint}
               aria-labelledby={labelId}
-              label={value ? 'on' : 'off'}
+              label={value ? "on" : "off"}
               pressed={Boolean(value)}
               onPressedChange={() => onChange(!value)}
             />
@@ -44,7 +52,7 @@ function OptionControl({
   return (
     <Select
       label={option.label}
-      value={String(value ?? '')}
+      value={String(value ?? "")}
       onChange={(value) => onChange(value)}
       options={option.values ?? []}
     />
@@ -59,7 +67,9 @@ export function OptionControls({ placement }: { placement: CharcellRegion }) {
   const values = usePreviewState((state) => state.options);
   const unavailable = usePreviewState((state) => state.unavailableOptions);
   const options = kitOptions(controller.options).filter(
-    (option) => optionPlacement(option, groups) === placement && !unavailable.includes(option.id),
+    (option) =>
+      optionPlacement(option, groups) === placement &&
+      !unavailable.includes(option.id),
   );
   return (
     <>
@@ -82,12 +92,16 @@ export function useHasOptionControls(placement: CharcellRegion): boolean {
   const { groups } = useShellConfiguration();
   const unavailable = usePreviewState((state) => state.unavailableOptions);
   return kitOptions(controller.options).some(
-    (option) => optionPlacement(option, groups) === placement && !unavailable.includes(option.id),
+    (option) =>
+      optionPlacement(option, groups) === placement &&
+      !unavailable.includes(option.id),
   );
 }
 
 /** The kit's options: the shell's own (the navigation, the views, the code
  *  panes' wrapping) have controls of their own. */
-function kitOptions(options: PreviewOptionDescriptor[]): PreviewOptionDescriptor[] {
-  return options.filter((option) => option.origin === 'kit');
+function kitOptions(
+  options: PreviewOptionDescriptor[],
+): PreviewOptionDescriptor[] {
+  return options.filter((option) => option.origin === "kit");
 }

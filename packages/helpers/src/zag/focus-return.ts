@@ -12,7 +12,7 @@ export interface FocusReturn {
    */
   finalFocusEl(
     triggerId: () => unknown,
-    finalFocus: (() => HTMLElement | null) | undefined
+    finalFocus: (() => HTMLElement | null) | undefined,
   ): () => HTMLElement | null;
 }
 
@@ -44,14 +44,14 @@ export function returningFocus(): FocusReturn {
   let opener: Element | null = null;
   return {
     remember() {
-      if (typeof document !== 'undefined') opener = document.activeElement;
+      if (typeof document !== "undefined") opener = document.activeElement;
     },
     finalFocusEl(triggerId, finalFocus) {
       return () => {
         if (!finalFocus) return null;
         const id = triggerId();
         const trigger =
-          typeof id === 'string' ? document.getElementById(id) : null;
+          typeof id === "string" ? document.getElementById(id) : null;
         if (trigger || opener?.isConnected) return null;
         return finalFocus();
       };

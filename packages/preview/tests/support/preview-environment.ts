@@ -5,13 +5,16 @@
 // sends back), fake timers, a bare URL and empty local storage, and a
 // collector for promise rejections nothing handled. `restore` puts everything back.
 
-import { vi } from 'vitest';
-import type { PreviewController, PreviewStoryReference } from '../../src/controller';
+import { vi } from "vitest";
+import type {
+  PreviewController,
+  PreviewStoryReference,
+} from "../../src/controller";
 
-export type Target = 'react' | 'vue' | 'svelte';
+export type Target = "react" | "vue" | "svelte";
 /** A preview iframe: one per target, the html pane where the kit builds
  *  html, and the single custom-view iframe. */
-export type FrameTarget = Target | 'html' | 'view';
+export type FrameTarget = Target | "html" | "view";
 
 /** One `fetch('/__preview_regenerate')` call: its URL, method and parsed body. */
 export interface RegenerationRequest {
@@ -21,7 +24,7 @@ export interface RegenerationRequest {
 }
 
 /** How the regeneration endpoint answers: 200, a 500 response, or a rejected fetch. */
-export type RegenerationOutcome = 'ok' | 'http-error' | 'network-error';
+export type RegenerationOutcome = "ok" | "http-error" | "network-error";
 
 /** A message posted to a preview iframe, with the frame it went to. */
 export interface PostedMessage {
@@ -30,12 +33,12 @@ export interface PostedMessage {
   message: unknown;
 }
 
-export const SCRIPTED_TARGETS: Target[] = ['react', 'vue', 'svelte'];
+export const SCRIPTED_TARGETS: Target[] = ["react", "vue", "svelte"];
 
 /** Which preview iframe an element is: the view pane by its page, else by its title. */
 export function targetOf(iframe: HTMLIFrameElement): FrameTarget {
-  return (iframe.getAttribute('src') ?? '').startsWith('/preview/view/')
-    ? 'view'
+  return (iframe.getAttribute("src") ?? "").startsWith("/preview/view/")
+    ? "view"
     : (iframe.title as Target);
 }
 
@@ -47,7 +50,9 @@ export interface PreviewEnvironment {
   rejections: unknown[];
   setRegenerationOutcome(outcome: RegenerationOutcome): void;
   /** The stand-in window of an iframe element. */
-  windowOf(iframe: HTMLIFrameElement): { postMessage: (message: unknown) => void };
+  windowOf(iframe: HTMLIFrameElement): {
+    postMessage: (message: unknown) => void;
+  };
   clearMessages(): void;
   /** Put the globals back; rethrows the first rejection that was not a failed regeneration. */
   restore(): Promise<void>;
@@ -59,8 +64,11 @@ export function installPreviewEnvironment(): PreviewEnvironment {
   const regeneration: RegenerationRequest[] = [];
   const htmlSource: RegenerationRequest[] = [];
   const rejections: unknown[] = [];
-  let outcome: RegenerationOutcome = 'ok';
-  const windows = new WeakMap<HTMLIFrameElement, { postMessage: (message: unknown) => void }>();
+  let outcome: RegenerationOutcome = "ok";
+  const windows = new WeakMap<
+    HTMLIFrameElement,
+    { postMessage: (message: unknown) => void }
+  >();
 
   function windowOf(iframe: HTMLIFrameElement) {
     let stand = windows.get(iframe);
@@ -68,7 +76,10 @@ export function installPreviewEnvironment(): PreviewEnvironment {
       stand = {
         postMessage: (message: unknown) => {
           // Clone, as postMessage does, so later mutation cannot rewrite history.
-          log.push({ target: targetOf(iframe), message: structuredClone(message) });
+          log.push({
+            target: targetOf(iframe),
+            message: structuredClone(message),
+          });
         },
       };
       windows.set(iframe, stand);
@@ -79,43 +90,60 @@ export function installPreviewEnvironment(): PreviewEnvironment {
   // A failed regeneration's fetch rejects inside a timer nobody awaits. Collect such
   // rejections for the test to assert on, instead of letting the runner report
   // them; `restore` rethrows any other kind.
-  const runnerListeners = process.listeners('unhandledRejection');
-  process.removeAllListeners('unhandledRejection');
+  const runnerListeners = process.listeners("unhandledRejection");
+  process.removeAllListeners("unhandledRejection");
   const collect = (reason: unknown) => rejections.push(reason);
-  process.on('unhandledRejection', collect);
+  process.on("unhandledRejection", collect);
 
   // Two warnings printed on every run, neither a behavior these tests pin:
   // happy-dom refusing to load the panes' pages, and React flagging the
   // editor's prop controls (a Field's <div>) inside a <p>.
   const consoleError = console.error;
-  const consoleSpy = vi.spyOn(console, 'error').mockImplementation((...parameters: unknown[]) => {
-    const text = parameters.map(String).join(' ');
-    if (text.includes('Iframe page loading is disabled')) return;
-    if (text.includes('cannot be a descendant of') || text.includes('cannot contain a nested')) return;
-    consoleError(...parameters);
-  });
+  const consoleSpy = vi
+    .spyOn(console, "error")
+    .mockImplementation((...parameters: unknown[]) => {
+      const text = parameters.map(String).join(" ");
+      if (text.includes("Iframe page loading is disabled")) return;
+      if (
+        text.includes("cannot be a descendant of") ||
+        text.includes("cannot contain a nested")
+      )
+        return;
+      consoleError(...parameters);
+    });
 
   // The preview keeps its state in the page's query parameters and, when
   // asked, local storage: every test starts from a bare URL and empty storage.
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, "", "/");
   window.localStorage.clear();
 
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.stubGlobal(
-    'fetch',
+    "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       // The html source endpoint answers apart from the regeneration one.
-      if (url === '/__preview_html_source') {
-        htmlSource.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) });
-        return Response.json({ markup: '<p>markup</p>\n' });
+      if (url === "/__preview_html_source") {
+        htmlSource.push({
+          url,
+          method: init?.method,
+          body: JSON.parse(String(init?.body)),
+        });
+        return Response.json({ markup: "<p>markup</p>\n" });
       }
-      regeneration.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) });
-      if (outcome === 'network-error') throw new TypeError('Failed to fetch');
-      return new Response('', { status: outcome === 'ok' ? 200 : 500 });
+      regeneration.push({
+        url,
+        method: init?.method,
+        body: JSON.parse(String(init?.body)),
+      });
+      if (outcome === "network-error") throw new TypeError("Failed to fetch");
+      return new Response("", { status: outcome === "ok" ? 200 : 500 });
     }),
   );
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
-  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLIFrameElement.prototype,
+    "contentWindow",
+  );
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
     configurable: true,
     get(this: HTMLIFrameElement) {
       return windowOf(this);
@@ -142,11 +170,20 @@ export function installPreviewEnvironment(): PreviewEnvironment {
       vi.useRealTimers();
       // Let any last rejection surface before the runner's listeners return.
       await new Promise((resolve) => setImmediate(resolve));
-      if (descriptor) Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', descriptor);
-      process.off('unhandledRejection', collect);
-      for (const listener of runnerListeners) process.on('unhandledRejection', listener);
+      if (descriptor)
+        Object.defineProperty(
+          HTMLIFrameElement.prototype,
+          "contentWindow",
+          descriptor,
+        );
+      process.off("unhandledRejection", collect);
+      for (const listener of runnerListeners)
+        process.on("unhandledRejection", listener);
       const unexpected = rejections.filter(
-        (reason) => !(reason instanceof TypeError && reason.message === 'Failed to fetch'),
+        (reason) =>
+          !(
+            reason instanceof TypeError && reason.message === "Failed to fetch"
+          ),
       );
       if (unexpected.length > 0) throw unexpected[0];
     },
@@ -160,9 +197,11 @@ export function postFromFrame(
   message: unknown,
 ): void {
   window.dispatchEvent(
-    new MessageEvent('message', {
+    new MessageEvent("message", {
       data: message,
-      source: iframe ? (environment.windowOf(iframe) as unknown as Window) : null,
+      source: iframe
+        ? (environment.windowOf(iframe) as unknown as Window)
+        : null,
     }),
   );
 }
@@ -181,7 +220,7 @@ export interface StoryPane {
 }
 
 /** The element detached panes are mounted in, apart from the shell's panes. */
-export const DETACHED_PANES_ATTRIBUTE = 'data-detached-panes';
+export const DETACHED_PANES_ATTRIBUTE = "data-detached-panes";
 
 /** Whether an iframe is a detached pane a test mounted. */
 export function isDetached(iframe: HTMLIFrameElement): boolean {
@@ -197,24 +236,33 @@ export async function mountStoryPane(
   controller: PreviewController,
   target: Target,
   story: PreviewStoryReference,
-  settle: (work: () => void | Promise<void>) => Promise<void> = async (work) => {
+  settle: (work: () => void | Promise<void>) => Promise<void> = async (
+    work,
+  ) => {
     await work();
   },
 ): Promise<StoryPane> {
-  const element = document.createElement('div');
-  element.setAttribute(DETACHED_PANES_ATTRIBUTE, '');
+  const element = document.createElement("div");
+  element.setAttribute(DETACHED_PANES_ATTRIBUTE, "");
   document.body.appendChild(element);
   let unmountPane: () => void = () => {};
   await settle(() => {
     unmountPane = controller.frames.mountStory(element, target, story);
   });
-  const iframe = element.querySelector('iframe')!;
+  const iframe = element.querySelector("iframe")!;
   const title = iframe.title;
   return {
     title,
-    messages: () => environment.log.filter((entry) => entry.target === title).map((entry) => entry.message),
-    source: () => element.querySelector('iframe')?.getAttribute('src') ?? undefined,
-    ready: () => settle(() => postFromFrame(environment, iframe, { type: 'preview:ready' })),
+    messages: () =>
+      environment.log
+        .filter((entry) => entry.target === title)
+        .map((entry) => entry.message),
+    source: () =>
+      element.querySelector("iframe")?.getAttribute("src") ?? undefined,
+    ready: () =>
+      settle(() =>
+        postFromFrame(environment, iframe, { type: "preview:ready" }),
+      ),
     unmount: () =>
       settle(() => {
         unmountPane();

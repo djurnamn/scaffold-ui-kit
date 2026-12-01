@@ -14,14 +14,16 @@
 // attributes and visible text, never by charcell's class names; they are the
 // only part that knows the charcell shell's markup.
 
-import { act } from 'react';
-import { vi } from 'vitest';
-import manifest from '../fixtures/host/manifest.json';
-import { options as previewOptions } from '../fixtures/host/preview-configuration';
-import { views } from '../fixtures/host/views';
-import type { PreviewController, PreviewRegenerationStatus } from '../../src/controller';
-import type { DropTarget, Step } from '../../src/controller/editor-tree';
-import type { PreviewStoryReference } from '../../src/controller';
+import { act } from "react";
+import { vi } from "vitest";
+import { options as previewOptions } from "../fixtures/host/preview-configuration";
+import { views } from "../fixtures/host/views";
+import type {
+  PreviewController,
+  PreviewRegenerationStatus,
+} from "../../src/controller";
+import type { DropTarget, Step } from "../../src/controller/editor-tree";
+import type { PreviewStoryReference } from "../../src/controller";
 import {
   SCRIPTED_TARGETS,
   installPreviewEnvironment,
@@ -36,10 +38,17 @@ import {
   type RegenerationOutcome,
   type RegenerationRequest,
   type StoryPane,
-} from './preview-environment';
+} from "./preview-environment";
 
 export type { DropTarget, Step };
-export type { FrameTarget, Target, PostedMessage, RegenerationOutcome, RegenerationRequest, StoryPane };
+export type {
+  FrameTarget,
+  Target,
+  PostedMessage,
+  RegenerationOutcome,
+  RegenerationRequest,
+  StoryPane,
+};
 
 /** How a driver starts the host. */
 export interface PreviewHostStart {
@@ -72,10 +81,7 @@ export interface PreviewHostDriver {
   /** Open the output view's options popout. */
   openOutputOptions(): Promise<void>;
   /** Each target's visibility and whether the current story supports it. */
-  targetToggles(): Record<
-    Target,
-    { visible: boolean; supported: boolean }
-  >;
+  targetToggles(): Record<Target, { visible: boolean; supported: boolean }>;
   /** Whether the scenario editor is shown (it can be mounted but hidden). */
   editorVisible(): boolean;
   /** Promise rejections nothing handled, such as a failed regeneration's. */
@@ -127,7 +133,7 @@ export interface PreviewHostDriver {
 
 // Held in a variable so the workspace type-check does not follow the import
 // into the app, whose build-time aliases only the app's own config maps.
-const mainModule = '../../application/host/main';
+const mainModule = "../../application/host/main";
 
 /** The host page as the bootstrap mounts it: the charcell shell over the controller. */
 export function createReactHostDriver(): PreviewHostDriver {
@@ -136,11 +142,13 @@ export function createReactHostDriver(): PreviewHostDriver {
   let unmountShell: (() => void) | undefined;
 
   function iframes(): HTMLIFrameElement[] {
-    return [...document.querySelectorAll('iframe')].filter((iframe) => !isDetached(iframe));
+    return [...document.querySelectorAll("iframe")].filter(
+      (iframe) => !isDetached(iframe),
+    );
   }
 
   function current(): PreviewController {
-    if (!controller) throw new Error('the host is not started');
+    if (!controller) throw new Error("the host is not started");
     return controller;
   }
 
@@ -163,17 +171,17 @@ export function createReactHostDriver(): PreviewHostDriver {
   function fieldControl(
     label: string,
     scope: ParentNode = document,
-    owner?: Element | null
+    owner?: Element | null,
   ): HTMLElement | undefined {
-    const labelElement = [...scope.querySelectorAll('label, span')].find(
+    const labelElement = [...scope.querySelectorAll("label, span")].find(
       (candidate) =>
         candidate.textContent === label &&
         candidate.nextElementSibling !== null &&
-        (owner === undefined || nodeOwner(candidate) === owner)
+        (owner === undefined || nodeOwner(candidate) === owner),
     );
     return (
       (labelElement?.parentElement?.querySelector(
-        '[role="combobox"], input'
+        '[role="combobox"], input',
       ) as HTMLElement | null) ?? undefined
     );
   }
@@ -182,78 +190,81 @@ export function createReactHostDriver(): PreviewHostDriver {
   function toggleGroup(name: string): Element | undefined {
     return [...document.querySelectorAll('[role="group"]')].find(
       (group) =>
-        document.getElementById(group.getAttribute('aria-labelledby') ?? '')
-          ?.textContent === name
+        document.getElementById(group.getAttribute("aria-labelledby") ?? "")
+          ?.textContent === name,
     );
   }
 
   /** A toggle's checkbox in one of the top bar's toggle groups. */
   function groupToggle(
     group: string,
-    label: string
+    label: string,
   ): HTMLInputElement | undefined {
     const toggle = [
-      ...(toggleGroup(group)?.querySelectorAll('label') ?? []),
+      ...(toggleGroup(group)?.querySelectorAll("label") ?? []),
     ].find((candidate) => candidate.textContent === label);
-    return toggle?.querySelector('input') ?? undefined;
+    return toggle?.querySelector("input") ?? undefined;
   }
 
   /** Show or hide the scenario row, the editor opening and closing with it. */
   async function showScenario(shown: boolean) {
-    const input = groupToggle('views', 'scenario');
-    if (!input) throw new Error('no toggle for the scenario view');
+    const input = groupToggle("views", "scenario");
+    if (!input) throw new Error("no toggle for the scenario view");
     if (input.checked !== shown) await click(input);
   }
 
   /** The output view's options popout, opened: it holds the story's options
    *  and the global context's. */
   async function outputOptions(): Promise<Element> {
-    const open = () => document.querySelector('[role="dialog"][aria-label="output options"]');
+    const open = () =>
+      document.querySelector('[role="dialog"][aria-label="output options"]');
     if (!open()) {
-      const trigger = [...document.querySelectorAll('button')].find((button) => button.textContent === 'options…');
-      if (!trigger) throw new Error('no output options');
+      const trigger = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "options…",
+      );
+      if (!trigger) throw new Error("no output options");
       await click(trigger);
     }
     const dialog = open();
-    if (!dialog) throw new Error('the output options did not open');
+    if (!dialog) throw new Error("the output options did not open");
     return dialog;
   }
 
   async function setControl(control: HTMLElement, value: unknown) {
-    if (control.getAttribute('role') === 'combobox') {
+    if (control.getAttribute("role") === "combobox") {
       await click(control);
       const listbox = document.getElementById(
-        control.getAttribute('aria-controls') ?? ''
+        control.getAttribute("aria-controls") ?? "",
       );
       const option = [
         ...(listbox ?? document).querySelectorAll('[role="option"]'),
       ].find(
         (candidate) =>
-          candidate.getAttribute('data-value') === String(value ?? '')
+          candidate.getAttribute("data-value") === String(value ?? ""),
       );
       if (!option) throw new Error(`no option "${String(value)}"`);
       await click(option);
       return;
     }
     const input = control as HTMLInputElement;
-    if (input.type === 'checkbox') {
+    if (input.type === "checkbox") {
       if (input.checked !== Boolean(value)) await click(input);
       return;
     }
     await settle(() => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
-        'value'
-      )!.set!.call(input, value === undefined ? '' : String(value));
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+        "value",
+      )!.set!.call(input, value === undefined ? "" : String(value));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
 
   // --- the editor tree, addressed by path -----------------------------------
 
   function editorRoot(): Element {
-    const root = document.querySelector('[data-preview-editor]');
-    if (!root) throw new Error('the editor is not open');
+    const root = document.querySelector("[data-preview-editor]");
+    if (!root) throw new Error("the editor is not open");
     return root;
   }
 
@@ -261,7 +272,7 @@ export function createReactHostDriver(): PreviewHostDriver {
   function nodeOwner(element: Element): Element | null {
     return (
       element.closest('[role="listitem"]') ??
-      element.closest('[data-preview-editor]')
+      element.closest("[data-preview-editor]")
     );
   }
 
@@ -269,7 +280,7 @@ export function createReactHostDriver(): PreviewHostDriver {
    *  under the `slot: <name>` heading. */
   function listOf(node: Element, slot: string): Element {
     const own = [...node.querySelectorAll('[role="list"]')].filter(
-      (list) => nodeOwner(list.parentElement!) === node
+      (list) => nodeOwner(list.parentElement!) === node,
     );
     if (own.length === 1) return own[0];
     // A node holds each slot, the default too, under a `slot: <name>`
@@ -283,14 +294,14 @@ export function createReactHostDriver(): PreviewHostDriver {
         const heading = [...element.children].find(
           (child) =>
             !child.contains(candidate) &&
-            child.textContent?.startsWith('slot: ')
+            child.textContent?.startsWith("slot: "),
         );
         if (heading) return heading.textContent ?? undefined;
       }
       return undefined;
     };
     const list = own.find((candidate) =>
-      slotHeading(candidate)?.startsWith(`slot: ${slot}`)
+      slotHeading(candidate)?.startsWith(`slot: ${slot}`),
     );
     if (!list) throw new Error(`no list for slot "${slot}"`);
     return list;
@@ -300,7 +311,7 @@ export function createReactHostDriver(): PreviewHostDriver {
     let node = editorRoot();
     for (const step of path) {
       const items = [...listOf(node, step.slot).children].filter(
-        (child) => child.getAttribute('role') === 'listitem'
+        (child) => child.getAttribute("role") === "listitem",
       );
       const item = items[step.index];
       if (!item) throw new Error(`no node at ${JSON.stringify(path)}`);
@@ -310,11 +321,11 @@ export function createReactHostDriver(): PreviewHostDriver {
   }
 
   async function editProps(node: Element, props: Record<string, unknown>) {
-    const toggle = [...node.querySelectorAll('button[data-editor-window="props"]')].find(
-      (button) => nodeOwner(button) === node
-    );
-    if (!toggle) throw new Error('the node has no props');
-    if (toggle.textContent?.trim() === 'expand') await click(toggle);
+    const toggle = [
+      ...node.querySelectorAll('button[data-editor-window="props"]'),
+    ].find((button) => nodeOwner(button) === node);
+    if (!toggle) throw new Error("the node has no props");
+    if (toggle.textContent?.trim() === "expand") await click(toggle);
     for (const [name, value] of Object.entries(props)) {
       const control = fieldControl(name, node, node);
       if (!control) throw new Error(`no control for prop "${name}"`);
@@ -325,17 +336,17 @@ export function createReactHostDriver(): PreviewHostDriver {
   return {
     async start(options = {}) {
       environment = installPreviewEnvironment();
-      if (options.url) window.history.replaceState(null, '', options.url);
+      if (options.url) window.history.replaceState(null, "", options.url);
       (
         globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
       ).IS_REACT_ACT_ENVIRONMENT = true;
 
       vi.resetModules();
       vi.doMock(
-        '@preview-configuration',
-        () => import('../fixtures/host/preview-configuration')
+        "@preview-configuration",
+        () => import("../fixtures/host/preview-configuration"),
       );
-      document.head.innerHTML = '';
+      document.head.innerHTML = "";
       document.body.innerHTML = '<div id="root"></div>';
       await settle(async () => {
         const entry = (await import(/* @vite-ignore */ mainModule)) as {
@@ -354,8 +365,8 @@ export function createReactHostDriver(): PreviewHostDriver {
       unmountShell = undefined;
       controller?.dispose();
       controller = undefined;
-      document.body.innerHTML = '';
-      vi.doUnmock('@preview-configuration');
+      document.body.innerHTML = "";
+      vi.doUnmock("@preview-configuration");
       await environment?.restore();
     },
 
@@ -374,13 +385,13 @@ export function createReactHostDriver(): PreviewHostDriver {
       return iframes().map(targetOf);
     },
     frameSource(target) {
-      return iframeFor(target)?.getAttribute('src') ?? undefined;
+      return iframeFor(target)?.getAttribute("src") ?? undefined;
     },
     regenerationRequests() {
       return [...environment!.regeneration];
     },
     regenerationStatus() {
-      if (!controller) throw new Error('the host is not started');
+      if (!controller) throw new Error("the host is not started");
       return controller.getState().regeneration;
     },
     // The story options show in the stage bar, beside the scenario picker.
@@ -391,7 +402,7 @@ export function createReactHostDriver(): PreviewHostDriver {
     async storyOptionsOffered() {
       const row = await outputOptions();
       return previewOptions
-        .filter((option) => option.scope === 'story')
+        .filter((option) => option.scope === "story")
         .filter((option) => fieldControl(option.label, row) !== undefined)
         .map((option) => option.id);
     },
@@ -401,7 +412,7 @@ export function createReactHostDriver(): PreviewHostDriver {
         { visible: boolean; supported: boolean }
       >;
       for (const target of SCRIPTED_TARGETS) {
-        const input = groupToggle('targets', target);
+        const input = groupToggle("targets", target);
         result[target] = {
           visible: Boolean(input?.checked),
           supported: !input?.disabled,
@@ -411,8 +422,8 @@ export function createReactHostDriver(): PreviewHostDriver {
     },
 
     editorVisible() {
-      const editor = document.querySelector('[data-preview-editor]');
-      return editor !== null && editor.closest('[hidden]') === null;
+      const editor = document.querySelector("[data-preview-editor]");
+      return editor !== null && editor.closest("[hidden]") === null;
     },
     unhandledRejections() {
       return [...environment!.rejections];
@@ -435,7 +446,7 @@ export function createReactHostDriver(): PreviewHostDriver {
 
     async selectComponent(id) {
       const item = document.querySelector(
-        `nav [data-preview-entry="component:${id}"]`
+        `nav [data-preview-entry="component:${id}"]`,
       );
       if (!item) throw new Error(`no navigation entry for "${id}"`);
       await click(item);
@@ -444,7 +455,7 @@ export function createReactHostDriver(): PreviewHostDriver {
       const view = views.find((candidate) => candidate.id === id);
       if (!view) throw new Error(`no fixture view "${id}"`);
       const item = document.querySelector(
-        `nav [data-preview-entry="view:${view.id}"]`
+        `nav [data-preview-entry="view:${view.id}"]`,
       );
       if (!item) throw new Error(`no navigation entry for "${id}"`);
       await click(item);
@@ -453,20 +464,21 @@ export function createReactHostDriver(): PreviewHostDriver {
     // so with the row hidden the pick goes through the action the picker
     // calls, leaving the editor as it is.
     async pickScenario(scenarioId) {
-      const row = document.querySelector('[data-preview-scenario]');
-      if (!row || row.closest('[hidden]') !== null) {
+      const row = document.querySelector("[data-preview-scenario]");
+      if (!row || row.closest("[hidden]") !== null) {
         await settle(() => current().actions.pickScenario(scenarioId));
         return;
       }
       const trigger = row.querySelector(
-        '[data-testid="select-scenario"]'
+        '[data-testid="select-scenario"]',
       ) as HTMLElement | null;
-      if (!trigger) throw new Error('the story offers no scenario picker');
+      if (!trigger) throw new Error("the story offers no scenario picker");
       await setControl(trigger, scenarioId);
     },
     // An option shown in no bar is in the output view's options popout.
     async setOption(id, value) {
-      const control = fieldControl(id) ?? fieldControl(id, await outputOptions());
+      const control =
+        fieldControl(id) ?? fieldControl(id, await outputOptions());
       if (!control) throw new Error(`no control for option "${id}"`);
       await setControl(control, value);
     },
@@ -478,7 +490,7 @@ export function createReactHostDriver(): PreviewHostDriver {
     },
     async setTargetVisible(target, visible) {
       if (this.targetToggles()[target].visible === visible) return;
-      const input = groupToggle('targets', target);
+      const input = groupToggle("targets", target);
       if (!input) throw new Error(`no toggle for "${target}"`);
       await click(input);
     },
@@ -498,7 +510,7 @@ export function createReactHostDriver(): PreviewHostDriver {
     async setText(path, text) {
       const node = nodeAtPath(path);
       const input = [...node.querySelectorAll('input[aria-label="text"]')].find(
-        (candidate) => nodeOwner(candidate) === node
+        (candidate) => nodeOwner(candidate) === node,
       );
       if (!input) throw new Error(`no text node at ${JSON.stringify(path)}`);
       await setControl(input as HTMLElement, text);
@@ -509,14 +521,14 @@ export function createReactHostDriver(): PreviewHostDriver {
           __previewEditorMove?: (from: Step[], target: DropTarget) => void;
         }
       ).__previewEditorMove;
-      if (!move) throw new Error('the editor is not mounted');
+      if (!move) throw new Error("the editor is not mounted");
       await settle(() => move(from, to));
     },
     async removeNode(path) {
       const node = nodeAtPath(path);
-      const button = [...node.querySelectorAll('button[data-editor-remove]')].find(
-        (candidate) => nodeOwner(candidate) === node
-      );
+      const button = [
+        ...node.querySelectorAll("button[data-editor-remove]"),
+      ].find((candidate) => nodeOwner(candidate) === node);
       if (!button)
         throw new Error(`no node to remove at ${JSON.stringify(path)}`);
       await click(button);
@@ -525,10 +537,14 @@ export function createReactHostDriver(): PreviewHostDriver {
     async frameReady(target) {
       const iframe = iframeFor(target);
       if (!iframe) throw new Error(`no ${target} frame mounted`);
-      await settle(() => postFromFrame(environment!, iframe, { type: 'preview:ready' }));
+      await settle(() =>
+        postFromFrame(environment!, iframe, { type: "preview:ready" }),
+      );
     },
     async sendFromView(message) {
-      await settle(() => postFromFrame(environment!, iframeFor('view'), message));
+      await settle(() =>
+        postFromFrame(environment!, iframeFor("view"), message),
+      );
     },
     setRegenerationOutcome(next) {
       environment!.setRegenerationOutcome(next);

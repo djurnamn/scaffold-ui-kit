@@ -3,7 +3,7 @@ import {
   COLOR_TYPE,
   SIZE_TYPE,
   SIZES,
-  modifiersFor,
+  variantFor,
 } from '../template-helpers/kit';
 
 /**
@@ -55,7 +55,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-segmented-control' } },
       attributes: {
         role: 'radiogroup',
         style: {
@@ -72,14 +71,14 @@ export default defineTemplate({
           gap: '4px',
           borderRadius: 'var(--mk-radius-md)',
           background: 'var(--mk-color-default-border)',
-          '&.mk-segmented-control--full-width': { display: 'flex' },
         },
       },
-      conditionalAttributes: [
-        ...modifiersFor('mk-segmented-control', 'size', SIZES),
+      variants: [
+        variantFor('size', SIZES),
         {
           condition: 'fullWidth',
-          attributes: { class: ['mk-segmented-control--full-width'] },
+          modifier: 'full-width',
+          style: { display: 'flex' },
         },
       ],
       children: [
@@ -92,7 +91,7 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'label',
-              extensions: { bem: { element: 'control' } },
+              naming: { part: 'control' },
               attributes: {
                 style: {
                   position: 'relative',
@@ -103,40 +102,34 @@ export default defineTemplate({
                   fontWeight: 500,
                   textAlign: 'center',
                   cursor: 'pointer',
+                  // The focus ring belongs to the label around the focused radio.
                   '&:has(:focus-visible)': {
                     outline: '2px solid var(--mk-color-blue-filled)',
                     outlineOffset: '1px',
                   },
-                  '&.mk-segmented-control__control--active': {
+                },
+              },
+              variants: [
+                {
+                  condition: 'item.value === current',
+                  modifier: 'active',
+                  style: {
                     background: 'var(--segmented-control-active)',
                     color: 'var(--segmented-control-active-text)',
                     boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
                   },
-                  '&.mk-segmented-control__control--disabled': {
-                    cursor: 'not-allowed',
-                    opacity: 0.5,
-                  },
-                },
-              },
-              conditionalAttributes: [
-                {
-                  condition: 'item.value === current',
-                  attributes: {
-                    class: ['mk-segmented-control__control--active'],
-                  },
                 },
                 {
                   condition: 'item.disabled',
-                  attributes: {
-                    class: ['mk-segmented-control__control--disabled'],
-                  },
+                  modifier: 'disabled',
+                  style: { cursor: 'not-allowed', opacity: 0.5 },
                 },
               ],
               children: [
                 {
                   type: 'element',
                   tag: 'input',
-                  extensions: { bem: { element: 'input' } },
+                  naming: { part: 'input' },
                   attributes: {
                     type: 'radio',
                     name: { $expression: 'groupName' },
@@ -159,7 +152,7 @@ export default defineTemplate({
                 {
                   type: 'element',
                   tag: 'span',
-                  extensions: { bem: { element: 'label' } },
+                  naming: { part: 'label' },
                   children: [{ type: 'text', expression: 'item.label' }],
                 },
               ],

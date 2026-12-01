@@ -37,7 +37,7 @@ export function summarizeHtmlWarnings(warnings: readonly string[]): string[] {
       entries.push(warning);
       continue;
     }
-    const key = `${parsed.component ?? ''}\u0000${parsed.reason}`;
+    const key = `${parsed.component ?? ""}\u0000${parsed.reason}`;
     const group = groups.get(key);
     if (group === undefined) {
       groups.set(key, { ...parsed, warnings: [warning] });
@@ -47,10 +47,10 @@ export function summarizeHtmlWarnings(warnings: readonly string[]): string[] {
     }
   }
   return entries.map((entry) => {
-    if (typeof entry === 'string') return entry;
+    if (typeof entry === "string") return entry;
     const group = groups.get(entry.key)!;
     if (group.warnings.length === 1) return group.warnings[0];
-    const prefix = group.component === undefined ? '' : `${group.component}: `;
+    const prefix = group.component === undefined ? "" : `${group.component}: `;
     return `${prefix}could not evaluate ${group.warnings.length} expressions (${group.reason})`;
   });
 }
@@ -58,18 +58,18 @@ export function summarizeHtmlWarnings(warnings: readonly string[]): string[] {
 /** A warning's component and the reason in its closing parentheses, which
  *  may hold parentheses of their own. */
 function parseWarning(
-  warning: string
+  warning: string,
 ): { component?: string; reason: string } | undefined {
   const match = UNEVALUATED.exec(warning);
-  if (match === null || !warning.endsWith(')')) return undefined;
+  if (match === null || !warning.endsWith(")")) return undefined;
   let depth = 0;
   for (let index = warning.length - 1; index >= 0; index--) {
     const character = warning[index];
-    if (character === ')') depth++;
-    else if (character === '(') {
+    if (character === ")") depth++;
+    else if (character === "(") {
       depth--;
       if (depth === 0) {
-        if (warning[index - 1] !== ' ') return undefined;
+        if (warning[index - 1] !== " ") return undefined;
         const reason = warning.slice(index + 1, -1);
         return match[1] === undefined
           ? { reason }

@@ -8,5 +8,5 @@
     "strictTemplates": true,
     "dataAttributes": ["data-*"]
   },
-  "include": ["dist/vue/**/*", "preview/FormVue.vue", "preview/modules.d.ts"]
+  "include": ["dist/*/vue/**/*", "preview/FormVue.vue", "preview/modules.d.ts"]
 }

@@ -3,14 +3,14 @@
 // a story or scenario the kit has none of. A view's id is the views module's,
 // which only the browser loads, so the preview's controller checks that one.
 
-import { sanitize } from './lib/naming.js';
+import { sanitize } from "./lib/naming.js";
 import type {
   PreviewLandingConfiguration,
   ResolvedStory,
-} from './lib/types.js';
+} from "./lib/types.js";
 
 /** The id of the synthetic scenario that renders a story with no content. */
-const EMPTY_SCENARIO_ID = 'empty';
+const EMPTY_SCENARIO_ID = "empty";
 
 /**
  * What is wrong with the landing entry a kit names, against its stories:
@@ -28,11 +28,11 @@ const EMPTY_SCENARIO_ID = 'empty';
  */
 export function landingProblems(
   landing: PreviewLandingConfiguration | undefined,
-  stories: readonly ResolvedStory[]
+  stories: readonly ResolvedStory[],
 ): string[] {
-  if (!landing || !('component' in landing)) return [];
+  if (!landing || !("component" in landing)) return [];
   const story = stories.find(
-    (candidate) => sanitize(candidate.title) === landing.component
+    (candidate) => sanitize(candidate.title) === landing.component,
   );
   if (!story)
     return [
@@ -51,8 +51,8 @@ export function landingProblems(
     : [
         `preview.landing names scenario '${scenario}' of '${landing.component}', which has ${
           scenarios.length > 0
-            ? `the scenarios ${scenarios.join(', ')}`
-            : 'no scenarios'
+            ? `the scenarios ${scenarios.join(", ")}`
+            : "no scenarios"
         }`,
       ];
 }

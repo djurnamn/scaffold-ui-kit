@@ -4,8 +4,8 @@
 // so such a scenario is a story of its own in every target's registry.
 // Browser-safe: no node imports.
 
-import { sanitize, scenarioStoryId } from './naming.js';
-import type { ResolvedStory, Scenario, SlotPlan } from './types.js';
+import { sanitize, scenarioStoryId } from "./naming.js";
+import type { ResolvedStory, Scenario, SlotPlan } from "./types.js";
 
 /**
  * The slot plan one scenario of a story shows: the scenario's own fills over
@@ -18,7 +18,7 @@ import type { ResolvedStory, Scenario, SlotPlan } from './types.js';
  */
 export function scenarioSlotPlan(
   story: SlotPlan | undefined,
-  scenario: SlotPlan | undefined
+  scenario: SlotPlan | undefined,
 ): SlotPlan | undefined {
   if (scenario === undefined) return story;
   const named = { ...(story?.named ?? {}), ...(scenario.named ?? {}) };
@@ -40,7 +40,7 @@ export function scenarioSlotPlan(
  */
 export function storyOnScenario(
   model: ResolvedStory,
-  scenario: Scenario | undefined
+  scenario: Scenario | undefined,
 ): ResolvedStory {
   return scenario?.slots === undefined
     ? model
@@ -66,7 +66,9 @@ export function scenarioStories(model: ResolvedStory): ResolvedStory[] {
     // The placeholder text a component with no plan starts from is the
     // preview's own; a scenario that fills the default slot replaces it.
     const withoutPlaceholder = Object.fromEntries(
-      Object.entries(model.defaultProps).filter(([name]) => name !== 'children')
+      Object.entries(model.defaultProps).filter(
+        ([name]) => name !== "children",
+      ),
     );
     const fillsDefault =
       slots?.default !== undefined &&

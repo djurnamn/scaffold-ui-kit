@@ -4,22 +4,22 @@
 // the generated manifest with `catalogFromManifest`; another producer can build
 // one by hand. Browser-safe: no node imports, type-only imports.
 
-import type { Manifest } from '../emit/manifest.js';
+import type { Manifest } from "../emit/manifest.js";
 import type {
   PreviewBinding,
   PreviewPaneWidth,
   PreviewPropType,
   StoryAround,
-} from '../lib/types.js';
-import { EMPTY_SCENARIO_ID } from '../lib/naming.js';
-import type { OptionValue } from '../options.js';
+} from "../lib/types.js";
+import { EMPTY_SCENARIO_ID } from "../lib/naming.js";
+import type { OptionValue } from "../options.js";
 import {
   PREVIEW_SCRIPTED_TARGETS,
   PREVIEW_TARGETS,
   type PreviewScriptedTarget,
   type PreviewTarget,
-} from '../protocol.js';
-import type { PreviewView, RenderedView, ViewFramework } from '../views.js';
+} from "../protocol.js";
+import type { PreviewView, RenderedView, ViewFramework } from "../views.js";
 import {
   DEFAULT_SLOT,
   HTML_TAGS,
@@ -27,9 +27,9 @@ import {
   type EditorNode,
   type EditorState,
   type SlotPlan,
-} from './editor-tree.js';
+} from "./editor-tree.js";
 
-export type { PreviewBinding, PreviewPropType } from '../lib/types.js';
+export type { PreviewBinding, PreviewPropType } from "../lib/types.js";
 
 /** One scenario of a component: a named set of root props, and the option
  *  values it shows them under. */
@@ -125,6 +125,35 @@ export interface PreviewComponent {
    *  `targets`. Html is not listed: where the kit builds html, every
    *  story has an html pane, which says so when the story has no markup. */
   targets: PreviewScriptedTarget[];
+  /**
+   * The stylings that leave the component out, for a kit delivered in more
+   * than one (`PreviewCatalog.stylings`), by styling name: each with the
+   * line that says so, as the kit's build prints it, or, for a styling that
+   * could not be generated, the line that says why. While one of them is
+   * shown (`state.styling`), the story has nothing to render, and its panes
+   * and code say why (`state.unavailable`). Absent when every styling has
+   * the component.
+   */
+  unavailableIn?: Record<string, string>;
+}
+
+/** The stylings of a kit delivered in more than one. */
+export interface PreviewCatalogStylings {
+  /** Every styling's name, in the kit's order. */
+  names: string[];
+  /** The kit's default styling. */
+  default: string;
+  /** The styling the preview opens on when its address names none: the one
+   *  it was started or built with, the kit's default unless told otherwise. */
+  shown: string;
+  /** The themes each styling loads, by styling name, each with its id and
+   *  label, in order: themes are a styling's own, so an option that picks
+   *  the theme holds one of the shown styling's. */
+  themes: Record<string, { id: string; label: string }[]>;
+  /** The stylings that could not be generated, each with the line that
+   *  says why: every story's `unavailableIn` holds it for that styling.
+   *  Absent when every styling was. */
+  failed?: Record<string, string>;
 }
 
 /** A source: the kit's own components or another package's, in `order`. */
@@ -149,6 +178,13 @@ export interface PreviewImport {
   declaredAttributes?: string[];
   /** The module it is imported from, per target the kit builds. */
   modules: Partial<Record<PreviewScriptedTarget, string>>;
+  /** The module it is imported from in each styling but the one the preview
+   *  opens on, by styling name and then per target, where it differs from
+   *  `modules`. Absent for a kit with one styling. */
+  stylingModules?: Record<
+    string,
+    Partial<Record<PreviewScriptedTarget, string>>
+  >;
   /** The type names its module exports, per target, which the module a
    *  consumer imports it from exports too: a story's source names a prop's
    *  type by one of them. Absent where it exports none. */
@@ -169,10 +205,10 @@ export interface PreviewCatalogView {
 
 /** One entry of the navigation tree: a view, a component story, or a group of entries. */
 export type PreviewNavigationNode =
-  | { kind: 'view'; id: string; label: string }
-  | { kind: 'component'; id: string; label: string; title: string }
+  | { kind: "view"; id: string; label: string }
+  | { kind: "component"; id: string; label: string; title: string }
   | {
-      kind: 'group';
+      kind: "group";
       key: string;
       label: string;
       children: PreviewNavigationNode[];
@@ -219,7 +255,7 @@ export interface PreviewCatalog {
    *  the kit configuration): what a story's Svelte source holds a
    *  bound prop's state in, `$state` in runes mode and a plain `let` in
    *  legacy mode. */
-  svelteMode: 'legacy' | 'runes';
+  svelteMode: "legacy" | "runes";
   /** How a consumer imports each of the kit's components, by component name,
    *  those with no story of their own included: what a story's source
    *  imports. A component missing here is imported by its own name from the
@@ -229,25 +265,34 @@ export interface PreviewCatalog {
    *  `tabIndex`, `for` as `htmlFor`), by their HTML names: a story's React
    *  source spells the attributes it gives a component with them. */
   reactAttributeNames: Record<string, string>;
+  /**
+   * The kit's stylings, for a kit delivered in more than one. The
+   * controller then offers them as an option (`STYLING_OPTION_ID`, in the
+   * kit's group), `components` lists every styling's components, and each
+   * says which stylings leave it out (`PreviewComponent.unavailableIn`).
+   * Absent for a kit with one styling.
+   */
+  stylings?: PreviewCatalogStylings;
 }
 
 /** The manifest fields `catalogFromManifest` reads. */
-export type CatalogManifest = Pick<Manifest, 'components'> &
+export type CatalogManifest = Pick<Manifest, "components"> &
   Partial<
     Pick<
       Manifest,
-      | 'kitName'
-      | 'kitVersion'
-      | 'targets'
-      | 'sources'
-      | 'colorOptions'
-      | 'labels'
-      | 'imports'
-      | 'codeBlock'
-      | 'paneWidths'
-      | 'landing'
-      | 'svelteMode'
-      | 'reactAttributeNames'
+      | "kitName"
+      | "kitVersion"
+      | "targets"
+      | "sources"
+      | "colorOptions"
+      | "labels"
+      | "imports"
+      | "codeBlock"
+      | "paneWidths"
+      | "landing"
+      | "svelteMode"
+      | "reactAttributeNames"
+      | "stylings"
     >
   >;
 
@@ -255,19 +300,19 @@ export type CatalogManifest = Pick<Manifest, 'components'> &
  *  view, or a component's story on one of its scenarios (by id) or, without
  *  one, on its baseline. */
 export type PreviewLanding =
-  | { kind: 'view'; id: string }
-  | { kind: 'component'; id: string; scenario?: string };
+  | { kind: "view"; id: string }
+  | { kind: "component"; id: string; scenario?: string };
 
 /** The widths a shell offers to lay the story panes out at when the kit
  *  names none: a small screen's, a medium one's and a large one's. */
 export const DEFAULT_PANE_WIDTHS: readonly PreviewPaneWidth[] = [
-  { label: 'small', width: 375 },
-  { label: 'medium', width: 768 },
-  { label: 'large', width: 1280 },
+  { label: "small", width: 375 },
+  { label: "medium", width: 768 },
+  { label: "large", width: 1280 },
 ];
 
 const DEFAULT_SOURCES: PreviewSource[] = [
-  { id: 'core', label: 'Components', order: 0 },
+  { id: "core", label: "Components", order: 0 },
 ];
 
 /**
@@ -293,7 +338,7 @@ const DEFAULT_SOURCES: PreviewSource[] = [
  */
 export function catalogFromManifest(
   manifest: CatalogManifest,
-  views: PreviewView[] = []
+  views: PreviewView[] = [],
 ): PreviewCatalog {
   const sources = (
     manifest.sources?.length ? manifest.sources : DEFAULT_SOURCES
@@ -302,11 +347,11 @@ export function catalogFromManifest(
     .sort((a, b) => a.order - b.order);
   const rootSourceId = sources[0].id;
   const targets = PREVIEW_TARGETS.filter(
-    (target) => manifest.targets?.includes(target) ?? target !== 'html'
+    (target) => manifest.targets?.includes(target) ?? target !== "html",
   );
   const emptyScenario: PreviewScenario = {
     id: EMPTY_SCENARIO_ID,
-    label: manifest.labels?.emptyScenario ?? 'Empty',
+    label: manifest.labels?.emptyScenario ?? "Empty",
     props: {},
     empty: true,
   };
@@ -324,7 +369,7 @@ export function catalogFromManifest(
         title: component.title,
         shortTitle: stripSourcePrefix(
           component.title,
-          sources.find((candidate) => candidate.id === source)
+          sources.find((candidate) => candidate.id === source),
         ),
         source,
         standalone: component.standalone !== false,
@@ -346,10 +391,11 @@ export function catalogFromManifest(
             }
           : {}),
         targets: (component.targets ?? PREVIEW_SCRIPTED_TARGETS).filter(
-          (target) => targets.includes(target)
+          (target) => targets.includes(target),
         ),
+        ...unavailableIn(manifest.stylings, component.name),
       };
-    }
+    },
   );
   const catalogViews: PreviewCatalogView[] = views
     .filter((view): view is RenderedView => !view.componentTree)
@@ -358,11 +404,11 @@ export function catalogFromManifest(
       label: view.label,
       source: view.source ?? rootSourceId,
       order: view.order ?? 0,
-      framework: view.framework ?? 'dom',
+      framework: view.framework ?? "dom",
     }))
     .sort((a, b) => a.order - b.order);
   return {
-    kitName: manifest.kitName ?? 'kit',
+    kitName: manifest.kitName ?? "kit",
     ...(manifest.kitVersion ? { kitVersion: manifest.kitVersion } : {}),
     targets,
     sources,
@@ -378,10 +424,10 @@ export function catalogFromManifest(
     ...(manifest.landing
       ? {
           landing:
-            'view' in manifest.landing
-              ? { kind: 'view' as const, id: manifest.landing.view }
+            "view" in manifest.landing
+              ? { kind: "view" as const, id: manifest.landing.view }
               : {
-                  kind: 'component' as const,
+                  kind: "component" as const,
                   id: manifest.landing.component,
                   ...(manifest.landing.scenario !== undefined
                     ? { scenario: manifest.landing.scenario }
@@ -389,17 +435,110 @@ export function catalogFromManifest(
                 },
         }
       : {}),
-    imports: manifest.imports ?? {},
-    svelteMode: manifest.svelteMode ?? 'legacy',
+    imports: importsWithStylings(manifest.imports ?? {}, manifest.stylings),
+    svelteMode: manifest.svelteMode ?? "legacy",
     reactAttributeNames: manifest.reactAttributeNames ?? {},
+    ...(manifest.stylings && manifest.stylings.names.length > 1
+      ? {
+          stylings: {
+            names: [...manifest.stylings.names],
+            default: manifest.stylings.default,
+            shown: manifest.stylings.shown,
+            themes: manifest.stylings.themes ?? {},
+            ...(manifest.stylings.failed
+              ? { failed: manifest.stylings.failed }
+              : {}),
+          },
+        }
+      : {}),
   };
+}
+
+/** The stylings that leave a component out, each with its line, as a
+ *  component's `unavailableIn`; nothing when none does. */
+function unavailableIn(
+  stylings: Manifest["stylings"],
+  name: string,
+): Pick<PreviewComponent, "unavailableIn"> {
+  // A styling that could not be generated has no story to show; one that
+  // was says which components it leaves out.
+  const lines = {
+    ...Object.fromEntries(
+      Object.entries(stylings?.excluded ?? {}).flatMap(
+        ([styling, components]) =>
+          components[name] === undefined ? [] : [[styling, components[name]]],
+      ),
+    ),
+    ...(stylings?.failed ?? {}),
+  };
+  return Object.keys(lines).length > 0 ? { unavailableIn: lines } : {};
+}
+
+/** The manifest's imports, each with the modules the other stylings import
+ *  it from. */
+function importsWithStylings(
+  imports: Record<string, PreviewImport>,
+  stylings: Manifest["stylings"],
+): Record<string, PreviewImport> {
+  if (!stylings) return imports;
+  return Object.fromEntries(
+    Object.entries(imports).map(([name, entry]) => {
+      const stylingModules = Object.fromEntries(
+        Object.entries(stylings.modules).flatMap(([styling, modules]) =>
+          modules[name] === undefined ? [] : [[styling, modules[name]]],
+        ),
+      );
+      return [
+        name,
+        Object.keys(stylingModules).length > 0
+          ? { ...entry, stylingModules }
+          : entry,
+      ];
+    }),
+  );
+}
+
+/**
+ * A catalog's imports as one of the kit's stylings has them: each
+ * component's modules in that styling. The catalog's own for the styling
+ * the preview opens on, and for a kit with one styling.
+ *
+ * @param catalog - The catalog, or its imports and stylings.
+ * @param styling - The styling's name.
+ * @returns The imports, by component name.
+ * @example
+ * ```ts
+ * importsInStyling(controller.catalog, 'utility').Button.modules.react; // 'acme/utility/react'
+ * ```
+ */
+export function importsInStyling(
+  catalog: Pick<PreviewCatalog, "imports" | "stylings">,
+  styling: string | undefined,
+): Record<string, PreviewImport> {
+  if (
+    styling === undefined ||
+    catalog.stylings === undefined ||
+    styling === catalog.stylings.shown
+  )
+    return catalog.imports;
+  return Object.fromEntries(
+    Object.entries(catalog.imports).map(([name, entry]) => [
+      name,
+      entry.stylingModules?.[styling] === undefined
+        ? entry
+        : {
+            ...entry,
+            modules: { ...entry.modules, ...entry.stylingModules[styling] },
+          },
+    ]),
+  );
 }
 
 function stripSourcePrefix(
   title: string,
-  source: PreviewSource | undefined
+  source: PreviewSource | undefined,
 ): string {
-  const prefix = source ? `${source.label}/` : '';
+  const prefix = source ? `${source.label}/` : "";
   return prefix && title.startsWith(prefix)
     ? title.slice(prefix.length)
     : title;
@@ -417,7 +556,7 @@ interface TitleTreeNode {
  *  split on `/` into folders and leaves, folders first, each level alphabetical. */
 function buildTitleTree(
   components: PreviewComponent[],
-  rootLabel: string
+  rootLabel: string,
 ): TitleTreeNode {
   const root: TitleTreeNode = { label: rootLabel, children: [] };
   const prefix = `${rootLabel}/`;
@@ -425,11 +564,11 @@ function buildTitleTree(
     const rest = component.title.startsWith(prefix)
       ? component.title.slice(prefix.length)
       : component.title;
-    const segments = rest.split('/');
+    const segments = rest.split("/");
     let node = root;
     segments.forEach((segment, index) => {
       let child = node.children.find(
-        (candidate) => candidate.label === segment
+        (candidate) => candidate.label === segment,
       );
       if (!child) {
         child = { label: segment, children: [] };
@@ -454,12 +593,12 @@ function buildTitleTree(
 
 function titleTreeToNavigation(
   node: TitleTreeNode,
-  parentKey: string
+  parentKey: string,
 ): PreviewNavigationNode {
   const key = `${parentKey}/${node.label}`;
   if (node.children.length > 0) {
     return {
-      kind: 'group',
+      kind: "group",
       key,
       label: node.label,
       children: node.children.map((child) => titleTreeToNavigation(child, key)),
@@ -467,7 +606,7 @@ function titleTreeToNavigation(
   }
   const component = node.component!;
   return {
-    kind: 'component',
+    kind: "component",
     id: component.id,
     label: node.label,
     title: component.title,
@@ -478,19 +617,19 @@ function titleTreeToNavigation(
 function componentsEntry(
   source: PreviewSource,
   components: PreviewComponent[],
-  entryLabel: string
+  entryLabel: string,
 ): PreviewNavigationNode | null {
   const stories = components.filter(
     (component) =>
       component.standalone &&
       !component.unlisted &&
-      component.source === source.id
+      component.source === source.id,
   );
   if (stories.length === 0) return null;
   const root = buildTitleTree(stories, source.label);
   const key = `components:${source.id}`;
   return {
-    kind: 'group',
+    kind: "group",
     key,
     label: entryLabel,
     children: root.children.map((child) => titleTreeToNavigation(child, key)),
@@ -498,7 +637,7 @@ function componentsEntry(
 }
 
 /** The label of a source's component tree where no view sets one. */
-const COMPONENT_TREE_LABEL = 'Components';
+const COMPONENT_TREE_LABEL = "Components";
 
 /** A source's entries: its views and its component tree, by `order`. A source
  *  with stories whose views set no component tree gets one, labeled
@@ -507,10 +646,10 @@ function sourceEntries(
   source: PreviewSource,
   rootSourceId: string,
   components: PreviewComponent[],
-  views: PreviewView[]
+  views: PreviewView[],
 ): PreviewNavigationNode[] {
   const scoped = views.filter(
-    (view) => (view.source ?? rootSourceId) === source.id
+    (view) => (view.source ?? rootSourceId) === source.id,
   );
   const entries: { order: number; entry: PreviewNavigationNode | null }[] =
     scoped.map((view) => ({
@@ -518,7 +657,7 @@ function sourceEntries(
       entry: view.componentTree
         ? componentsEntry(source, components, view.label)
         : ({
-            kind: 'view',
+            kind: "view",
             id: view.id,
             label: view.label,
           } satisfies PreviewNavigationNode),
@@ -538,7 +677,7 @@ function sourceEntries(
 function buildNavigation(
   sources: PreviewSource[],
   components: PreviewComponent[],
-  views: PreviewView[]
+  views: PreviewView[],
 ): PreviewNavigationNode[] {
   const rootSourceId = sources[0].id;
   const nodes: PreviewNavigationNode[] = [];
@@ -547,7 +686,7 @@ function buildNavigation(
     if (source.id === rootSourceId) nodes.push(...entries);
     else if (entries.length > 0)
       nodes.push({
-        kind: 'group',
+        kind: "group",
         key: `source:${source.id}`,
         label: source.label,
         children: entries,
@@ -583,19 +722,19 @@ export interface ScenarioChoice {
  */
 export function scenarioChoices(
   component: PreviewComponent | undefined,
-  capabilities: { regeneration: boolean }
+  capabilities: { regeneration: boolean },
 ): ScenarioChoice[] {
   if (!component) return [];
   const baseline = component.scenarios.find((scenario) => scenario.default);
   const others = component.scenarios.filter(
     (scenario) =>
-      !scenario.default && (capabilities.regeneration || !scenario.empty)
+      !scenario.default && (capabilities.regeneration || !scenario.empty),
   );
   if (others.length === 0) return [];
   return [
     baseline
       ? { value: baseline.id, label: `${baseline.label} (default)` }
-      : { value: '', label: '(default)' },
+      : { value: "", label: "(default)" },
     ...others.map((scenario) => ({
       value: scenario.id,
       label: scenario.label,
@@ -630,14 +769,14 @@ export interface PreviewStoryReference {
  */
 export function storyFrameKey(
   target: PreviewScriptedTarget,
-  story: PreviewStoryReference
+  story: PreviewStoryReference,
 ): string {
   return [
     target,
     story.component,
     ...(story.scenario !== undefined ? [story.scenario] : []),
     ...(story.props !== undefined ? [JSON.stringify(story.props)] : []),
-  ].join(':');
+  ].join(":");
 }
 
 /**
@@ -648,9 +787,9 @@ export function storyFrameKey(
  * @returns The scenario id.
  */
 export function defaultScenarioId(
-  component: PreviewComponent | undefined
+  component: PreviewComponent | undefined,
 ): string {
-  return component?.scenarios.find((scenario) => scenario.default)?.id ?? '';
+  return component?.scenarios.find((scenario) => scenario.default)?.id ?? "";
 }
 
 /**
@@ -669,16 +808,16 @@ export function defaultScenarioId(
  * ```
  */
 export function nodeSlots(
-  catalog: Pick<PreviewCatalog, 'components'>,
-  node: EditorNode | EditorState
+  catalog: Pick<PreviewCatalog, "components">,
+  node: EditorNode | EditorState,
 ): string[] {
   let name: string;
-  if ('root' in node) name = node.root;
+  if ("root" in node) name = node.root;
   else if (!isContainer(node)) return [];
-  else if (node.kind === 'html') return [DEFAULT_SLOT];
+  else if (node.kind === "html") return [DEFAULT_SLOT];
   else name = node.component;
   const slots = catalog.components.find(
-    (component) => component.name === name
+    (component) => component.name === name,
   )?.slots;
   if (!slots) return [];
   return [...(slots.default ? [DEFAULT_SLOT] : []), ...slots.named];
@@ -699,13 +838,13 @@ export function nodeSlots(
  * ```
  */
 export function nodeAddSlots(
-  catalog: Pick<PreviewCatalog, 'components'>,
-  node: EditorNode | EditorState
+  catalog: Pick<PreviewCatalog, "components">,
+  node: EditorNode | EditorState,
 ): string[] {
   const name =
-    'root' in node
+    "root" in node
       ? node.root
-      : isContainer(node) && node.kind !== 'html'
+      : isContainer(node) && node.kind !== "html"
         ? node.component
         : undefined;
   const scopeRequired =
@@ -714,6 +853,6 @@ export function nodeAddSlots(
       : (catalog.components.find((component) => component.name === name)?.slots
           .scopeRequired ?? []);
   return nodeSlots(catalog, node).filter(
-    (slot) => !scopeRequired.includes(slot)
+    (slot) => !scopeRequired.includes(slot),
   );
 }

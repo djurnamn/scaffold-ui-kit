@@ -3,8 +3,8 @@
 // keeps the controller wherever it likes (a context of its own, a prop) and
 // passes it in; the bindings hold nothing of their own.
 
-import { useSyncExternalStore } from 'react';
-import type { PreviewController, PreviewState } from './controller/index.js';
+import { useSyncExternalStore } from "react";
+import type { PreviewController, PreviewState } from "./controller/index.js";
 
 /**
  * Read a slice of the controller's state. The component re-renders when the
@@ -24,11 +24,11 @@ import type { PreviewController, PreviewState } from './controller/index.js';
 export function usePreview<Selected = PreviewState>(
   controller: PreviewController,
   selector: (state: PreviewState) => Selected = (state) =>
-    state as unknown as Selected
+    state as unknown as Selected,
 ): Selected {
   return useSyncExternalStore(
     controller.subscribe,
     () => selector(controller.getState()),
-    () => selector(controller.getState())
+    () => selector(controller.getState()),
   );
 }

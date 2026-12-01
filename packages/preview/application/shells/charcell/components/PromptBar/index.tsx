@@ -9,29 +9,48 @@
 // in a narrow window each group shows and toggles one at a time
 // (stage-toggles.ts), the navigation apart from that, being no row of the
 // stage.
-import { Field as CharcellField, Toggle } from 'charcell/react/unlinked';
-import { useId } from 'react';
-import type { PreviewTarget } from '../../../../../src/shell';
-import { Bar } from '../Bar';
-import { Hint } from '../Hint';
-import { usePreviewController, usePreviewState } from '../../controller-context';
-import { OptionControls } from '../OptionControls';
+import { Field as CharcellField, Toggle } from "charcell/react/unlinked";
+import { useId } from "react";
+import type { PreviewTarget } from "../../../../../src/shell";
+import { Bar } from "../Bar";
+import { Hint } from "../Hint";
+import {
+  usePreviewController,
+  usePreviewState,
+} from "../../controller-context";
+import { OptionControls } from "../OptionControls";
 import {
   CODE_VIEW_OPTION,
   EVENTS_VIEW_OPTION,
   NAVIGATION_OPTION,
   OUTPUT_VIEW_OPTION,
   SCENARIO_VIEW_OPTION,
-} from '../../shell-options';
-import { SlotOutlet } from '../SlotOutlet';
-import { toggleTarget, toggleView, useStage } from '../../stage-toggles';
+} from "../../shell-options";
+import { SlotOutlet } from "../SlotOutlet";
+import { toggleTarget, toggleView, useStage } from "../../stage-toggles";
 
 /** The stage's views, top to bottom: each a shell option, so the address keeps it. */
 const VIEWS = [
-  { option: SCENARIO_VIEW_OPTION, label: 'scenario', title: 'the props and content editor' },
-  { option: OUTPUT_VIEW_OPTION, label: 'output', title: 'the story rendered in each target' },
-  { option: CODE_VIEW_OPTION, label: 'code', title: 'the story’s source in each target' },
-  { option: EVENTS_VIEW_OPTION, label: 'events', title: 'the events the story’s panes fire' },
+  {
+    option: SCENARIO_VIEW_OPTION,
+    label: "scenario",
+    title: "the props and content editor",
+  },
+  {
+    option: OUTPUT_VIEW_OPTION,
+    label: "output",
+    title: "the story rendered in each target",
+  },
+  {
+    option: CODE_VIEW_OPTION,
+    label: "code",
+    title: "the story’s source in each target",
+  },
+  {
+    option: EVENTS_VIEW_OPTION,
+    label: "events",
+    title: "the events the story’s panes fire",
+  },
 ] as const;
 
 export function PromptBar() {
@@ -40,7 +59,9 @@ export function PromptBar() {
   const targets = usePreviewState((state) => state.targets);
   const viewsLabel = useId();
   const targetsLabel = useId();
-  const navigationShown = usePreviewState((state) => state.options[NAVIGATION_OPTION] !== false);
+  const navigationShown = usePreviewState(
+    (state) => state.options[NAVIGATION_OPTION] !== false,
+  );
   // Narrow, the stage shows one view and one target at a time.
   const { narrow, views, panes } = useStage();
   return (
@@ -49,7 +70,12 @@ export function PromptBar() {
       lead="preview$"
       end={
         <>
-          <CharcellField label="views" labelId={viewsLabel} role="group" aria-labelledby={viewsLabel}>
+          <CharcellField
+            label="views"
+            labelId={viewsLabel}
+            role="group"
+            aria-labelledby={viewsLabel}
+          >
             <Hint text="the components and views" around>
               {(hint) => (
                 <Toggle
@@ -57,7 +83,12 @@ export function PromptBar() {
                   {...hint}
                   label="navigation"
                   pressed={navigationShown}
-                  onPressedChange={() => controller.actions.setOption(NAVIGATION_OPTION, !navigationShown)}
+                  onPressedChange={() =>
+                    controller.actions.setOption(
+                      NAVIGATION_OPTION,
+                      !navigationShown,
+                    )
+                  }
                 />
               )}
             </Hint>
@@ -71,14 +102,21 @@ export function PromptBar() {
                       {...hint}
                       label={view.label}
                       pressed={shown}
-                      onPressedChange={() => toggleView(controller, view.option, narrow)}
+                      onPressedChange={() =>
+                        toggleView(controller, view.option, narrow)
+                      }
                     />
                   )}
                 </Hint>
               );
             })}
           </CharcellField>
-          <CharcellField label="targets" labelId={targetsLabel} role="group" aria-labelledby={targetsLabel}>
+          <CharcellField
+            label="targets"
+            labelId={targetsLabel}
+            role="group"
+            aria-labelledby={targetsLabel}
+          >
             {kitTargets.map((target) => {
               // The selected component may not render into this target (a React-only
               // fixture of another package's components) - then the toggle is disabled and forced off,
@@ -89,7 +127,11 @@ export function PromptBar() {
               return (
                 <Hint
                   key={target}
-                  text={supported ? targetHint(target) : 'not supported by this component'}
+                  text={
+                    supported
+                      ? targetHint(target)
+                      : "not supported by this component"
+                  }
                   around
                   focusable={!supported}
                   label={target}
@@ -101,7 +143,9 @@ export function PromptBar() {
                       label={target}
                       pressed={on}
                       disabled={!supported}
-                      onPressedChange={() => toggleTarget(controller, target, narrow)}
+                      onPressedChange={() =>
+                        toggleTarget(controller, target, narrow)
+                      }
                     />
                   )}
                 </Hint>
@@ -129,5 +173,7 @@ export function PromptBar() {
 
 /** What a target's toggle shows or hides. */
 function targetHint(target: PreviewTarget): string {
-  return target === 'html' ? 'the story’s markup, with no script' : `the story rendered in ${target}`;
+  return target === "html"
+    ? "the story’s markup, with no script"
+    : `the story rendered in ${target}`;
 }

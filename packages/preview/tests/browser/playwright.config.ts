@@ -9,15 +9,15 @@
 // (default 6211), for the `svelte-shell` project. A server already on its
 // port is reused outside CI. Chromium comes from the Playwright browsers
 // already installed for this version.
-import { defineConfig } from '@playwright/test';
+import { defineConfig } from "@playwright/test";
 
-const port = process.env.PREVIEW_E2E_PORT ?? '6210';
-const svelteShellPort = process.env.PREVIEW_E2E_SVELTE_SHELL_PORT ?? '6211';
+const port = process.env.PREVIEW_E2E_PORT ?? "6210";
+const svelteShellPort = process.env.PREVIEW_E2E_SVELTE_SHELL_PORT ?? "6211";
 
 export default defineConfig({
-  testDir: '.',
+  testDir: ".",
   testMatch: /\.spec\.ts$/,
-  outputDir: './test-results',
+  outputDir: "./test-results",
   // The dev server compiles the kit on first load and regenerates a story on
   // every edit, so each test gets room; the specs tighten the waits that matter.
   timeout: 90_000,
@@ -27,42 +27,49 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? 'line' : 'list',
+  reporter: process.env.CI ? "line" : "list",
   use: {
     baseURL: `http://localhost:${port}`,
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   projects: [
     {
-      name: 'chromium',
-      testIgnore: [/package\.spec\.ts$/, /svelte-shell\.spec\.ts$/],
-      use: { browserName: 'chromium' },
+      name: "chromium",
+      testIgnore: [
+        /package\.spec\.ts$/,
+        /svelte-shell\.spec\.ts$/,
+        /stylings\.spec\.ts$/,
+      ],
+      use: { browserName: "chromium" },
     },
     {
-      name: 'svelte-shell',
+      name: "svelte-shell",
       testMatch: /svelte-shell\.spec\.ts$/,
-      use: { browserName: 'chromium', baseURL: `http://localhost:${svelteShellPort}` },
+      use: {
+        browserName: "chromium",
+        baseURL: `http://localhost:${svelteShellPort}`,
+      },
     },
   ],
   webServer: [
     {
-      command: 'node tests/browser/support/dev-server.mjs',
+      command: "node tests/browser/support/dev-server.mjs",
       url: `http://localhost:${port}/`,
-      cwd: '../..',
+      cwd: "../..",
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
-      stdout: 'pipe',
-      stderr: 'pipe',
+      stdout: "pipe",
+      stderr: "pipe",
     },
     {
-      command: 'node tests/browser/support/svelte-shell-server.mjs',
+      command: "node tests/browser/support/svelte-shell-server.mjs",
       url: `http://localhost:${svelteShellPort}/`,
-      cwd: '../..',
+      cwd: "../..",
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
-      stdout: 'pipe',
-      stderr: 'pipe',
+      stdout: "pipe",
+      stderr: "pipe",
     },
   ],
 });

@@ -5,11 +5,11 @@
 // `waitForFunction` run in the browser, so they read only their argument and
 // browser globals, never this module's bindings.
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-import type { ManifestComponent } from './emit/manifest.js';
-import type { OptionValue } from './options.js';
+import type { ManifestComponent } from "./emit/manifest.js";
+import type { OptionValue } from "./options.js";
 import {
   componentFrameUrl,
   globalsMessage,
@@ -25,28 +25,28 @@ import {
   type PreviewListedOption,
   type PreviewScriptedTarget,
   type PreviewMessage,
-} from './protocol.js';
+} from "./protocol.js";
 
 /** The id of the element a preview page mounts its story or view in. */
 export { PREVIEW_MOUNT_ELEMENT_ID };
 
 /** A component as the preview manifest lists it: the parts a browser test
  *  reads. */
-export type PreviewManifestComponent = Pick<ManifestComponent, 'id' | 'name'> &
+export type PreviewManifestComponent = Pick<ManifestComponent, "id" | "name"> &
   Partial<
     Pick<
       ManifestComponent,
-      'defaultProps' | 'previewDefaults' | 'standalone' | 'targets' | 'bindings'
+      "defaultProps" | "previewDefaults" | "standalone" | "targets" | "bindings"
     >
   > & {
     /** The story's scenarios, each with the props it sets over the defaults
      *  and, for one with slot content of its own, that content and the id
      *  its story mounts by. */
-    scenarios?: (Pick<ManifestComponent['scenarios'][number], 'id'> &
+    scenarios?: (Pick<ManifestComponent["scenarios"][number], "id"> &
       Partial<
         Pick<
-          ManifestComponent['scenarios'][number],
-          'label' | 'props' | 'content' | 'story'
+          ManifestComponent["scenarios"][number],
+          "label" | "props" | "content" | "story"
         >
       >)[];
   };
@@ -66,10 +66,10 @@ export type PreviewManifestComponent = Pick<ManifestComponent, 'id' | 'name'> &
  * ```
  */
 export function readPreviewManifest(
-  kitRoot: string
+  kitRoot: string,
 ): PreviewManifestComponent[] {
   const manifest = JSON.parse(
-    readFileSync(join(kitRoot, '.preview-generated', 'manifest.json'), 'utf8')
+    readFileSync(join(kitRoot, ".preview-generated", "manifest.json"), "utf8"),
   ) as { components: PreviewManifestComponent[] };
   return manifest.components;
 }
@@ -90,16 +90,16 @@ export type PreviewOptionValues = Record<string, OptionValue>;
  */
 export interface PreviewPage {
   /** Navigate to `url`, resolving once the page has loaded. */
-  goto(url: string, options?: { waitUntil?: 'load' }): Promise<unknown>;
+  goto(url: string, options?: { waitUntil?: "load" }): Promise<unknown>;
   /** Resolve once `pageFunction`, run in the page with `argument`, returns a truthy value. */
   waitForFunction<Argument>(
     pageFunction: (argument: Argument) => unknown,
-    argument: Argument
+    argument: Argument,
   ): Promise<unknown>;
   /** Run `pageFunction` in the page with `argument` and resolve with its result. */
   evaluate<Result, Argument>(
     pageFunction: (argument: Argument) => Result | Promise<Result>,
-    argument: Argument
+    argument: Argument,
   ): Promise<Result>;
 }
 
@@ -109,6 +109,10 @@ export interface PreviewLocationOptions {
    *  Omit it to navigate by path alone (resolved against the test runner's
    *  base URL, such as Playwright's `use.baseURL`). */
   baseUrl?: string;
+  /** For a kit delivered in several stylings, the styling whose components
+   *  the page loads, by name. Omit it for the styling the preview opens on:
+   *  the kit's default, unless the preview was started with another. */
+  styling?: string;
 }
 
 /** How long a loaded preview page has to start listening. The page's load
@@ -125,7 +129,7 @@ const STORY_TIMEOUT_MILLISECONDS = 15_000;
 async function withinDeadline(
   wait: Promise<unknown>,
   milliseconds: number,
-  message: string
+  message: string,
 ): Promise<void> {
   wait.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -159,29 +163,29 @@ async function withinDeadline(
 export async function gotoPreview(
   page: PreviewPage,
   target: PreviewScriptedTarget,
-  options: PreviewLocationOptions = {}
+  options: PreviewLocationOptions = {},
 ): Promise<void> {
   if (!(PREVIEW_SCRIPTED_TARGETS as readonly string[]).includes(target)) {
     throw new Error(
-      `'${target}' has no story page; the story pages are ${PREVIEW_SCRIPTED_TARGETS.join(', ')}`
+      `'${target}' has no story page; the story pages are ${PREVIEW_SCRIPTED_TARGETS.join(", ")}`,
     );
   }
-  const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '');
-  const url = `${baseUrl}${componentFrameUrl(target)}`;
-  await page.goto(url, { waitUntil: 'load' });
+  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  const url = `${baseUrl}${componentFrameUrl(target, undefined, "/", options.styling)}`;
+  await page.goto(url, { waitUntil: "load" });
   await withinDeadline(
     page.waitForFunction(
       (flag) => (window as unknown as Record<string, unknown>)[flag] === true,
-      PREVIEW_READY_FLAG
+      PREVIEW_READY_FLAG,
     ),
     READY_TIMEOUT_MILLISECONDS,
-    `gotoPreview: the preview page at ${url} never announced itself: look for a page error (an import that fails to load) in the browser console or the web server log.`
+    `gotoPreview: the preview page at ${url} never announced itself: look for a page error (an import that fails to load) in the browser console or the web server log.`,
   );
 }
 
 /** Post a preview message to the page's own window, where the preview listens. */
 async function post(page: PreviewPage, message: PreviewMessage): Promise<void> {
-  await page.evaluate((posted) => window.postMessage(posted, '*'), message);
+  await page.evaluate((posted) => window.postMessage(posted, "*"), message);
 }
 
 /**
@@ -192,7 +196,7 @@ async function post(page: PreviewPage, message: PreviewMessage): Promise<void> {
 async function listedEntries<Entry>(
   page: PreviewPage,
   flag: string,
-  helper: string
+  helper: string,
 ): Promise<Entry[]> {
   const read = (name: string) =>
     (window as unknown as Record<string, unknown>)[name];
@@ -201,7 +205,7 @@ async function listedEntries<Entry>(
     throw new Error(
       (await page.evaluate(read, PREVIEW_READY_FLAG)) === true
         ? `${helper}: this is a preview page that mounts no story (its html or view page, or a preview older than these helpers).`
-        : `${helper} needs a loaded preview page, and this page is not one: load it with gotoPreview first.`
+        : `${helper} needs a loaded preview page, and this page is not one: load it with gotoPreview first.`,
     );
   }
   return ids as Entry[];
@@ -215,7 +219,7 @@ async function listedEntries<Entry>(
  * @throws When the page is not a preview page that mounts stories.
  */
 export function readStoryIds(page: PreviewPage): Promise<string[]> {
-  return listedEntries<string>(page, PREVIEW_STORIES_FLAG, 'readStoryIds');
+  return listedEntries<string>(page, PREVIEW_STORIES_FLAG, "readStoryIds");
 }
 
 /**
@@ -234,13 +238,13 @@ export function readStoryIds(page: PreviewPage): Promise<string[]> {
  * ```
  */
 export async function readRenderError(
-  page: PreviewPage
+  page: PreviewPage,
 ): Promise<string | undefined> {
   const message = await page.evaluate(
     (flag) => (window as unknown as Record<string, unknown>)[flag],
-    PREVIEW_RENDER_ERROR_FLAG
+    PREVIEW_RENDER_ERROR_FLAG,
   );
-  return typeof message === 'string' ? message : undefined;
+  return typeof message === "string" ? message : undefined;
 }
 
 /** Throw unless the page can mount the story: a page shows nothing for an id
@@ -248,12 +252,12 @@ export async function readRenderError(
 async function requireStory(
   page: PreviewPage,
   id: string,
-  helper: string
+  helper: string,
 ): Promise<void> {
   const known = await listedEntries<string>(page, PREVIEW_STORIES_FLAG, helper);
   if (!known.includes(id)) {
     throw new Error(
-      `${helper}: this preview has no story with the id '${id}'. Its stories: ${known.join(', ') || 'none'}.`
+      `${helper}: this preview has no story with the id '${id}'. Its stories: ${known.join(", ") || "none"}.`,
     );
   }
 }
@@ -273,9 +277,9 @@ async function requireStory(
 export async function setStory(
   page: PreviewPage,
   id: string,
-  props: Record<string, unknown> = {}
+  props: Record<string, unknown> = {},
 ): Promise<void> {
-  await requireStory(page, id, 'setStory');
+  await requireStory(page, id, "setStory");
   await post(page, setStoryMessage(id, props));
 }
 
@@ -295,29 +299,29 @@ export async function setStory(
 export async function mountStory(
   page: PreviewPage,
   id: string,
-  props: Record<string, unknown> = {}
+  props: Record<string, unknown> = {},
 ): Promise<void> {
-  await requireStory(page, id, 'mountStory');
+  await requireStory(page, id, "mountStory");
   await page.evaluate(
     () => (document.activeElement as HTMLElement | null)?.blur?.(),
-    undefined
+    undefined,
   );
   // No story is registered under the empty id, so every target unmounts.
-  await post(page, setStoryMessage('', {}));
+  await post(page, setStoryMessage("", {}));
   await withinDeadline(
     page.waitForFunction(
       (mountId) => document.getElementById(mountId)?.childElementCount === 0,
-      PREVIEW_MOUNT_ELEMENT_ID
+      PREVIEW_MOUNT_ELEMENT_ID,
     ),
     STORY_TIMEOUT_MILLISECONDS,
-    `mountStory: the page never cleared the mount ahead of the story '${id}': the story before it may have thrown as it unmounted; look for a page error in the browser console.`
+    `mountStory: the page never cleared the mount ahead of the story '${id}': the story before it may have thrown as it unmounted; look for a page error in the browser console.`,
   );
   // The page's last report is cleared here, not awaited from the page: the
   // pane reports its own unmount, but after its paint in React, which a mount
   // already empty may be read before, and a story set twice in a row would
   // then pass {@link waitForStory} on its first mount's report.
   await page.evaluate((flag) => {
-    (window as unknown as Record<string, unknown>)[flag] = '';
+    (window as unknown as Record<string, unknown>)[flag] = "";
   }, PREVIEW_MOUNTED_STORY_FLAG);
   await post(page, setStoryMessage(id, props));
 }
@@ -341,17 +345,17 @@ export async function mountStory(
  */
 export async function waitForStory(
   page: PreviewPage,
-  id: string
+  id: string,
 ): Promise<void> {
   await withinDeadline(
     page.waitForFunction(
       (argument) =>
         (window as unknown as Record<string, unknown>)[argument.flag] ===
         argument.id,
-      { id, flag: PREVIEW_MOUNTED_STORY_FLAG }
+      { id, flag: PREVIEW_MOUNTED_STORY_FLAG },
     ),
     STORY_TIMEOUT_MILLISECONDS,
-    `waitForStory: the story '${id}' never finished mounting: look for a page error in the browser console, or a page that has stopped responding.`
+    `waitForStory: the story '${id}' never finished mounting: look for a page error in the browser console, or a page that has stopped responding.`,
   );
 }
 
@@ -364,7 +368,7 @@ export async function waitForStory(
  */
 export async function setProps(
   page: PreviewPage,
-  props: Record<string, unknown>
+  props: Record<string, unknown>,
 ): Promise<void> {
   await post(page, propsMessage(props));
 }
@@ -381,29 +385,29 @@ export async function setProps(
  */
 export async function setOptions(
   page: PreviewPage,
-  options: PreviewOptionValues
+  options: PreviewOptionValues,
 ): Promise<void> {
   const listed = await listedEntries<PreviewListedOption>(
     page,
     PREVIEW_OPTIONS_FLAG,
-    'setOptions'
+    "setOptions",
   );
   const known = listed.map((option) => option.id);
   const unknown = Object.keys(options).filter((id) => !known.includes(id));
   if (unknown.length > 0) {
     throw new Error(
-      `setOptions: this preview defines no option ${unknown.map((id) => `'${id}'`).join(', ')}. Its options: ${known.join(', ') || 'none'}.`
+      `setOptions: this preview defines no option ${unknown.map((id) => `'${id}'`).join(", ")}. Its options: ${known.join(", ") || "none"}.`,
     );
   }
   for (const [id, value] of Object.entries(options)) {
     const { values } = listed.find((option) => option.id === id)!;
     if (
-      values ? !values.includes(value as string) : typeof value !== 'boolean'
+      values ? !values.includes(value as string) : typeof value !== "boolean"
     ) {
       throw new Error(
         values
-          ? `setOptions: option '${id}' has no value ${JSON.stringify(value)}. Its values: ${values.join(', ')}.`
-          : `setOptions: option '${id}' takes true or false, not ${JSON.stringify(value)}.`
+          ? `setOptions: option '${id}' has no value ${JSON.stringify(value)}. Its values: ${values.join(", ")}.`
+          : `setOptions: option '${id}' takes true or false, not ${JSON.stringify(value)}.`,
       );
     }
   }
@@ -424,7 +428,7 @@ export async function settle(page: PreviewPage): Promise<void> {
       new Promise<void>((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
       }),
-    undefined
+    undefined,
   );
 }
 
@@ -478,12 +482,22 @@ export interface PreviewStory<Page extends PreviewPage = PreviewPage> {
  */
 export async function openStory<Page extends PreviewPage>(
   page: Page,
-  options: OpenStoryOptions
+  options: OpenStoryOptions,
 ): Promise<PreviewStory<Page>> {
-  const { target, id, props = {}, options: optionValues, baseUrl } = options;
-  await gotoPreview(page, target, { baseUrl });
+  const {
+    target,
+    id,
+    props = {},
+    options: optionValues,
+    baseUrl,
+    styling,
+  } = options;
+  await gotoPreview(page, target, {
+    baseUrl,
+    ...(styling === undefined ? {} : { styling }),
+  });
   if (optionValues) await setOptions(page, optionValues);
-  await requireStory(page, id, 'openStory');
+  await requireStory(page, id, "openStory");
   await post(page, setStoryMessage(id, props));
   return {
     page,

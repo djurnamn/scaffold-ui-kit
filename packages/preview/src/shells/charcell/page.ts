@@ -3,18 +3,18 @@
 // upright face is declared and its font preloaded, and the root holds the
 // loading note the shell mounts over.
 
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { defineShellPage } from '../../shell.js';
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineShellPage } from "../../shell.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The loading note and its styles, kept beside the shell. */
 const loadingNote = resolve(
   here,
-  '../../../application/shells/charcell/page-loading.html'
+  "../../../application/shells/charcell/page-loading.html",
 );
 
 /**
@@ -30,13 +30,13 @@ function uprightFace():
   let stylesheet: string;
   let source: string;
   try {
-    stylesheet = createRequire(import.meta.url).resolve('charcell/css/base');
-    source = readFileSync(stylesheet, 'utf8');
+    stylesheet = createRequire(import.meta.url).resolve("charcell/css/base");
+    source = readFileSync(stylesheet, "utf8");
   } catch {
     return undefined;
   }
   const rule = (source.match(/@font-face\s*\{[^}]*\}/g) ?? []).find((face) =>
-    /font-style:\s*normal/.test(face)
+    /font-style:\s*normal/.test(face),
   );
   const address = rule?.match(/url\((["']?)([^"')]+)\1\)/)?.[2];
   // Only a font file beside the stylesheet: an address of another kind, a
@@ -62,7 +62,7 @@ export default defineShellPage({
     // The ground sits in the first, lowest cascade layer, so charcell's own
     // page rule and a kit's overrides win once they load.
     const ground =
-      '<style>@layer { html { color-scheme: dark; background: #000000; } }</style>';
+      "<style>@layer { html { color-scheme: dark; background: #000000; } }</style>";
     const face = uprightFace();
     if (face === undefined) return ground;
     const font = asset(face.file);
@@ -71,12 +71,12 @@ export default defineShellPage({
     // the face the shell's text has, on the same cells.
     const rule = face.rule
       .replace(face.address, () => font)
-      .replace(/font-display:\s*[a-z]+/, 'font-display:block');
+      .replace(/font-display:\s*[a-z]+/, "font-display:block");
     return [
       ground,
       `<link rel="preload" as="font" type="font/woff2" crossorigin href="${font}" />`,
       `<style>${rule}</style>`,
-    ].join('\n');
+    ].join("\n");
   },
-  root: () => readFileSync(loadingNote, 'utf8'),
+  root: () => readFileSync(loadingNote, "utf8"),
 });

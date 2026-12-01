@@ -1,7 +1,8 @@
-import { TemplateError, templateErrorDetails } from '@js-template-engine/core';
+import { TemplateError, templateErrorDetails } from "@js-template-engine/core";
+import { StylesheetError } from "@js-template-engine/stylesheet-loader";
 
 /** How severe a reported diagnostic is. */
-export type DiagnosticSeverity = 'error' | 'warning';
+export type DiagnosticSeverity = "error" | "warning";
 
 /** One diagnostic and the targets that reported it. */
 interface Diagnostic {
@@ -31,7 +32,7 @@ export interface DiagnosticLog {
     label: string,
     severity: DiagnosticSeverity,
     text: string,
-    target?: string
+    target?: string,
   ): void;
   /**
    * Records a thrown error of a template: one diagnostic per error it
@@ -80,7 +81,7 @@ export interface DiagnosticEntry {
 export function createDiagnosticLog(): DiagnosticLog {
   const byTemplate = new Map<string, Map<string, Diagnostic>>();
 
-  const record: DiagnosticLog['record'] = (label, severity, text, target) => {
+  const record: DiagnosticLog["record"] = (label, severity, text, target) => {
     let diagnostics = byTemplate.get(label);
     if (diagnostics === undefined) {
       diagnostics = new Map();
@@ -101,7 +102,7 @@ export function createDiagnosticLog(): DiagnosticLog {
     record,
     recordError(label, error, target) {
       for (const text of errorLines(error)) {
-        record(label, 'error', text, target);
+        record(label, "error", text, target);
       }
     },
     lines(targets) {
@@ -120,7 +121,7 @@ export function createDiagnosticLog(): DiagnosticLog {
   };
 
   function labeled(
-    targets: readonly string[]
+    targets: readonly string[],
   ): Array<{ prefix: string; severity: DiagnosticSeverity; text: string }> {
     const labeledDiagnostics: Array<{
       prefix: string;
@@ -138,7 +139,7 @@ export function createDiagnosticLog(): DiagnosticLog {
           targets.every((target) => reporting.includes(target));
         const prefix = everyTarget
           ? label
-          : `${label} (${reporting.join(', ')})`;
+          : `${label} (${reporting.join(", ")})`;
         labeledDiagnostics.push({ prefix, severity, text });
       }
     }
@@ -148,12 +149,16 @@ export function createDiagnosticLog(): DiagnosticLog {
 
 /**
  * The lines a thrown value reports: one per error a `TemplateError` reports,
- * each with its node path, otherwise its message.
+ * each with its node path, one per problem a `StylesheetError` reports,
+ * otherwise its message.
  */
 function errorLines(error: unknown): string[] {
+  if (error instanceof StylesheetError) {
+    return [...error.errors];
+  }
   if (error instanceof TemplateError) {
     return templateErrorDetails(error).map(({ message, nodePath }) =>
-      nodePath === '' ? message : `${message} (at ${nodePath})`
+      nodePath === "" ? message : `${message} (at ${nodePath})`,
     );
   }
   return [error instanceof Error ? error.message : String(error)];

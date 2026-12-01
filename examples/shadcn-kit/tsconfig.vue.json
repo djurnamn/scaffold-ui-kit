@@ -1,4 +1,7 @@
 {
   "extends": "@scaffold-ui-kit/testing/tsconfig.consumer.json",
-  "include": ["dist/vue"]
+  "compilerOptions": {
+    "types": ["vite/client"]
+  },
+  "include": ["dist/utility/vue", "dist/semantic/vue"]
 }

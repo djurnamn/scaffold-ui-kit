@@ -96,6 +96,7 @@ export default defineTemplate({
             '(event) => { if (event.target === event.currentTarget) hide(); }',
         },
       ],
+      naming: { component: 'Dialog', part: 'content' },
       extensions: {
         react: { attributes: { ref: { $expression: 'dialogElement' } } },
         vue: { attributes: { ref: 'dialog-element' } },
@@ -120,6 +121,7 @@ export default defineTemplate({
           type: 'element',
           tag: 'div',
           attributes: { 'data-slot': 'dialog-panel' },
+          naming: { part: 'panel' },
           extensions: {
             tailwind: { classes: ['relative', 'grid', 'gap-4', 'p-6'] },
           },
@@ -141,6 +143,7 @@ export default defineTemplate({
                         'aria-label': 'Close',
                       },
                       events: [{ name: 'click', handler: 'hide' }],
+                      naming: { part: 'close' },
                       extensions: {
                         tailwind: {
                           classes: [

@@ -14,9 +14,9 @@ import type {
   RenderedView,
   ViewContext,
   ViewFramework,
-} from '../../../src/views';
-import { options as previewOptions } from '@preview-configuration';
-import { optionDefaults } from '../../../src/options';
+} from "../../../src/views";
+import { options as previewOptions } from "@preview-configuration";
+import { optionDefaults } from "../../../src/options";
 import {
   announcePreviewReady,
   announcePreviewShown,
@@ -27,20 +27,20 @@ import {
   selectMessage,
   VIEW_FRAMEWORK_PARAMETER,
   VIEW_PARAMETER,
-} from '../../../src/protocol';
+} from "../../../src/protocol";
 
 const parameters = new URLSearchParams(window.location.search);
-const viewId = parameters.get(VIEW_PARAMETER) ?? '';
+const viewId = parameters.get(VIEW_PARAMETER) ?? "";
 
-type SetupFramework = Exclude<ViewFramework, 'dom'>;
+type SetupFramework = Exclude<ViewFramework, "dom">;
 
 // Each framework's setup module, loaded only for a view of that framework.
 const SETUP_MODULES: Record<SetupFramework, () => Promise<unknown>> = {
-  react: () => import('@preview-setup/react'),
-  vue: () => import('@preview-setup/vue'),
-  svelte: () => import('@preview-setup/svelte'),
+  react: () => import("@preview-setup/react"),
+  vue: () => import("@preview-setup/vue"),
+  svelte: () => import("@preview-setup/svelte"),
 };
-const loadedSetups = new Set<ViewFramework>(['dom']);
+const loadedSetups = new Set<ViewFramework>(["dom"]);
 
 async function loadSetup(framework: ViewFramework): Promise<void> {
   if (loadedSetups.has(framework)) return;
@@ -56,12 +56,12 @@ function isSetupFramework(value: string | null): value is SetupFramework {
 // `selectComponent`, and this iframe relays it to the host as `preview:select` -
 // a view never learns the postMessage vocabulary.
 function selectComponent(id: string, props?: Record<string, unknown>) {
-  window.parent?.postMessage(selectMessage(id, props), '*');
+  window.parent?.postMessage(selectMessage(id, props), "*");
 }
 
 let context: ViewContext = {
   options: optionDefaults(previewOptions),
-  kitName: '',
+  kitName: "",
   sources: [],
   components: [],
   selectComponent,
@@ -76,14 +76,14 @@ function update(changes: Partial<ViewContext>): void {
 async function start(): Promise<void> {
   const named = parameters.get(VIEW_FRAMEWORK_PARAMETER);
   if (isSetupFramework(named)) await loadSetup(named);
-  const { applyGlobals } = await import('../globals');
-  const { viewById } = await import('@preview-views');
+  const { applyGlobals } = await import("../globals");
+  const { viewById } = await import("@preview-views");
   const entry = viewById(viewId);
   // A component-tree entry is navigation only (no mount); only a rendered view mounts here.
   const view: RenderedView | undefined =
     entry && !entry.componentTree ? entry : undefined;
   // A page loaded without `?framework=` still gets the view's setup module.
-  await loadSetup(view?.framework ?? 'dom');
+  await loadSetup(view?.framework ?? "dom");
   const element = document.getElementById(PREVIEW_MOUNT_ELEMENT_ID);
   if (view && element) {
     view.mount(element, context, {
@@ -96,7 +96,7 @@ async function start(): Promise<void> {
     });
   }
 
-  window.addEventListener('message', (event: MessageEvent) => {
+  window.addEventListener("message", (event: MessageEvent) => {
     const message = readPreviewMessage(event.data);
     if (!message) return;
     if (message.type === PREVIEW_MESSAGE.globals) {
@@ -105,7 +105,7 @@ async function start(): Promise<void> {
     }
     if (message.type === PREVIEW_MESSAGE.catalog) {
       update({
-        kitName: message.kitName ?? '',
+        kitName: message.kitName ?? "",
         sources: message.sources ?? [],
         components: message.components ?? [],
       });

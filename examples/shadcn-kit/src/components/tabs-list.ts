@@ -14,6 +14,7 @@ export default defineTemplate({
       passthrough: true,
       attributes: { role: 'tablist', 'data-slot': 'tabs-list' },
       events: [{ name: 'keydown', handler: 'moveTabsFocus' }],
+      naming: { component: 'Tabs', part: 'list' },
       extensions: {
         tailwind: {
           classes: [

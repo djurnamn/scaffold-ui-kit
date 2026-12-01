@@ -5,17 +5,17 @@
  *
  * @packageDocumentation
  */
-export { clearingOnReset } from './form-reset.js';
-export { returningFocus, type FocusReturn } from './focus-return.js';
+export { clearingOnReset } from "./form-reset.js";
+export { returningFocus, type FocusReturn } from "./focus-return.js";
 export {
   resolveOverlayLabeling,
   withoutUnrenderedDescription,
-} from './labeling.js';
-export { closingOnPressOutside } from './press-outside.js';
+} from "./labeling.js";
+export { closingOnPressOutside } from "./press-outside.js";
 export {
   labelListbox,
   mergeTriggerProps,
   selectLabelId,
   selectValueId,
   type TriggerNaming,
-} from './select.js';
+} from "./select.js";

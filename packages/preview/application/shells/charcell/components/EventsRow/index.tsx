@@ -6,17 +6,20 @@
 // terminal does. A story that declares no events
 // says so, and one that has fired none yet says how one shows. Its heading,
 // with `clear` (EventsClear), sits on the row above. Styled in its index.css.
-import { Button, Frame, ScrollArea } from 'charcell/react/unlinked';
-import { useLayoutEffect, useRef } from 'react';
-import { usePreviewController, usePreviewState } from '../../controller-context';
-import './index.css';
+import { Button, Frame, ScrollArea } from "charcell/react/unlinked";
+import { useLayoutEffect, useRef } from "react";
+import {
+  usePreviewController,
+  usePreviewState,
+} from "../../controller-context";
+import "./index.css";
 
 /** A time of day as the log shows it, `hh:mm:ss`. */
 function clock(time: number): string {
   const date = new Date(time);
   return [date.getHours(), date.getMinutes(), date.getSeconds()]
-    .map((part) => String(part).padStart(2, '0'))
-    .join(':');
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
 }
 
 export function EventsRow() {
@@ -24,7 +27,9 @@ export function EventsRow() {
   const events = usePreviewState((state) => state.events);
   const selection = usePreviewState((state) => state.selection);
   const declared =
-    controller.catalog.components.find((component) => component.id === selection.id)?.events ?? [];
+    controller.catalog.components.find(
+      (component) => component.id === selection.id,
+    )?.events ?? [];
   // Each new event scrolls the log to its end: the scrolling region (the
   // ScrollArea's, by its role) as far down as it goes.
   const log = useRef<HTMLOListElement>(null);
@@ -51,8 +56,8 @@ export function EventsRow() {
         ) : (
           <p className="EventsRow__note">
             {declared.length === 0
-              ? 'This story declares no events.'
-              : `No events yet: ${declared.join(', ')} show here as the story fires them.`}
+              ? "This story declares no events."
+              : `No events yet: ${declared.join(", ")} show here as the story fires them.`}
           </p>
         )}
       </Frame>
@@ -64,5 +69,12 @@ export function EventsRow() {
 export function EventsClear() {
   const controller = usePreviewController();
   const empty = usePreviewState((state) => state.events.length === 0);
-  return <Button variant="dense" label="clear" disabled={empty} onClick={() => controller.actions.clearEvents()} />;
+  return (
+    <Button
+      variant="dense"
+      label="clear"
+      disabled={empty}
+      onClick={() => controller.actions.clearEvents()}
+    />
+  );
 }

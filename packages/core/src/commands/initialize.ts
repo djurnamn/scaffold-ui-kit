@@ -1,16 +1,16 @@
-import { join } from 'node:path';
+import { join } from "node:path";
 
-import type { Command } from 'commander';
-import enquirer from 'enquirer';
+import type { Command } from "commander";
+import enquirer from "enquirer";
 
 import {
   stylingNames,
   targetNames,
   type StylingName,
   type TargetName,
-} from '../configuration';
-import { validateProjectName } from '../project-name';
-import { scaffoldKit } from '../scaffold';
+} from "../configuration";
+import { validateProjectName } from "../project-name";
+import { scaffoldKit } from "../scaffold";
 
 const { prompt } = enquirer;
 
@@ -23,6 +23,8 @@ export interface InitializeCommandOptions {
   directory: string;
   /** Where the kit configuration is written, relative to the kit root. */
   configuration?: string;
+  /** Whether the kit's stylesheets are CSS Modules; `'global'` when omitted. */
+  stylingClassScope?: "global" | "module";
 }
 
 /** @deprecated Use `InitializeCommandOptions`; removed in 3.0.0. */
@@ -44,12 +46,12 @@ export type InitCommandOptions = InitializeCommandOptions;
 export async function initializeCommand(
   projectNameArgument: string | undefined,
   options: InitializeCommandOptions,
-  command: Command
+  command: Command,
 ): Promise<void> {
   try {
-    if (command.parent?.args[0] === 'init') {
+    if (command.parent?.args[0] === "init") {
       console.error(
-        "warning: 'init' is deprecated and will be removed in 3.0.0; run 'initialize'"
+        "warning: 'init' is deprecated and will be removed in 3.0.0; run 'initialize'",
       );
     }
 
@@ -64,9 +66,9 @@ export async function initializeCommand(
     const targets =
       options.targets ??
       (await promptValue<TargetName[]>({
-        type: 'multiselect',
-        name: 'value',
-        message: 'Which targets should components be built for?',
+        type: "multiselect",
+        name: "value",
+        message: "Which targets should components be built for?",
         choices: targetNames.map((target) => ({
           name: target,
           message: target,
@@ -74,37 +76,37 @@ export async function initializeCommand(
         validate: (selected: unknown) =>
           Array.isArray(selected) && selected.length > 0
             ? true
-            : 'Select at least one target',
+            : "Select at least one target",
       }));
 
     const styling =
       options.styling ??
       (await promptValue<StylingName[]>({
-        type: 'multiselect',
-        name: 'value',
-        message: 'Which styling extensions should be applied? (none is fine)',
+        type: "multiselect",
+        name: "value",
+        message: "Which styling extensions should be applied? (none is fine)",
         choices: stylingNames.map((name) => ({ name, message: name })),
       }));
 
     const includeExamples =
-      command.getOptionValueSource('examples') === 'cli'
+      command.getOptionValueSource("examples") === "cli"
         ? options.examples
         : await promptValue<boolean>({
-            type: 'confirm',
-            name: 'value',
-            message: 'Include the example components (button, card)?',
+            type: "confirm",
+            name: "value",
+            message: "Include the example components (button, card)?",
             initial: true,
           });
 
     const includePreview =
-      command.getOptionValueSource('preview') === 'cli'
+      command.getOptionValueSource("preview") === "cli"
         ? options.preview
         : !process.stdin.isTTY ||
           (await promptValue<boolean>({
-            type: 'confirm',
-            name: 'value',
+            type: "confirm",
+            name: "value",
             message:
-              'Set up the preview (@scaffold-ui-kit/preview with its charcell shell)?',
+              "Set up the preview (@scaffold-ui-kit/preview with its charcell shell)?",
             initial: true,
           }));
 
@@ -115,6 +117,9 @@ export async function initializeCommand(
       styling,
       includeExamples,
       includePreview,
+      ...(options.stylingClassScope === undefined
+        ? {}
+        : { stylingClassScope: options.stylingClassScope }),
       ...(options.configuration === undefined
         ? {}
         : { configurationFile: options.configuration }),
@@ -126,7 +131,7 @@ export async function initializeCommand(
     console.log(nextSteps(projectName, includePreview));
   } catch (error) {
     console.error(
-      `error: ${error instanceof Error ? error.message : String(error)}`
+      `error: ${error instanceof Error ? error.message : String(error)}`,
     );
     process.exitCode = 1;
   }
@@ -136,10 +141,10 @@ export async function initializeCommand(
 export const initCommand = initializeCommand;
 
 const projectNamePrompt = {
-  type: 'input',
-  name: 'value',
-  message: 'What is your kit called?',
-  initial: 'my-ui-kit',
+  type: "input",
+  name: "value",
+  message: "What is your kit called?",
+  initial: "my-ui-kit",
   validate: (value: string) => validateProjectName(value),
 };
 
@@ -150,11 +155,11 @@ const projectNamePrompt = {
 async function promptValue<Value>(promptOptions: object): Promise<Value> {
   if (!process.stdin.isTTY) {
     throw new Error(
-      'Non-interactive run with missing choices. Pass the project name plus --targets, --styling, and --examples/--no-examples.'
+      "Non-interactive run with missing choices. Pass the project name plus --targets, --styling, and --examples/--no-examples.",
     );
   }
   const response = await prompt<{ value: Value }>(
-    promptOptions as Parameters<typeof prompt>[0]
+    promptOptions as Parameters<typeof prompt>[0],
   );
   return response.value;
 }
@@ -174,13 +179,13 @@ async function promptValue<Value>(promptOptions: object): Promise<Value> {
  */
 export function nextSteps(
   projectName: string,
-  includePreview: boolean
+  includePreview: boolean,
 ): string {
   return [
-    '',
+    "",
     `Your kit is ready. Next steps:`,
     `  cd ${projectName}`,
-    '  npm install',
-    includePreview ? '  npm run preview' : '  npm run build',
-  ].join('\n');
+    "  npm install",
+    includePreview ? "  npm run preview" : "  npm run build",
+  ].join("\n");
 }

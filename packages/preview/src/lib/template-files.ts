@@ -5,11 +5,11 @@
 /** The extensions of a component template file, as the kit's build reads
  *  them: JSON, TypeScript and JavaScript in each module form. */
 export const TEMPLATE_FILE_EXTENSIONS = [
-  '.json',
-  '.ts',
-  '.js',
-  '.mjs',
-  '.cjs',
+  ".json",
+  ".ts",
+  ".js",
+  ".mjs",
+  ".cjs",
 ] as const;
 
 /**
@@ -25,7 +25,7 @@ export const TEMPLATE_FILE_EXTENSIONS = [
 export function isTemplateFile(fileName: string): boolean {
   return (
     TEMPLATE_FILE_EXTENSIONS.some((extension) =>
-      fileName.endsWith(extension)
-    ) && !fileName.endsWith('.d.ts')
+      fileName.endsWith(extension),
+    ) && !fileName.endsWith(".d.ts")
   );
 }

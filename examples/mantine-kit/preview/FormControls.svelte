@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Checkbox, Radio, RadioGroup, SegmentedControl, Switch } from 'mantine-style-kit-example/svelte';
+  import { Checkbox, Radio, RadioGroup, SegmentedControl, Switch } from 'mantine-style-kit-example/semantic/svelte';
 
   const sizes = ['xs', 'sm', 'md', 'lg', 'xl'] as const;
   const colors = ['blue', 'red', 'green', 'grape'] as const;

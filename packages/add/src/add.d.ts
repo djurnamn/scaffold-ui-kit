@@ -1,8 +1,8 @@
 /**
  * Runs the consumer CLI for a kit: `add` (the default command), with
- * `--target`, `--output-directory`/`-o`, `--own`, `--stylesheet-link`,
- * `--force` and `--list`; `initialize`; `status`, with `--json`; and
- * `update`. Every command takes `--help`. Errors are printed and set a
+ * `--target`, `--styling`, `--output-directory`/`-o`, `--own`,
+ * `--stylesheet-link`, `--force` and `--list`; `initialize`; `status`, with
+ * `--json`; and `update`. Every command takes `--help`. Errors are printed and set a
  * failing exit code rather than thrown.
  *
  * @param kitRoot - The kit package's root directory, where its `package.json`

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -9,18 +9,18 @@ import {
   rmSync,
   statSync,
   writeFileSync,
-} from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
  * Where a build records the files it wrote, relative to the kit root: the
  * package cache, so the record never ships with the kit.
  */
 export const BUILD_RECORD_PATH = join(
-  'node_modules',
-  '.cache',
-  'scaffold-ui-kit',
-  'build-record.json'
+  "node_modules",
+  ".cache",
+  "scaffold-ui-kit",
+  "build-record.json",
 );
 
 /**
@@ -57,13 +57,13 @@ export function readBuildRecord(kitDirectory: string): BuildRecord {
     return new Map();
   }
   try {
-    const parsed = JSON.parse(readFileSync(recordPath, 'utf8')) as {
+    const parsed = JSON.parse(readFileSync(recordPath, "utf8")) as {
       files?: Record<string, unknown>;
     };
     return new Map(
       Object.entries(parsed.files ?? {}).filter(
-        (entry): entry is [string, string] => typeof entry[1] === 'string'
-      )
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
     );
   } catch {
     return new Map();
@@ -83,7 +83,7 @@ export function readBuildRecord(kitDirectory: string): BuildRecord {
 export function writeBuildRecord(
   kitDirectory: string,
   writtenPaths: Iterable<string>,
-  carried: BuildRecord = new Map()
+  carried: BuildRecord = new Map(),
 ): BuildRecord {
   const record: BuildRecord = new Map(carried);
   for (const path of writtenPaths) {
@@ -92,7 +92,7 @@ export function writeBuildRecord(
     }
   }
   const files = Object.fromEntries(
-    [...record].sort(([a], [b]) => a.localeCompare(b))
+    [...record].sort(([a], [b]) => a.localeCompare(b)),
   );
   const recordPath = join(kitDirectory, BUILD_RECORD_PATH);
   mkdirSync(dirname(recordPath), { recursive: true });
@@ -128,13 +128,13 @@ export function removeStaleOutput(
   kitDirectory: string,
   previous: BuildRecord,
   writtenPaths: Iterable<string>,
-  roots: readonly string[] = [kitDirectory]
+  roots: readonly string[] = [kitDirectory],
 ): StaleOutputResult {
   const written = new Set(
-    [...writtenPaths].map((path) => recordKeyOf(kitDirectory, path))
+    [...writtenPaths].map((path) => recordKeyOf(kitDirectory, path)),
   );
   const writtenByFoldedKey = new Map(
-    [...written].map((key) => [key.toLowerCase(), key])
+    [...written].map((key) => [key.toLowerCase(), key]),
   );
   const removed: string[] = [];
   const kept: string[] = [];
@@ -145,7 +145,7 @@ export function removeStaleOutput(
     if (written.has(key)) {
       continue;
     }
-    const path = resolve(kitRoot, ...key.split('/'));
+    const path = resolve(kitRoot, ...key.split("/"));
     // A record naming a path outside the build's directories is not the
     // build's to act on.
     const root = resolvedRoots.find((candidate) => isInside(candidate, path));
@@ -160,7 +160,7 @@ export function removeStaleOutput(
     }
     const respelled = writtenByFoldedKey.get(key.toLowerCase());
     if (respelled !== undefined) {
-      const writtenPath = resolve(kitRoot, ...respelled.split('/'));
+      const writtenPath = resolve(kitRoot, ...respelled.split("/"));
       if (isSameFile(path, writtenPath)) {
         renameSync(path, writtenPath);
         continue;
@@ -196,8 +196,8 @@ function isSameFile(first: string, second: string): boolean {
 function isInside(directory: string, path: string): boolean {
   const fromDirectory = relative(directory, path);
   return (
-    fromDirectory !== '' &&
-    !fromDirectory.startsWith('..') &&
+    fromDirectory !== "" &&
+    !fromDirectory.startsWith("..") &&
     !isAbsolute(fromDirectory)
   );
 }
@@ -207,7 +207,7 @@ function isInside(directory: string, path: string): boolean {
  * at the root's `dist/` and never leaving the root.
  */
 function removeEmptyDirectories(root: string, directory: string): void {
-  const distributionRoot = join(root, 'dist');
+  const distributionRoot = join(root, "dist");
   let current = directory;
   while (
     current !== distributionRoot &&
@@ -223,10 +223,10 @@ function removeEmptyDirectories(root: string, directory: string): void {
 
 /** A path's record key: relative to the kit root, in forward slashes. */
 function recordKeyOf(kitDirectory: string, path: string): string {
-  return relative(resolve(kitDirectory), resolve(path)).split(sep).join('/');
+  return relative(resolve(kitDirectory), resolve(path)).split(sep).join("/");
 }
 
 /** The SHA-256 of a file's content, in hex. */
 export function hashOf(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
 }

@@ -1,8 +1,12 @@
 /**
- * What every template in the kit shares: the size and color scales, BEM modifiers per prop value,
+ * What every template in the kit shares: the size and color scales, a variant per union prop,
  * the Styles API props and attributes, and a conditional shorthand.
  */
-import type { TemplateNode } from '@js-template-engine/types';
+import type {
+  PropVariant,
+  TemplateNode,
+  VariantStyling,
+} from '@js-template-engine/types';
 
 /** The size scale `size` and `radius` take, read from the theme's `--mk-*-{size}` tokens. */
 export const SIZE_TYPE = "'xs' | 'sm' | 'md' | 'lg' | 'xl'";
@@ -10,16 +14,24 @@ export const SIZE_TYPE = "'xs' | 'sm' | 'md' | 'lg' | 'xl'";
 export const COLOR_TYPE = "'blue' | 'red' | 'green' | 'grape'";
 export const SIZES = ['xs', 'sm', 'md', 'lg', 'xl'] as const;
 
-/** One conditional BEM modifier per value of a union prop. */
-export function modifiersFor(
-  block: string,
+/**
+ * A variant with one arm per value of a union prop. Each arm names the modifier of the same name
+ * (`size: 'lg'` turns on the `lg` modifier) and carries that value's style, when it has one.
+ */
+export function variantFor(
   prop: string,
-  values: readonly string[]
-) {
-  return values.map((value) => ({
-    condition: `${prop} === '${value}'`,
-    attributes: { class: [`${block}--${value}`] },
-  }));
+  values: readonly string[],
+  styles: Record<string, NonNullable<VariantStyling['style']>> = {}
+): PropVariant {
+  return {
+    prop,
+    values: Object.fromEntries(
+      values.map((value) => [
+        value,
+        styles[value] ? { style: styles[value] } : {},
+      ])
+    ),
+  };
 }
 
 /** Expression styles that point component-scoped variables at theme color tokens. */
@@ -67,67 +79,6 @@ export function part(name: string, staticStyle: Record<string, unknown> = {}) {
   return {
     class: [{ $expression: `classNames?.${name}` }],
     style: { ...style, $expression: `styles?.${name}` },
-  };
-}
-
-/**
- * React and Svelte overrides that merge the consumer's class from `rest` into an element's class:
- * `rest` arrives unmerged there. An override's `class` replaces the node's whole class, the BEM
- * class included, so it is spelled out again. Vue merges `rest`'s class itself.
- */
-export function restClassOverrides(bemClass: string, partName: string) {
-  return {
-    react: {
-      attributes: {
-        class: [
-          bemClass,
-          { $expression: `classNames?.${partName}` },
-          { $expression: 'rest.className' },
-        ],
-      },
-    },
-    svelte: {
-      attributes: {
-        class: [
-          bemClass,
-          { $expression: `classNames?.${partName}` },
-          { $expression: 'rest.class' },
-        ],
-      },
-    },
-  };
-}
-
-/**
- * restClassOverrides plus the consumer's style, merged after the part's own styles and Styles API
- * object. React's `rest.style` is an object and spreads; Svelte's is a CSS string, so the Svelte
- * form is the array the engine serializes entry by entry, the consumer's last. The part's
- * expression-valued custom properties stay per-property: the engine gives the consumer's style
- * precedence over them in every target.
- */
-export function restOverrides(
-  bemClass: string,
-  partName: string,
-  staticStyle: Record<string, unknown> = {}
-) {
-  const classes = restClassOverrides(bemClass, partName);
-  const { style } = part(partName, staticStyle);
-  return {
-    react: {
-      attributes: {
-        ...classes.react.attributes,
-        style: {
-          ...style,
-          $expression: `{ ...styles?.${partName}, ...rest.style }`,
-        },
-      },
-    },
-    svelte: {
-      attributes: {
-        ...classes.svelte.attributes,
-        style: { ...style, $expression: `[styles?.${partName}, rest.style]` },
-      },
-    },
   };
 }
 

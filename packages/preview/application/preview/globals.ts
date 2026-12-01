@@ -11,7 +11,7 @@ import {
   themes as previewThemes,
   mount as previewMount,
   viewCanvas as previewViewCanvas,
-} from '@preview-configuration';
+} from "@preview-configuration";
 import {
   optionsById as buildOptionsById,
   optionDefaults,
@@ -20,9 +20,9 @@ import {
   type OptionValue,
   type PreviewOption,
   type PreviewMountNode,
-} from '../../src/options';
-import { announcePreviewOptions } from '../../src/protocol';
-import { previewBaseUrl } from '../lib/base-url';
+} from "../../src/options";
+import { announcePreviewOptions } from "../../src/protocol";
+import { previewBaseUrl } from "../lib/base-url";
 
 const canvas = previewCanvas;
 const optionsById = buildOptionsById(previewOptions);
@@ -32,24 +32,36 @@ announcePreviewOptions(Object.values(optionsById));
 // not a component: it gets no mount wrapper and no story option, only the
 // global options that set the page's look, and its mount fills the frame.
 const codeFrame =
-  document.getElementById('app')?.hasAttribute('data-preview-code') ?? false;
+  document.getElementById("app")?.hasAttribute("data-preview-code") ?? false;
 const defaultTheme = previewThemes[0]?.id;
 const themeIds = new Set(previewThemes.map((theme) => theme.id));
+// A pane showing another styling of a kit delivered in several is served
+// that styling's themes, each naming the directory its stylesheet lies in
+// under the preview's URL; any other theme lies at the preview's root.
+const themeDirectories = new Map(
+  previewThemes.map((theme) => [
+    theme.id,
+    (theme as { directory?: string }).directory ?? "",
+  ]),
+);
 
 const THEME_LINK_ID = `${canvas.namePrefix}-theme-css`;
 
 function setTheme(theme: string): void {
   const id = themeIds.has(theme) ? theme : defaultTheme;
   if (!id) return;
-  const href = themeHref(id, previewBaseUrl);
+  const href = themeHref(
+    id,
+    `${previewBaseUrl}${themeDirectories.get(id) ?? ""}`,
+  );
   let link = document.getElementById(THEME_LINK_ID) as HTMLLinkElement | null;
   if (!link) {
-    link = document.createElement('link');
+    link = document.createElement("link");
     link.id = THEME_LINK_ID;
-    link.rel = 'stylesheet';
+    link.rel = "stylesheet";
     document.head.appendChild(link);
   }
-  if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+  if (link.getAttribute("href") !== href) link.setAttribute("href", href);
 }
 
 // ── Mount wrapper ────────────────────────────────────────────────────────────
@@ -68,12 +80,12 @@ function buildNode(node: PreviewMountNode): {
   root: HTMLElement;
   mount: HTMLElement | null;
 } {
-  const element = document.createElement(node.tag ?? 'div');
+  const element = document.createElement(node.tag ?? "div");
   if (node.attributes)
     for (const [name, value] of Object.entries(node.attributes))
       element.setAttribute(name, value);
   if (node.classes?.length) element.classList.add(...node.classes);
-  if (node.style) element.setAttribute('style', node.style);
+  if (node.style) element.setAttribute("style", node.style);
   if (node.ref) referencedElements[node.ref] = element;
   let mount = node.mount ? element : null;
   if (node.children)
@@ -91,13 +103,13 @@ function buildMountWrapper(): void {
   // The mount wrapper is the component stage. The custom-view iframe (the
   // preview's own `?view=` entry) hosts a view, not a component mount, and
   // shares this module only for theme + option apply - it gets no wrapper.
-  if (new URLSearchParams(location.search).has('view') || codeFrame) return;
-  const mountElement = document.getElementById('app');
+  if (new URLSearchParams(location.search).has("view") || codeFrame) return;
+  const mountElement = document.getElementById("app");
   // Already wrapped (a redundant init on HMR) - leave it be.
   if (!mountElement || mountElement.closest(`[${WRAPPER_MARK}]`)) return;
   const parent = mountElement.parentElement ?? document.body;
   const { root, mount } = buildNode(previewMount);
-  root.setAttribute(WRAPPER_MARK, '');
+  root.setAttribute(WRAPPER_MARK, "");
   // Slot the wrapper in where `#app` sat, then move `#app` into the mount node.
   parent.insertBefore(root, mountElement);
   (mount ?? root).appendChild(mountElement);
@@ -122,10 +134,10 @@ function ensureCanvasStyle(): void {
   // A custom view's iframe has its own canvas: the kit's `viewCanvas`,
   // else the page background alone, since the component canvas's extra CSS
   // styles a mount wrapper a view does not have.
-  const pageCanvas = new URLSearchParams(location.search).has('view')
+  const pageCanvas = new URLSearchParams(location.search).has("view")
     ? (previewViewCanvas ?? { pageBackground: canvas.pageBackground })
     : canvas;
-  const style = document.createElement('style');
+  const style = document.createElement("style");
   style.id = PREVIEW_STYLE_ID;
   if (codeFrame) {
     // The page background alone, under a mount that fills the frame.
@@ -136,7 +148,7 @@ function ensureCanvasStyle(): void {
       ...(canvas.pageBackground
         ? [`body { background: ${canvas.pageBackground}; }`]
         : []),
-    ].join('\n');
+    ].join("\n");
     document.head.appendChild(style);
     return;
   }
@@ -147,7 +159,7 @@ function ensureCanvasStyle(): void {
       ? [`body { background: ${pageCanvas.pageBackground}; }`]
       : []),
     ...(pageCanvas.extraCss ? [pageCanvas.extraCss] : []),
-  ].join('\n');
+  ].join("\n");
   document.head.appendChild(style);
 }
 
@@ -168,37 +180,37 @@ applyGlobals(optionDefaults(previewOptions));
 // reintroduce the navigation; preventDefault kills only the navigation, the
 // component's own click handling still runs.
 document.addEventListener(
-  'click',
+  "click",
   (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    const anchor = target?.closest('a[href]');
+    const anchor = target?.closest("a[href]");
     if (!anchor) return;
-    const href = anchor.getAttribute('href') ?? '';
-    if (href.startsWith('#')) return;
+    const href = anchor.getAttribute("href") ?? "";
+    if (href.startsWith("#")) return;
     event.preventDefault();
   },
-  { capture: true }
+  { capture: true },
 );
 
 function elementForTarget(target: ApplyTarget): HTMLElement | null {
-  if (target === 'root') return document.documentElement;
-  if (target === 'body') return document.body;
+  if (target === "root") return document.documentElement;
+  if (target === "body") return document.body;
   return referencedElements[target.ref] ?? null;
 }
 
 /** An option value as an attribute or property value: `false`, empty or
  *  unset clears it (`undefined`); anything else is its string form. */
 function settableValue(
-  value: OptionValue | null | undefined
+  value: OptionValue | null | undefined,
 ): string | undefined {
-  if (value === false || value === '' || value == null) return undefined;
+  if (value === false || value === "" || value == null) return undefined;
   return String(value);
 }
 
 function setOrRemoveAttribute(
   element: HTMLElement,
   name: string,
-  value: OptionValue
+  value: OptionValue,
 ): void {
   const settable = settableValue(value);
   if (settable === undefined) element.removeAttribute(name);
@@ -208,8 +220,8 @@ function setOrRemoveAttribute(
 function applyOne(option: PreviewOption, value: OptionValue): void {
   const apply = option.apply;
   switch (apply.type) {
-    case 'root-attribute': {
-      const element = elementForTarget(apply.target ?? 'root');
+    case "root-attribute": {
+      const element = elementForTarget(apply.target ?? "root");
       if (!element) break;
       if (apply.omitAtDefault === true && value === option.default) {
         element.removeAttribute(apply.attribute);
@@ -218,19 +230,19 @@ function applyOne(option: PreviewOption, value: OptionValue): void {
       }
       break;
     }
-    case 'stylesheet':
-      if (typeof value === 'string' && value) setTheme(value);
+    case "stylesheet":
+      if (typeof value === "string" && value) setTheme(value);
       break;
-    case 'class': {
-      const element = elementForTarget(apply.target ?? apply.on ?? 'root');
+    case "class": {
+      const element = elementForTarget(apply.target ?? apply.on ?? "root");
       if (!element) break;
       if (apply.className)
         element.classList.toggle(apply.className, Boolean(value));
       else setOrRemoveAttribute(element, classAttribute, value);
       break;
     }
-    case 'css-var': {
-      const element = elementForTarget(apply.target ?? 'root');
+    case "css-var": {
+      const element = elementForTarget(apply.target ?? "root");
       if (!element) break;
       const settable = settableValue(value);
       if (settable === undefined) element.style.removeProperty(apply.var);
@@ -243,12 +255,12 @@ function applyOne(option: PreviewOption, value: OptionValue): void {
 /** Apply an options payload (id → value) to the preview document. Unknown ids and
  *  ids not in the payload are ignored, so partial payloads are safe. */
 export function applyGlobals(
-  options: Record<string, OptionValue> | undefined
+  options: Record<string, OptionValue> | undefined,
 ): void {
   if (!options) return;
   for (const [id, value] of Object.entries(options)) {
     const option = optionsById[id];
-    if (option && !(codeFrame && option.scope === 'story'))
+    if (option && !(codeFrame && option.scope === "story"))
       applyOne(option, value);
   }
 }

@@ -1,6 +1,6 @@
 // A component rendered around the one under test.
 
-import type { RenderProps } from './slots.js';
+import type { RenderProps } from "./slots.js";
 
 /**
  * A component rendered around the one under test, for a part that renders
@@ -41,9 +41,9 @@ export interface RenderOptions<HostShape = Host> {
  */
 export function hostPropsWithoutChildren(host?: HostComponent): RenderProps {
   const props = host?.props ?? {};
-  if ('children' in props) {
+  if ("children" in props) {
     throw new Error(
-      "A host's children are the part rendered inside it; give the host no children prop."
+      "A host's children are the part rendered inside it; give the host no children prop.",
     );
   }
   return props;

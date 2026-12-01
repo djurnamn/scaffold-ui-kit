@@ -7,20 +7,20 @@ import type {
   JsonValue,
   SlotFill,
   ResolvedStory,
-} from '../lib/types.js';
+} from "../lib/types.js";
 
 export function serialize(value: JsonValue): string {
-  if (value === undefined) return 'undefined';
-  if (value === null) return 'null';
-  if (Array.isArray(value)) return `[${value.map(serialize).join(', ')}]`;
-  if (typeof value === 'string') return JSON.stringify(value);
-  if (typeof value === 'object') {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  if (Array.isArray(value)) return `[${value.map(serialize).join(", ")}]`;
+  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "object") {
     const body = Object.entries(value)
       .map(
         ([key, entryValue]) =>
-          `${JSON.stringify(key)}: ${serialize(entryValue as JsonValue)}`
+          `${JSON.stringify(key)}: ${serialize(entryValue as JsonValue)}`,
       )
-      .join(', ');
+      .join(", ");
     return `{ ${body} }`;
   }
   return String(value);
@@ -34,7 +34,7 @@ export function serialize(value: JsonValue): string {
  * @returns The text as markup.
  */
 export function markupText(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 }
 
 /**
@@ -78,7 +78,7 @@ export function vueText(value: string): string {
 export function vueSourceText(value: string): string {
   if (hasFragileWhitespace(value)) {
     // A `}}` inside the string would close the interpolation.
-    return `{{ ${JSON.stringify(value).replace(/\}\}/g, '}\\u007d')} }}`;
+    return `{{ ${JSON.stringify(value).replace(/\}\}/g, "}\\u007d")} }}`;
   }
   return vueText(value);
 }
@@ -96,7 +96,7 @@ export function vueSourceText(value: string): string {
  * // "Price: {{ '{' }}"
  */
 export function vueJunction(before: string, next: string): string {
-  return before.endsWith('{') && next.startsWith('{')
+  return before.endsWith("{") && next.startsWith("{")
     ? `${before.slice(0, -1)}{{ '{' }}`
     : before;
 }
@@ -111,7 +111,7 @@ export function vueJunction(before: string, next: string): string {
 export function joinVue(pieces: string[]): string {
   return pieces.reduce(
     (joined, piece) => (joined ? vueJunction(joined, piece) : joined) + piece,
-    ''
+    "",
   );
 }
 
@@ -150,12 +150,12 @@ export function svelteText(value: string): string {
  * // `'"Don&#39;t"'`
  */
 export function vueBoundAttribute(value: JsonValue): string {
-  return `'${serialize(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;')}'`;
+  return `'${serialize(value).replace(/&/g, "&amp;").replace(/'/g, "&#39;")}'`;
 }
 
 export function needsColor(model: ResolvedStory): boolean {
   return model.propTypes.some(
-    (propType) => propType.include && propType.control === 'color-select'
+    (propType) => propType.include && propType.control === "color-select",
   );
 }
 
@@ -163,36 +163,36 @@ function propTypeLine(specification: PropTypeSpecification): string {
   if (!specification.include)
     return `    ${specification.name}: { table: { disable: true } },`;
   switch (specification.control) {
-    case 'color-select':
+    case "color-select":
       return `    ${specification.name}: { control: 'select', options: colorOptions },`;
-    case 'select':
+    case "select":
       return `    ${specification.name}: { control: 'select', options: ${serialize(specification.options ?? [])} },`;
-    case 'number':
+    case "number":
       return specification.number
         ? `    ${specification.name}: { control: { type: 'number', min: ${specification.number.min}, max: ${specification.number.max}, step: ${specification.number.step} } },`
         : `    ${specification.name}: { control: 'number' },`;
-    case 'boolean':
+    case "boolean":
       return `    ${specification.name}: { control: 'boolean' },`;
-    case 'text':
+    case "text":
       return `    ${specification.name}: { control: 'text' },`;
   }
 }
 
 export function propTypesBody(model: ResolvedStory): string {
-  return model.propTypes.map(propTypeLine).join('\n');
+  return model.propTypes.map(propTypeLine).join("\n");
 }
 
 /** The effective default-slot fill: an explicit story file fill, or the `children`
  *  text prop for components that have a default slot and no story file fill. */
 export type DefaultSlot =
   | SlotFill
-  | { kind: 'propText'; prop: string }
+  | { kind: "propText"; prop: string }
   | undefined;
 
 export function effectiveDefaultSlot(model: ResolvedStory): DefaultSlot {
   if (model.slots?.default) return model.slots.default;
   if (model.defaultProps.children !== undefined)
-    return { kind: 'propText', prop: 'children' };
+    return { kind: "propText", prop: "children" };
   return undefined;
 }
 

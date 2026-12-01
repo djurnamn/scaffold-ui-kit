@@ -1,13 +1,13 @@
 // An axe scan of the page a story is mounted in.
 
-import type { PreviewPage } from '@scaffold-ui-kit/preview/testing';
+import type { PreviewPage } from "@scaffold-ui-kit/preview/testing";
 
 /** The rule tags a scan holds a page to by default: WCAG 2.1 A and AA. */
 export const DEFAULT_AXE_TAGS: readonly string[] = [
-  'wcag2a',
-  'wcag2aa',
-  'wcag21a',
-  'wcag21aa',
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
 ];
 
 /** A rule axe found broken, with the elements that break it. */
@@ -60,16 +60,16 @@ interface AxeBuilderLike {
  */
 export async function scanAccessibility(
   page: PreviewPage,
-  options: ScanOptions = {}
+  options: ScanOptions = {},
 ): Promise<AxeViolation[]> {
   const tags = options.tags ?? DEFAULT_AXE_TAGS;
   if ((options.rules ?? tags).length === 0) {
     throw new Error(
-      `scanAccessibility: the list of ${options.rules ? 'rules' : 'tags'} is empty, so the scan would check nothing. Leave \`tags\` out for the default WCAG tags, or name what to run.`
+      `scanAccessibility: the list of ${options.rules ? "rules" : "tags"} is empty, so the scan would check nothing. Leave \`tags\` out for the default WCAG tags, or name what to run.`,
     );
   }
   const { default: AxeBuilder } = (await import(
-    '@axe-core/playwright'
+    "@axe-core/playwright"
   )) as unknown as {
     default: new (parameters: { page: never }) => AxeBuilderLike;
   };
@@ -88,7 +88,7 @@ export async function scanAccessibility(
   if (options.rules) {
     if (ran.length === 0) {
       throw new Error(
-        `scanAccessibility: no axe rule carries ${options.rules.join(', ')}, so the scan would check nothing.`
+        `scanAccessibility: no axe rule carries ${options.rules.join(", ")}, so the scan would check nothing.`,
       );
     }
   } else {
@@ -98,7 +98,7 @@ export async function scanAccessibility(
     const unknown = tags.filter((tag) => !carried.has(tag));
     if (unknown.length > 0) {
       throw new Error(
-        `scanAccessibility: no axe rule carries ${unknown.join(', ')}, so the scan would leave out what it names.`
+        `scanAccessibility: no axe rule carries ${unknown.join(", ")}, so the scan would leave out what it names.`,
       );
     }
   }
@@ -113,6 +113,6 @@ export async function scanAccessibility(
  * @returns The line.
  */
 export function formatViolation(violation: AxeViolation): string {
-  const target = violation.nodes[0]?.target?.join(' ') ?? '(no element)';
-  return `${violation.id} (${violation.impact ?? 'unrated'}) - ${violation.help} → ${target}`;
+  const target = violation.nodes[0]?.target?.join(" ") ?? "(no element)";
+  return `${violation.id} (${violation.impact ?? "unrated"}) - ${violation.help} → ${target}`;
 }

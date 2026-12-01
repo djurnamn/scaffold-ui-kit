@@ -1,0 +1,4 @@
+/* The kit's theme, which the semantic styling's panes load. */
+:root {
+  --stylings-theme: semantic;
+}

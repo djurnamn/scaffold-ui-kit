@@ -4,10 +4,10 @@
 // or focusing it shows a short hint saying what it opens (Hint), as the
 // description button's does. The pane that holds it gives its color through
 // `className`.
-import { Button, Popover } from 'charcell/react/unlinked';
-import { Hint } from '../Hint';
-import { Markdown } from '../Markdown';
-import { htmlWarningsHint, htmlWarningsLabel } from '../../html-warnings';
+import { Button, Popover } from "charcell/react/unlinked";
+import { Hint } from "../Hint";
+import { Markdown } from "../Markdown";
+import { htmlWarningsHint, htmlWarningsLabel } from "../../html-warnings";
 
 export function HtmlWarnings({
   warnings,

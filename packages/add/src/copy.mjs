@@ -2,31 +2,33 @@
  * The `add` command: copies components into the consumer's project as the
  * settings place and own them, and records each file in the ledger.
  */
-import { posix } from 'node:path';
+import { posix } from "node:path";
 
-import { reportDependencies } from './dependencies.mjs';
-import { isText } from './kit.mjs';
-import { hashOf } from './ledger.mjs';
-import { planCopies, resolveSpecifier, stylesheetLinks } from './plan.mjs';
+import { reportDependencies } from "./dependencies.mjs";
+import { isText } from "./kit.mjs";
+import { hashOf } from "./ledger.mjs";
+import { planCopies, resolveSpecifier, stylesheetLinks } from "./plan.mjs";
 import {
   findSpecifiers,
   isRelative,
   moduleCandidates,
   stylesheetCandidates,
-} from './specifiers.mjs';
-import { entryFor, sameContent } from './project.mjs';
-import { chooseFrom, confirm } from './prompt.mjs';
+} from "./specifiers.mjs";
+import { entryFor, sameContent } from "./project.mjs";
+import { chooseFrom, confirm } from "./prompt.mjs";
+import { copiesInOtherStylings } from "./stylings.mjs";
 import {
   defaultDirectory,
   defaultOwn,
   ownProblemsOf,
   resolveLayout,
-} from './settings.mjs';
+} from "./settings.mjs";
 
 /**
  * Runs `add`.
  *
- * @param {ReturnType<import('./project.mjs').openProject>} project
+ * @param {ReturnType<import('./project.mjs').openProject>} project - The
+ *   project, its kit read for the styling the run copies in.
  * @param {string[]} requests - The component names asked for.
  * @param {object} values - The parsed options.
  * @param {string} commandName - How the kit's command is run, for hints.
@@ -36,18 +38,30 @@ export async function addCommand(project, requests, values, commandName) {
   const targets = kit.manifest.targets ?? [];
 
   if (values.list) {
-    for (const target of targets) {
-      console.log(
-        `${target}: ${describeComponents(kit, target) || '(not built)'}`
-      );
+    // A kit delivered in several stylings lists each styling's components.
+    const readings =
+      kit.stylings.length === 0
+        ? [kit]
+        : kit.stylings.map((name) => kit.forStyling(name));
+    for (const reading of readings) {
+      if (reading.styling !== undefined) {
+        console.log(
+          `${reading.styling}${reading.styling === kit.defaultStyling ? " (default)" : ""}:`,
+        );
+      }
+      for (const target of targets) {
+        console.log(
+          `${reading.styling === undefined ? "" : "  "}${target}: ${describeComponents(reading, target) || "(not built)"}`,
+        );
+      }
     }
     return;
   }
 
-  const stylesheetLink = values['stylesheet-link'] ?? stylesheetLinks[0];
+  const stylesheetLink = values["stylesheet-link"] ?? stylesheetLinks[0];
   if (!stylesheetLinks.includes(stylesheetLink)) {
     throw new Error(
-      `Unknown --stylesheet-link '${stylesheetLink}'. Use ${stylesheetLinks.join(' or ')}.`
+      `Unknown --stylesheet-link '${stylesheetLink}'. Use ${stylesheetLinks.join(" or ")}.`,
     );
   }
   for (const warning of project.settingsWarnings)
@@ -61,21 +75,21 @@ export async function addCommand(project, requests, values, commandName) {
       settings?.target ??
       (targets.length === 1
         ? targets[0]
-        : await chooseFrom('Which target?', targets)));
+        : await chooseFrom("Which target?", targets)));
   if (kit.inPackages && !targets.includes(target)) {
     throw new Error(
-      `${kit.packageName} copies ${targets.join(', ')} components; for ${target}, run the command of ${kit.name}'s ${target} package.`
+      `${kit.packageName} copies ${targets.join(", ")} components; for ${target}, run the command of ${kit.name}'s ${target} package.`,
     );
   }
   if (!targets.includes(target)) {
     throw new Error(
-      `Unknown target '${target}'. This kit is built for ${targets.join(', ')}.`
+      `Unknown target '${target}'. This kit is built for ${targets.join(", ")}.`,
     );
   }
   const available = kit.componentsFor(target);
   if (available.length === 0) {
     throw new Error(
-      `No built components for '${target}'. The kit was published without them.`
+      `No built components for '${target}'. The kit was published without them.`,
     );
   }
 
@@ -86,29 +100,42 @@ export async function addCommand(project, requests, values, commandName) {
   const names = (
     requests.length > 0
       ? requests
-      : [await chooseFrom('Which component?', available)]
+      : [await chooseFrom("Which component?", available)]
   ).map((request) => {
     const name = kit.findComponent(request, target);
     if (name === undefined) {
+      // A styling may leave a component out that another offers.
+      const offering = kit.stylings.filter(
+        (styling) =>
+          kit.forStyling(styling).findComponent(request, target) !== undefined,
+      );
+      if (offering.length > 0) {
+        const offered = kit
+          .forStyling(offering[0])
+          .findComponent(request, target);
+        throw new Error(
+          `${offered} is not offered in the '${kit.styling}' styling. ${kit.name} offers it in ${offering.join(", ")}: copy it with \`${commandName} add ${offered} --styling ${offering[0]}\`.`,
+        );
+      }
       throw new Error(
-        `Unknown component '${request}'. Available for ${target}: ${available.join(', ')}.`
+        `Unknown component '${request}'. Available for ${target}: ${available.join(", ")}.`,
       );
     }
     return name;
   });
 
   const outputDirectory =
-    values['output-directory'] === undefined
+    values["output-directory"] === undefined
       ? undefined
-      : project.fromCommandLine(values['output-directory']);
+      : project.fromCommandLine(values["output-directory"]);
   if (
     outputDirectory !== undefined &&
-    (outputDirectory === '..' ||
-      outputDirectory.startsWith('../') ||
+    (outputDirectory === ".." ||
+      outputDirectory.startsWith("../") ||
       posix.isAbsolute(outputDirectory))
   ) {
     throw new Error(
-      `--output-directory ${values['output-directory']} is outside the project (${project.root}); add writes only inside it.`
+      `--output-directory ${values["output-directory"]} is outside the project (${project.root}); add writes only inside it.`,
     );
   }
   const { layout, alias } = resolveLayout(settings, {
@@ -133,6 +160,7 @@ export async function addCommand(project, requests, values, commandName) {
   for (const file of files) project.checkInside(file.path);
   const recordedSettings = {
     target,
+    ...(kit.styling === undefined ? {} : { styling: kit.styling }),
     layout,
     ...(alias === undefined ? {} : { alias }),
     own: plan.owns.list,
@@ -148,10 +176,10 @@ export async function addCommand(project, requests, values, commandName) {
     const owners =
       file.components !== undefined ? [...file.components] : [file.component];
     const blocked = owners.find((owner) => removals.refused.has(owner));
-    if (blocked !== undefined && file.piece !== 'shared') {
+    if (blocked !== undefined && file.piece !== "shared") {
       decisions.push({
         file,
-        action: 'skip',
+        action: "skip",
         failed: true,
         message: `skipped ${project.display(file.path)} (${removals.refused.get(blocked)})`,
       });
@@ -166,7 +194,7 @@ export async function addCommand(project, requests, values, commandName) {
   for (const decision of decisions) {
     const { file } = decision;
     if (
-      decision.action === 'skip' &&
+      decision.action === "skip" &&
       file.requested &&
       file.component !== undefined
     ) {
@@ -178,13 +206,13 @@ export async function addCommand(project, requests, values, commandName) {
   if (skippedComponents.size > 0) {
     for (const decision of decisions) {
       const { file } = decision;
-      if (file.piece === 'shared' || decision.action === 'skip') continue;
+      if (file.piece === "shared" || decision.action === "skip") continue;
       const owners =
         file.components !== undefined ? [...file.components] : [file.component];
       const held = owners.filter((owner) => skippedComponents.has(owner));
       if (held.length === 0 || held.length < owners.length) continue;
       Object.assign(decision, {
-        action: 'skip',
+        action: "skip",
         failed: true,
         warning: false,
         message: `skipped ${project.display(file.path)} (${skippedComponents.get(held[0])} was skipped, so ${held[0]} stays as it was)`,
@@ -199,8 +227,8 @@ export async function addCommand(project, requests, values, commandName) {
       (line) =>
         line.error ||
         removals.remove.some((path) =>
-          line.text.includes(` ${project.display(path)} `)
-        )
+          line.text.includes(` ${project.display(path)} `),
+        ),
     );
   }
 
@@ -209,9 +237,9 @@ export async function addCommand(project, requests, values, commandName) {
   try {
     for (const decision of decisions) {
       const { file } = decision;
-      if (decision.action === 'write')
+      if (decision.action === "write")
         project.writeFile(file.path, file.content);
-      if (decision.action === 'write' || decision.action === 'record') {
+      if (decision.action === "write" || decision.action === "record") {
         ledger.set(
           file.path,
           entryFor(
@@ -220,9 +248,9 @@ export async function addCommand(project, requests, values, commandName) {
             file.stylesheetLink === undefined
               ? recordedSettings
               : { ...recordedSettings, stylesheetLink: file.stylesheetLink },
-            file.content
+            file.content,
           ),
-          file.content
+          file.content,
         );
         written.push({ path: file.path, content: file.content });
       }
@@ -241,7 +269,7 @@ export async function addCommand(project, requests, values, commandName) {
       ledger.files[path] = {
         ...entry,
         components: (entry.components ?? [entry.component]).filter(
-          (owner) => owner !== component
+          (owner) => owner !== component,
         ),
       };
     }
@@ -252,7 +280,7 @@ export async function addCommand(project, requests, values, commandName) {
   // A directory shared module found whole as it was is one line, not one per file.
   const sharedDecisions = new Map();
   for (const decision of decisions) {
-    if (decision.file.piece === 'shared') {
+    if (decision.file.piece === "shared") {
       const list = sharedDecisions.get(decision.file.layer) ?? [];
       list.push(decision);
       sharedDecisions.set(decision.file.layer, list);
@@ -271,9 +299,9 @@ export async function addCommand(project, requests, values, commandName) {
       paths.every((path) => isUnder(path, layoutDirectory))
         ? layoutDirectory
         : commonDirectory(paths);
-    const allPresent = list.every((decision) => decision.state === 'present');
+    const allPresent = list.every((decision) => decision.state === "present");
     const isDirectory = list.every(
-      (decision) => decision.file.source !== sharedModule.source
+      (decision) => decision.file.source !== sharedModule.source,
     );
     if (allPresent && isDirectory && directory !== undefined) {
       console.log(`kept ${project.display(directory)} (already present)`);
@@ -291,7 +319,7 @@ export async function addCommand(project, requests, values, commandName) {
       hashOf(disk) !== entry.hash
     ) {
       console.error(
-        `warning: kept ${project.display(path)} (already present, edited; ${howToReplace(entry)})`
+        `warning: kept ${project.display(path)} (already present, edited; ${howToReplace(entry)})`,
       );
     } else {
       console.log(`kept ${project.display(path)} (already present)`);
@@ -302,6 +330,31 @@ export async function addCommand(project, requests, values, commandName) {
   }
 
   for (const warning of plan.warnings) console.error(`warning: ${warning}`);
+  // Copies of two stylings in one project each keep the styling they were
+  // made in until they are copied again.
+  for (const [styling, components] of copiesInOtherStylings(
+    kit,
+    ledger.entries(),
+    target,
+  )) {
+    const one = components.length === 1;
+    // Only what this run's styling offers can be moved to it.
+    const offered = components.filter(
+      (name) => kit.filesOf(name, target) !== undefined,
+    );
+    const missing = components.filter((name) => !offered.includes(name));
+    const move =
+      offered.length === 0
+        ? ""
+        : ` To move ${offered.length === components.length ? (one ? "it" : "them") : offered.join(", ")}, run \`${commandName} add ${offered.join(" ")} --styling ${kit.styling}\`.`;
+    const stays =
+      missing.length === 0
+        ? ""
+        : ` ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not offered in '${kit.styling}', and ${missing.length === 1 ? "stays" : "stay"} in '${styling}'.`;
+    console.error(
+      `warning: ${components.join(", ")} ${one ? "is a copy" : "are copies"} in the '${styling}' styling, and this run ${written.length > 0 ? "copied in" : "was for"} '${kit.styling}'. status and update keep each copy in its own styling.${move}${stays}`,
+    );
+  }
   reportDependencies(
     written,
     kit,
@@ -309,11 +362,11 @@ export async function addCommand(project, requests, values, commandName) {
     project.root,
     (line) => console.log(line),
     (line) => console.error(line),
-    Object.values(alias ?? {})
+    Object.values(alias ?? {}),
   );
   const notes = [...plan.notes, ...(kit.manifest.notes ?? [])];
   if (notes.length > 0) {
-    console.log('');
+    console.log("");
     for (const note of notes) console.log(note);
   }
   // Later runs find copies through the ledger, so an output directory
@@ -322,14 +375,14 @@ export async function addCommand(project, requests, values, commandName) {
     outputDirectory !== undefined &&
     decisions.some(
       (decision) =>
-        decision.action !== 'skip' &&
+        decision.action !== "skip" &&
         ledger.get(decision.file.path) !== undefined &&
-        !isUnder(decision.file.path, outputDirectory)
+        !isUnder(decision.file.path, outputDirectory),
     );
   if (leftInPlace) {
-    console.log('');
+    console.log("");
     console.log(
-      `Copies already recorded stay where they are; --output-directory ${project.display(outputDirectory)} places only new files.`
+      `Copies already recorded stay where they are; --output-directory ${project.display(outputDirectory)} places only new files.`,
     );
   }
   // --force replaces at the paths this run writes; it cannot see a copy
@@ -338,22 +391,22 @@ export async function addCommand(project, requests, values, commandName) {
     ? decisions
         .filter(
           (decision) =>
-            decision.state === 'added' &&
+            decision.state === "added" &&
             decision.file.requested &&
-            decision.file.piece === 'component'
+            decision.file.piece === "component",
         )
         .map((decision) => project.display(decision.file.path))
     : [];
   if (nothingReplaced.length > 0) {
-    console.log('');
+    console.log("");
     console.log(
-      `--force found nothing at ${nothingReplaced.join(', ')}, so it replaced nothing there; a copy you keep in another directory stays, and --output-directory with that directory replaces it.`
+      `--force found nothing at ${nothingReplaced.join(", ")}, so it replaced nothing there; a copy you keep in another directory stays, and --output-directory with that directory replaces it.`,
     );
   }
   if (settings === undefined) {
-    console.log('');
+    console.log("");
     console.log(
-      `No ${kit.consumerConfiguration} here, so add places new copies flat in ${project.display(outputDirectory ?? defaultDirectory)}: run \`${commandName} initialize\` to choose where copies go and what you own.`
+      `No ${kit.consumerConfiguration} here, so add places new copies flat in ${project.display(outputDirectory ?? defaultDirectory)}: run \`${commandName} initialize\` to choose where copies go and what you own.`,
     );
   }
   if (failed) process.exitCode = 1;
@@ -361,25 +414,25 @@ export async function addCommand(project, requests, values, commandName) {
 
 /** Whether a root-relative path lies in a root-relative directory. */
 function isUnder(path, directory) {
-  return directory === '' || path.startsWith(`${directory}/`);
+  return directory === "" || path.startsWith(`${directory}/`);
 }
 
 /** The deepest directory every one of some root-relative paths lies in. */
 function commonDirectory(paths) {
-  const [first, ...rest] = paths.map((path) => posix.dirname(path).split('/'));
+  const [first, ...rest] = paths.map((path) => posix.dirname(path).split("/"));
   let length = first.length;
   for (const segments of rest) {
     let same = 0;
     while (same < length && segments[same] === first[same]) same += 1;
     length = same;
   }
-  return first.slice(0, length).join('/');
+  return first.slice(0, length).join("/");
 }
 
 function printMessage(decision) {
   if (decision.message === undefined) return;
   (decision.failed || decision.warning ? console.error : console.log)(
-    decision.message
+    decision.message,
   );
 }
 
@@ -405,8 +458,8 @@ function decideRemovals(project, plan, files, target, force, alias) {
       ([path, entry]) =>
         !removing.has(path) &&
         !plannedPaths.has(path) &&
-        entry.piece !== 're-export' &&
-        (entry.layer !== undefined || entry.settings?.target === target)
+        entry.piece !== "re-export" &&
+        (entry.layer !== undefined || entry.settings?.target === target),
     );
   // What each copy holds once this run is through: a planned file the run
   // writes holds its new content, any other its content on disk.
@@ -439,16 +492,19 @@ function decideRemovals(project, plan, files, target, force, alias) {
         const remains = (candidate) =>
           !removing.has(candidate) &&
           (plannedPaths.has(candidate) || project.isFile(candidate));
-        const hit = findSpecifiers(content.toString('utf8'), path).some(
+        const hit = findSpecifiers(content.toString("utf8"), path).some(
           ({ specifier, kind }) =>
             consumerCandidates(path, specifier, kind, copyAlias).find(
-              (candidate) => candidate === removedPath || remains(candidate)
-            ) === removedPath
+              (candidate) => candidate === removedPath || remains(candidate),
+            ) === removedPath,
         );
         if (hit) return true;
       }
-      // And, as a second net, the kit file it came from.
-      const entry = ledger.get(path);
+      // And, as a second net, the kit file it came from: for a copy made
+      // in another styling, the file that stands for it in this run's.
+      const recorded = ledger.get(path);
+      const entry =
+        recorded === undefined ? undefined : kit.inOwnStyling(recorded);
       if (
         entry === undefined ||
         !isText(entry.source) ||
@@ -458,17 +514,17 @@ function decideRemovals(project, plan, files, target, force, alias) {
       }
       return findSpecifiers(kit.read(entry.source), entry.source).some(
         ({ specifier, kind }) =>
-          resolveSpecifier(kit, entry.source, specifier, kind)?.path === source
+          resolveSpecifier(kit, entry.source, specifier, kind)?.path === source,
       );
     });
   // A narrowed React component is replaced by its re-export module at the
   // same path without the extension, which an import of it still reaches.
   const replacedInPlace = (path) =>
-    target === 'react' &&
+    target === "react" &&
     files.some(
       (file) =>
-        file.piece === 're-export' &&
-        file.path.replace(/\.ts$/, '') === path.replace(/\.tsx$/, '')
+        file.piece === "re-export" &&
+        file.path.replace(/\.ts$/, "") === path.replace(/\.tsx$/, ""),
     );
 
   for (const path of plan.removals) {
@@ -482,15 +538,15 @@ function decideRemovals(project, plan, files, target, force, alias) {
     const display = project.display(path);
     const edited = hashOf(disk) !== entry.hash;
     const importedBy =
-      entry.piece === 're-export' || replacedInPlace(path)
+      entry.piece === "re-export" || replacedInPlace(path)
         ? []
         : importers(path, entry.source);
     if (importedBy.length > 0) {
-      const reason = `${display} is still imported by ${importedBy.map((importer) => project.display(importer)).join(', ')}`;
+      const reason = `${display} is still imported by ${importedBy.map((importer) => project.display(importer)).join(", ")}`;
       for (const owner of owners) refused.set(owner, reason);
       messages.push({
         error: true,
-        text: `kept ${display} (${importedBy.map((importer) => project.display(importer)).join(', ')} still ${importedBy.length === 1 ? 'imports' : 'import'} it)`,
+        text: `kept ${display} (${importedBy.map((importer) => project.display(importer)).join(", ")} still ${importedBy.length === 1 ? "imports" : "import"} it)`,
       });
       failed = true;
     } else if (
@@ -498,13 +554,13 @@ function decideRemovals(project, plan, files, target, force, alias) {
       !(force && owners.some((owner) => plan.named.has(owner)))
     ) {
       const remedy = force
-        ? `name ${owners.join(' or ')} with --force`
-        : 'pass --force';
+        ? `name ${owners.join(" or ")} with --force`
+        : "pass --force";
       const reason = `${display} is edited and stays; remove it, or ${remedy}`;
       for (const owner of owners) refused.set(owner, reason);
       messages.push({
         error: true,
-        text: `kept ${display} (edited, and no longer what add writes for ${owners.join(', ')}; remove it, or ${remedy})`,
+        text: `kept ${display} (edited, and no longer what add writes for ${owners.join(", ")}; remove it, or ${remedy})`,
       });
       failed = true;
     } else {
@@ -522,7 +578,7 @@ function decideRemovals(project, plan, files, target, force, alias) {
     if (project.readFile(path) === undefined) continue;
     messages.push({
       error: false,
-      text: `removed ${project.display(path)} (${entry.piece === 're-export' ? 'replaced by the copy' : 'no longer owned'})`,
+      text: `removed ${project.display(path)} (${entry.piece === "re-export" ? "replaced by the copy" : kit.styling !== undefined && kit.stylingOf(entry) !== kit.styling ? `no piece of the '${kit.styling}' styling` : "no longer owned"})`,
     });
   }
   return { remove: keptRemovals, refused, failed, messages };
@@ -535,25 +591,25 @@ function decideRemovals(project, plan, files, target, force, alias) {
  */
 function consumerCandidates(fromPath, specifier, kind, alias) {
   let base;
-  if (isRelative(specifier) || kind === 'url') {
+  if (isRelative(specifier) || kind === "url") {
     base = posix.normalize(posix.join(posix.dirname(fromPath), specifier));
   } else {
     const match = Object.entries(alias ?? {}).find(([, replacement]) =>
-      specifier.startsWith(replacement)
+      specifier.startsWith(replacement),
     );
     if (match !== undefined) {
       base = posix.normalize(`${match[0]}${specifier.slice(match[1].length)}`);
-    } else if (kind === 'style' && !/^[a-z][a-z0-9+.-]*:/i.test(specifier)) {
+    } else if (kind === "style" && !/^[a-z][a-z0-9+.-]*:/i.test(specifier)) {
       base = posix.normalize(posix.join(posix.dirname(fromPath), specifier));
     } else {
       return [];
     }
   }
-  if (base === '..' || base.startsWith('../') || posix.isAbsolute(base)) {
+  if (base === ".." || base.startsWith("../") || posix.isAbsolute(base)) {
     return [];
   }
-  if (kind === 'url') return [base];
-  return kind === 'style' ? stylesheetCandidates(base) : moduleCandidates(base);
+  if (kind === "url") return [base];
+  return kind === "style" ? stylesheetCandidates(base) : moduleCandidates(base);
 }
 
 function existsInKit(kit, path) {
@@ -584,7 +640,7 @@ async function decide(project, file, target, force, named) {
   const disk = project.readFile(file.path);
   const write = (label) => ({
     file,
-    action: 'write',
+    action: "write",
     state: label,
     message: `${label} ${display}`,
   });
@@ -593,11 +649,11 @@ async function decide(project, file, target, force, named) {
   const link = project.isSymbolicLink(file.path);
   const linkSkipped = {
     file,
-    action: 'skip',
+    action: "skip",
     failed: true,
     message: `skipped ${display} (a symbolic link; add writes only regular files, so replace the link with the file it points to)`,
   };
-  if (disk === undefined) return link ? linkSkipped : write('added');
+  if (disk === undefined) return link ? linkSkipped : write("added");
   // A path another target's copy holds keeps its entry: the same content
   // is kept as it is, other content is not written.
   if (
@@ -609,52 +665,52 @@ async function decide(project, file, target, force, named) {
     if (sameContent(disk, file.content)) {
       return {
         file,
-        action: 'keep',
-        state: 'present',
+        action: "keep",
+        state: "present",
         message: `kept ${display} (already present, recorded for ${entry.settings.target})`,
       };
     }
     return {
       file,
-      action: 'skip',
+      action: "skip",
       failed: true,
-      message: `skipped ${display} (already holds ${entry.component ?? entry.components?.join(', ')} for ${entry.settings.target}; give ${target} another layout)`,
+      message: `skipped ${display} (already holds ${entry.component ?? entry.components?.join(", ")} for ${entry.settings.target}; give ${target} another layout)`,
     };
   }
   if (sameContent(disk, file.content)) {
     return {
       file,
-      action: 'record',
-      state: 'present',
+      action: "record",
+      state: "present",
       message: `kept ${display} (already present)`,
     };
   }
   if (link) return linkSkipped;
   const untouched = entry !== undefined && hashOf(disk) === entry.hash;
-  if (untouched) return write('updated');
+  if (untouched) return write("updated");
   if (force && file.named) {
-    const replaced = write('replaced');
+    const replaced = write("replaced");
     replaced.message += replacedNote(kit, file, named);
     return replaced;
   }
   if (file.requested) {
     if (await confirm(`${display} already exists. Overwrite?`)) {
-      return write('replaced');
+      return write("replaced");
     }
     return {
       file,
-      action: 'skip',
+      action: "skip",
       failed: true,
-      message: `skipped ${display} (already exists${entry !== undefined ? " and is edited; run update to merge the kit's changes, or pass --force" : '; pass --force to replace it'})`,
+      message: `skipped ${display} (already exists${entry !== undefined ? " and is edited; run update to merge the kit's changes, or pass --force" : "; pass --force to replace it"})`,
     };
   }
   const left = file.kept === true ? packageImportsLeft(kit, file, disk) : [];
   // Asked to replace, a run that keeps a file says so where it warns.
-  const replacing = force ? `${howToReplace(file)}; ` : '';
+  const replacing = force ? `${howToReplace(file)}; ` : "";
   return {
     file,
-    action: 'keep',
-    state: 'kept',
+    action: "keep",
+    state: "kept",
     warning: entry !== undefined || force,
     message:
       entry === undefined
@@ -662,7 +718,7 @@ async function decide(project, file, target, force, named) {
           ? `warning: kept ${display} (exists and differs from what the kit writes; --force replaces only the components you name: ${howToReplace(file)})`
           : `kept ${display} (already present, and different from what the kit writes; not recorded)`
         : left.length > 0
-          ? `warning: kept ${display} (edited; ${replacing}it still imports ${left.map((specifier) => `'${specifier}'`).join(', ')} from ${kit.name}, now copied: point ${left.length === 1 ? 'it' : 'them'} at the ${left.length === 1 ? 'copy' : 'copies'}, or run update to merge the change)`
+          ? `warning: kept ${display} (edited; ${replacing}it still imports ${left.map((specifier) => `'${specifier}'`).join(", ")} from ${kit.name}, now copied: point ${left.length === 1 ? "it" : "them"} at the ${left.length === 1 ? "copy" : "copies"}, or run update to merge the change)`
           : `warning: kept ${display} (edited; ${replacing}run update to merge the kit's changes)`,
   };
 }
@@ -685,22 +741,22 @@ function replacedNote(kit, file, named) {
       owners
         .filter((owner) => named.has(owner))
         .map((owner) => kit.component(owner)?.partOf)
-        .filter((root) => root !== undefined)
+        .filter((root) => root !== undefined),
     );
-    if (roots.size > 0) notes.push(`comes with ${[...roots].join(', ')}`);
+    if (roots.size > 0) notes.push(`comes with ${[...roots].join(", ")}`);
   }
   const others = owners.filter((owner) => !named.has(owner));
   if (others.length > 0) {
-    notes.push(`${others.map((owner) => `${owner}'s`).join(' and ')} too`);
+    notes.push(`${others.map((owner) => `${owner}'s`).join(" and ")} too`);
   }
-  return notes.length > 0 ? ` (${notes.join('; ')})` : '';
+  return notes.length > 0 ? ` (${notes.join("; ")})` : "";
 }
 
 /** How a consumer replaces a file `--force` kept because it was not named. */
 function howToReplace(file) {
   const owners = ownersOf(file);
   return owners.length > 0
-    ? `name ${owners.join(' or ')} to replace it`
+    ? `name ${owners.join(" or ")} to replace it`
     : "remove it and run add again to take the kit's";
 }
 
@@ -713,21 +769,21 @@ function packageImportsLeft(kit, file, disk) {
   if (
     !isText(file.path) ||
     disk.includes(0) ||
-    typeof file.content !== 'string'
+    typeof file.content !== "string"
   )
     return [];
   const written = new Set(
-    findSpecifiers(file.content, file.path).map(({ specifier }) => specifier)
+    findSpecifiers(file.content, file.path).map(({ specifier }) => specifier),
   );
   return [
     ...new Set(
-      findSpecifiers(disk.toString('utf8'), file.path)
+      findSpecifiers(disk.toString("utf8"), file.path)
         .map(({ specifier }) => specifier)
         .filter(
           (specifier) =>
             !written.has(specifier) &&
-            kit.ownsSpecifier(specifier.replace(/^pkg:/, ''))
-        )
+            kit.ownsSpecifier(specifier.replace(/^pkg:/, "")),
+        ),
     ),
   ];
 }
@@ -735,16 +791,16 @@ function packageImportsLeft(kit, file, disk) {
 /** `--own component,stylesheet` as a list, validated. */
 export function parseOwn(value, kit) {
   const own = value
-    .split(',')
+    .split(",")
     .map((entry) => entry.trim())
-    .filter((entry) => entry !== '');
+    .filter((entry) => entry !== "");
   const { problems, warnings } = ownProblemsOf(
     own,
     (kit.manifest.shared ?? []).map((sharedModule) => sharedModule.name),
     kit.name,
-    '--own'
+    "--own",
   );
-  if (problems.length > 0) throw new Error(problems.join('; '));
+  if (problems.length > 0) throw new Error(problems.join("; "));
   for (const warning of warnings) console.error(`warning: ${warning}`);
   return own;
 }
@@ -756,13 +812,13 @@ function describeComponents(kit, target) {
     .filter(
       (name) =>
         kit.component(name).partOf === undefined ||
-        !names.includes(kit.component(name).partOf)
+        !names.includes(kit.component(name).partOf),
     )
     .map((name) => {
       const parts = (kit.component(name).parts ?? []).filter((part) =>
-        names.includes(part)
+        names.includes(part),
       );
-      return parts.length > 0 ? `${name} (${parts.join(', ')})` : name;
+      return parts.length > 0 ? `${name} (${parts.join(", ")})` : name;
     })
-    .join(', ');
+    .join(", ");
 }

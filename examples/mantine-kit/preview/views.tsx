@@ -13,7 +13,7 @@ import {
   SegmentedControl,
   Switch,
   TextInput,
-} from 'mantine-style-kit-example/react';
+} from 'mantine-style-kit-example/semantic/react';
 import FormControls from './FormControls.svelte';
 import FormVue from './FormVue.vue';
 

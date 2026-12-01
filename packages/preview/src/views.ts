@@ -5,9 +5,9 @@
 // an element in any of the preview's frameworks, or in plain DOM; `reactView`
 // adapts a React render function. Browser-safe.
 
-import type { OptionValue } from './options.js';
+import type { OptionValue } from "./options.js";
 
-export { reactView, type ReactViewRender } from './react-view.js';
+export { reactView, type ReactViewRender } from "./react-view.js";
 
 /** One entry of the component index a view receives: a browseable story the
  *  view can cross-reference or select. */
@@ -70,7 +70,7 @@ interface PreviewEntryBase {
 /** The framework a view mounts with. The view iframe loads the kit's setup
  *  module for that framework (`preview.setupModules`) before it
  *  mounts the view; `'dom'` loads none. */
-export type ViewFramework = 'react' | 'vue' | 'svelte' | 'dom';
+export type ViewFramework = "react" | "vue" | "svelte" | "dom";
 
 /** How a mounted view hears of a changed context: the options as the
  *  preview applies them, and the catalog once the handshake delivers it. */
@@ -96,7 +96,7 @@ export interface ViewContextUpdates {
 export type ViewMount = (
   element: HTMLElement,
   context: ViewContext,
-  updates: ViewContextUpdates
+  updates: ViewContextUpdates,
 ) => (() => void) | void;
 
 /** A consumer-authored panel: the preview lists it beside the component stories
@@ -131,13 +131,13 @@ export interface PreviewViewsModule {
 /** The language of a code block's source, as a highlighter names it: a
  *  scripted target's file (`tsx`, `vue`, `svelte`) or the html target's
  *  markup. */
-export type CodeBlockLanguage = 'tsx' | 'vue' | 'svelte' | 'html';
+export type CodeBlockLanguage = "tsx" | "vue" | "svelte" | "html";
 
 /** What a code block shows: one target's source of the story, or, while it
  *  has none, nothing (it is being printed) or why there is none. */
 export interface CodeBlockContent {
   /** The target the source is for: a scripted target, or `html`. */
-  target: 'react' | 'vue' | 'svelte' | 'html';
+  target: "react" | "vue" | "svelte" | "html";
   language: CodeBlockLanguage;
   /** The source, as a consumer writes it. */
   source?: string;
@@ -179,5 +179,5 @@ export interface CodeBlockUpdates {
 export type CodeBlockMount = (
   element: HTMLElement,
   content: CodeBlockContent,
-  updates: CodeBlockUpdates
+  updates: CodeBlockUpdates,
 ) => (() => void) | void;

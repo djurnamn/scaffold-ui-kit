@@ -11,24 +11,33 @@
 // editor, and the row says so. The Frame is flush, so the editor's scrollbar
 // runs beside its ring; the note and the tree keep their own cell from it.
 // Styled in its index.css.
-import { Frame, ScrollArea } from 'charcell/react/unlinked';
-import { scenarioChoices } from '../../../../../src/shell';
-import { usePreviewController, usePreviewState } from '../../controller-context';
-import { Description } from '../Description';
-import { EditorPanel } from '../EditorPanel';
-import { Select } from '../Select';
-import { HeadingRow } from '../HeadingRow';
-import { ViewControls } from '../ViewControls';
-import './index.css';
+import { Frame, ScrollArea } from "charcell/react/unlinked";
+import { scenarioChoices } from "../../../../../src/shell";
+import {
+  usePreviewController,
+  usePreviewState,
+} from "../../controller-context";
+import { Description } from "../Description";
+import { EditorPanel } from "../EditorPanel";
+import { Select } from "../Select";
+import { HeadingRow } from "../HeadingRow";
+import { ViewControls } from "../ViewControls";
+import "./index.css";
 
 export function ScenarioRow() {
   const controller = usePreviewController();
   const selection = usePreviewState((state) => state.selection);
   const scenario = usePreviewState((state) => state.scenario);
-  const editing = usePreviewState((state) => state.editor.open && state.editor.tree !== undefined);
-  const selected = controller.catalog.components.find((component) => component.id === selection.id);
+  const editing = usePreviewState(
+    (state) => state.editor.open && state.editor.tree !== undefined,
+  );
+  const selected = controller.catalog.components.find(
+    (component) => component.id === selection.id,
+  );
   const choices = scenarioChoices(selected, controller.capabilities);
-  const picked = selected?.scenarios.find((candidate) => candidate.id === scenario);
+  const picked = selected?.scenarios.find(
+    (candidate) => candidate.id === scenario,
+  );
   return (
     <div className="ScenarioRow" data-preview-scenario>
       <HeadingRow
@@ -44,7 +53,10 @@ export function ScenarioRow() {
                   onChange={controller.actions.pickScenario}
                   options={choices}
                 />
-                <Description text={picked?.description} label={`about ${picked?.label ?? 'the scenario'}`} />
+                <Description
+                  text={picked?.description}
+                  label={`about ${picked?.label ?? "the scenario"}`}
+                />
               </span>
             )}
           </ViewControls>
@@ -61,7 +73,9 @@ export function ScenarioRow() {
             </ScrollArea>
           ) : (
             !controller.capabilities.regeneration && (
-              <p className="ScenarioRow__note">Editing a scenario needs the preview's development server.</p>
+              <p className="ScenarioRow__note">
+                Editing a scenario needs the preview's development server.
+              </p>
             )
           )}
         </Frame>

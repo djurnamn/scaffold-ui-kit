@@ -4,13 +4,28 @@
 // export is the shell with no configuration, so a kit can name this module
 // as its `preview.shell`. The shell is built on the preview's
 // public shell contract and React bindings alone.
-import { createElement, type ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { defineShell, PREVIEW_SHELL_API_VERSION, type PreviewController, type PreviewShell } from '../../../src/shell';
-import { CharcellApplication } from './shell';
-import type { CharcellRegion, CharcellShellConfiguration, CharcellSlotFill, CharcellSlotName } from './configuration';
+import { createElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  defineShell,
+  PREVIEW_SHELL_API_VERSION,
+  type PreviewController,
+  type PreviewShell,
+} from "../../../src/shell";
+import { CharcellApplication } from "./shell";
+import type {
+  CharcellRegion,
+  CharcellShellConfiguration,
+  CharcellSlotFill,
+  CharcellSlotName,
+} from "./configuration";
 
-export type { CharcellRegion, CharcellShellConfiguration, CharcellSlotFill, CharcellSlotName };
+export type {
+  CharcellRegion,
+  CharcellShellConfiguration,
+  CharcellSlotFill,
+  CharcellSlotName,
+};
 
 /**
  * Make the charcell shell, with content for its slots and a placement for
@@ -31,23 +46,27 @@ export type { CharcellRegion, CharcellShellConfiguration, CharcellSlotFill, Char
  * });
  * ```
  */
-export function charcellShell(configuration: CharcellShellConfiguration = {}): PreviewShell {
+export function charcellShell(
+  configuration: CharcellShellConfiguration = {},
+): PreviewShell {
   return defineShell({
     apiVersion: PREVIEW_SHELL_API_VERSION,
     // Whether the navigation shows, which of the stage's four views show (the
     // scenario row, the preview panes, the code panes and the events log),
     // and whether the code panes wrap their lines, kept in the address.
     options: [
-      { id: 'navigation', label: 'navigation', default: true },
-      { id: 'scenario', label: 'scenario', default: false },
-      { id: 'output', label: 'output', default: true },
-      { id: 'code', label: 'code', default: false },
-      { id: 'events', label: 'events', default: false },
-      { id: 'wrap', label: 'wrap', default: true },
+      { id: "navigation", label: "navigation", default: true },
+      { id: "scenario", label: "scenario", default: false },
+      { id: "output", label: "output", default: true },
+      { id: "code", label: "code", default: false },
+      { id: "events", label: "events", default: false },
+      { id: "wrap", label: "wrap", default: true },
     ],
     mount(root, controller) {
       const reactRoot = createRoot(root);
-      reactRoot.render(createElement(CharcellApplication, { controller, configuration }));
+      reactRoot.render(
+        createElement(CharcellApplication, { controller, configuration }),
+      );
       return () => reactRoot.unmount();
     },
   });
@@ -65,7 +84,9 @@ export function charcellShell(configuration: CharcellShellConfiguration = {}): P
  * reactFill((controller) => <span>{controller.catalog.kitName}</span>)
  * ```
  */
-export function reactFill(render: (controller: PreviewController) => ReactNode): CharcellSlotFill {
+export function reactFill(
+  render: (controller: PreviewController) => ReactNode,
+): CharcellSlotFill {
   return (element, controller) => {
     const root = createRoot(element);
     root.render(createElement(ReactFill, { controller, render }));
@@ -75,7 +96,10 @@ export function reactFill(render: (controller: PreviewController) => ReactNode):
   };
 }
 
-function ReactFill(props: { controller: PreviewController; render: (controller: PreviewController) => ReactNode }) {
+function ReactFill(props: {
+  controller: PreviewController;
+  render: (controller: PreviewController) => ReactNode;
+}) {
   return props.render(props.controller);
 }
 

@@ -12,6 +12,6 @@
     ]
   },
   "include": [
-    "dist/vue/**/*"
+    "dist/*/vue/**/*"
   ]
 }

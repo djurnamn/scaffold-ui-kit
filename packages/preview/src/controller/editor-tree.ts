@@ -9,7 +9,7 @@ import type {
   SlotFill,
   SlotPlan,
   StoryAround,
-} from '../lib/types.js';
+} from "../lib/types.js";
 
 export type { AroundFill, SlotFill, SlotPlan, StoryAround };
 
@@ -18,7 +18,7 @@ type Json = unknown;
 /** A fill the editor cannot author: a `raw` body, a `scoped` slot or a
  *  `part` call, each per-target strings. It is held verbatim, so it can be
  *  moved or removed but not edited, and serializes back unchanged. */
-export type OpaqueFill = Extract<SlotFill, { kind: 'raw' | 'scoped' | 'part' }>;
+export type OpaqueFill = Extract<SlotFill, { kind: "raw" | "scoped" | "part" }>;
 
 // The editor's authoring shape: a real component (props + content keyed by
 // slot), a plain HTML tag (default slot only), a text leaf, or an opaque fill.
@@ -28,55 +28,55 @@ export type OpaqueFill = Extract<SlotFill, { kind: 'raw' | 'scoped' | 'part' }>;
 // slots); `toPayload` leaves it out, and `ensureIds` gives one to any node
 // created without.
 export type EditorNode =
-  | { kind: 'text'; value: string; id?: string }
+  | { kind: "text"; value: string; id?: string }
   | {
-      kind: 'element';
+      kind: "element";
       component: string;
       props: Record<string, Json>;
       slots: Record<string, EditorNode[]>;
       id?: string;
     }
   | {
-      kind: 'html';
+      kind: "html";
       tag: string;
       props: Record<string, Json>;
       slots: Record<string, EditorNode[]>;
       id?: string;
     }
-  | { kind: 'opaque'; fill: OpaqueFill; id?: string };
+  | { kind: "opaque"; fill: OpaqueFill; id?: string };
 
 /** A node that holds content of its own: an element or an HTML tag. */
-export type ContainerNode = Extract<EditorNode, { kind: 'element' | 'html' }>;
+export type ContainerNode = Extract<EditorNode, { kind: "element" | "html" }>;
 
 export function isContainer(node: EditorNode): node is ContainerNode {
-  return node.kind === 'element' || node.kind === 'html';
+  return node.kind === "element" || node.kind === "html";
 }
 
-export const DEFAULT_SLOT = 'default';
+export const DEFAULT_SLOT = "default";
 
 /** The plain wrapper tags an HTML node can be, picked from a list rather than
  *  typed: the layout and content elements a slot fill might need around its
  *  children. */
 export const HTML_TAGS = [
-  'div',
-  'section',
-  'article',
-  'aside',
-  'header',
-  'footer',
-  'main',
-  'nav',
-  'p',
-  'span',
-  'strong',
-  'em',
-  'small',
-  'code',
-  'pre',
-  'blockquote',
-  'ul',
-  'ol',
-  'li',
+  "div",
+  "section",
+  "article",
+  "aside",
+  "header",
+  "footer",
+  "main",
+  "nav",
+  "p",
+  "span",
+  "strong",
+  "em",
+  "small",
+  "code",
+  "pre",
+  "blockquote",
+  "ul",
+  "ol",
+  "li",
 ];
 
 let nodeIdCounter = 0;
@@ -124,7 +124,7 @@ export interface DropTarget {
 export function updateAt(
   content: Record<string, EditorNode[]>,
   path: Step[],
-  transform: (node: EditorNode) => EditorNode
+  transform: (node: EditorNode) => EditorNode,
 ): Record<string, EditorNode[]> {
   const [step, ...rest] = path;
   const list = content[step.slot] ?? [];
@@ -144,7 +144,7 @@ export function insertAt(
   parentPath: Step[],
   slot: string,
   child: EditorNode,
-  index?: number
+  index?: number,
 ): Record<string, EditorNode[]> {
   if (parentPath.length === 0) {
     const list = content[slot] ?? [];
@@ -159,7 +159,7 @@ export function insertAt(
   const nextList = list.map((node, position) =>
     position === step.index && isContainer(node)
       ? { ...node, slots: insertAt(node.slots, rest, slot, child, index) }
-      : node
+      : node,
   );
   return { ...content, [step.slot]: nextList };
 }
@@ -167,7 +167,7 @@ export function insertAt(
 /** Remove the node at `path` (path must be non-empty). */
 export function removeAt(
   content: Record<string, EditorNode[]>,
-  path: Step[]
+  path: Step[],
 ): Record<string, EditorNode[]> {
   const [step, ...rest] = path;
   const list = content[step.slot] ?? [];
@@ -179,7 +179,7 @@ export function removeAt(
   const nextList = list.map((node, index) =>
     index === step.index && isContainer(node)
       ? { ...node, slots: removeAt(node.slots, rest) }
-      : node
+      : node,
   );
   return { ...content, [step.slot]: nextList };
 }
@@ -188,7 +188,7 @@ export function removeAt(
  *  itself rather than a node of its content, so the empty path gives null. */
 export function nodeAt(
   content: Record<string, EditorNode[]>,
-  path: Step[]
+  path: Step[],
 ): EditorNode | null {
   let slots = content;
   let node: EditorNode | null = null;
@@ -211,7 +211,7 @@ export function nodeAt(
 export function childPath(
   parent: NodePath,
   slot: string,
-  index: number
+  index: number,
 ): NodePath {
   return [...parent, { slot, index }];
 }
@@ -225,8 +225,8 @@ export function childPath(
  */
 export function pathKey(path: NodePath): string {
   return path.length === 0
-    ? 'root'
-    : path.map((step) => `${step.slot}:${step.index}`).join('/');
+    ? "root"
+    : path.map((step) => `${step.slot}:${step.index}`).join("/");
 }
 
 /** True if `candidate` addresses `path` itself or one of its ancestors
@@ -236,7 +236,7 @@ function isAncestorOrSelf(candidate: Step[], path: Step[]): boolean {
   if (candidate.length > path.length) return false;
   return candidate.every(
     (step, position) =>
-      step.slot === path[position].slot && step.index === path[position].index
+      step.slot === path[position].slot && step.index === path[position].index,
   );
 }
 
@@ -269,7 +269,7 @@ function adjustForRemoval(target: Step[], from: Step[]): Step[] {
 export function moveNode(
   content: Record<string, EditorNode[]>,
   from: Step[],
-  target: DropTarget
+  target: DropTarget,
 ): Record<string, EditorNode[]> {
   if (from.length === 0) return content;
   if (isAncestorOrSelf(from, target.parent)) return content;
@@ -288,7 +288,7 @@ export function moveNode(
     adjustForRemoval(target.parent, from),
     target.slot,
     node,
-    index
+    index,
   );
 }
 
@@ -306,7 +306,7 @@ export function resolveSortableMove(
   target: SortableListAddress,
   sameList: boolean,
   fromIndex: number,
-  toIndex: number
+  toIndex: number,
 ): { from: Step[]; target: DropTarget } {
   return {
     from: childPath(source.parent, source.slot, fromIndex),
@@ -333,10 +333,10 @@ export interface SeedableComponent {
 export function seedNode(component: SeedableComponent): EditorNode {
   const props = { ...component.defaultProps };
   const slots: Record<string, EditorNode[]> = {};
-  if (typeof props.children === 'string')
-    slots[DEFAULT_SLOT] = [{ kind: 'text', value: props.children }];
+  if (typeof props.children === "string")
+    slots[DEFAULT_SLOT] = [{ kind: "text", value: props.children }];
   delete props.children;
-  return { kind: 'element', component: component.name, props, slots };
+  return { kind: "element", component: component.name, props, slots };
 }
 
 /** A component added through the add dialog. With `props` the node carries them
@@ -344,15 +344,15 @@ export function seedNode(component: SeedableComponent): EditorNode {
  *  without, it comes in empty - no props, no content. */
 export function seedComponentNode(
   component: SeedableComponent,
-  props?: Record<string, Json>
+  props?: Record<string, Json>,
 ): EditorNode {
   if (!props)
-    return { kind: 'element', component: component.name, props: {}, slots: {} };
+    return { kind: "element", component: component.name, props: {}, slots: {} };
   const nodeProps = { ...props };
   const slots = seedSlots(component.content, nodeProps);
   delete nodeProps.children;
   return {
-    kind: 'element',
+    kind: "element",
     component: component.name,
     props: nodeProps,
     slots,
@@ -364,7 +364,7 @@ export function seedComponentNode(
  *  component's defaults. */
 export function seedRoot(
   component: SeedableComponent,
-  props?: Record<string, Json>
+  props?: Record<string, Json>,
 ): EditorState {
   const rootProps = { ...(props ?? component.defaultProps) };
   const slots = seedSlots(component.content, rootProps);
@@ -379,21 +379,21 @@ export function seedRoot(
  */
 export function slotsKey(slots: Record<string, EditorNode[]>): string {
   return stableStringify(
-    toPayload({ root: '', props: {}, slots }).slots as unknown
+    toPayload({ root: "", props: {}, slots }).slots as unknown,
   );
 }
 
 /** A value as JSON with every object's keys sorted, so two values equal by
  *  content serialize the same; `undefined` entries are left out. */
 export function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  if (typeof value === 'object' && value !== null) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value)
       .filter(([, entry]) => entry !== undefined)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableStringify(entry)}`).join(',')}}`;
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stableStringify(entry)}`).join(",")}}`;
   }
-  return JSON.stringify(value) ?? 'null';
+  return JSON.stringify(value) ?? "null";
 }
 
 // --- serialization to the regeneration payload -------------------------------------
@@ -407,7 +407,7 @@ export function stableStringify(value: unknown): string {
  * @returns The props that are set.
  */
 export function cleanRecord(
-  record: Record<string, Json>
+  record: Record<string, Json>,
 ): Record<string, JsonValue> {
   const out: Record<string, JsonValue> = {};
   for (const [key, value] of Object.entries(record))
@@ -419,11 +419,11 @@ function listToFill(nodes: EditorNode[]): SlotFill | undefined {
   const fills = nodes.map(nodeToFill);
   if (fills.length === 0) return undefined;
   if (fills.length === 1) return fills[0];
-  return { kind: 'fragment', children: fills };
+  return { kind: "fragment", children: fills };
 }
 
 export function namedFills(
-  slots: Record<string, EditorNode[]>
+  slots: Record<string, EditorNode[]>,
 ): Record<string, SlotFill> {
   const out: Record<string, SlotFill> = {};
   for (const [name, nodes] of Object.entries(slots)) {
@@ -435,12 +435,12 @@ export function namedFills(
 }
 
 function nodeToFill(node: EditorNode): SlotFill {
-  if (node.kind === 'text') return { kind: 'text', value: node.value };
-  if (node.kind === 'opaque') return node.fill;
+  if (node.kind === "text") return { kind: "text", value: node.value };
+  if (node.kind === "opaque") return node.fill;
   const children = listToFill(node.slots[DEFAULT_SLOT] ?? []);
-  if (node.kind === 'html') {
+  if (node.kind === "html") {
     return {
-      kind: 'html',
+      kind: "html",
       tag: node.tag,
       props: cleanRecord(node.props),
       ...(children ? { children } : {}),
@@ -448,7 +448,7 @@ function nodeToFill(node: EditorNode): SlotFill {
   }
   const named = namedFills(node.slots);
   return {
-    kind: 'element',
+    kind: "element",
     component: node.component,
     props: cleanRecord(node.props),
     ...(children ? { children } : {}),
@@ -464,16 +464,16 @@ function nodeToFill(node: EditorNode): SlotFill {
 // a part becomes one opaque node that keeps the fill as authored.
 export function fillToNodes(fill: SlotFill | undefined): EditorNode[] {
   if (!fill) return [];
-  if (fill.kind === 'text') return [{ kind: 'text', value: fill.value }];
-  if (fill.kind === 'fragment') return fill.children.flatMap(fillToNodes);
-  if (fill.kind === 'raw' || fill.kind === 'scoped' || fill.kind === 'part')
-    return [{ kind: 'opaque', fill }];
+  if (fill.kind === "text") return [{ kind: "text", value: fill.value }];
+  if (fill.kind === "fragment") return fill.children.flatMap(fillToNodes);
+  if (fill.kind === "raw" || fill.kind === "scoped" || fill.kind === "part")
+    return [{ kind: "opaque", fill }];
   const slots: Record<string, EditorNode[]> = {};
   const def = fillToNodes(fill.children);
   if (def.length) slots[DEFAULT_SLOT] = def;
-  if (fill.kind === 'html') {
+  if (fill.kind === "html") {
     return [
-      { kind: 'html', tag: fill.tag, props: { ...(fill.props ?? {}) }, slots },
+      { kind: "html", tag: fill.tag, props: { ...(fill.props ?? {}) }, slots },
     ];
   }
   for (const [name, named] of Object.entries(fill.slots ?? {})) {
@@ -482,7 +482,7 @@ export function fillToNodes(fill: SlotFill | undefined): EditorNode[] {
   }
   return [
     {
-      kind: 'element',
+      kind: "element",
       component: fill.component,
       props: { ...(fill.props ?? {}) },
       slots,
@@ -494,7 +494,7 @@ export function fillToNodes(fill: SlotFill | undefined): EditorNode[] {
  *  a default-slot text child when a string `children` prop is the only content. */
 export function seedSlots(
   content: SlotPlan | undefined,
-  props: Record<string, Json>
+  props: Record<string, Json>,
 ): Record<string, EditorNode[]> {
   if (content) {
     const slots: Record<string, EditorNode[]> = {};
@@ -506,8 +506,8 @@ export function seedSlots(
     }
     return slots;
   }
-  if (typeof props.children === 'string')
-    return { [DEFAULT_SLOT]: [{ kind: 'text', value: props.children }] };
+  if (typeof props.children === "string")
+    return { [DEFAULT_SLOT]: [{ kind: "text", value: props.children }] };
   return {};
 }
 

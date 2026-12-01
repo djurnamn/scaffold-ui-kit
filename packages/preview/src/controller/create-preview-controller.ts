@@ -15,12 +15,14 @@
 
 import {
   acceptsOptionValue,
+  KIT_OPTION_GROUP,
   optionDefaults,
   shellOptionId,
+  STYLING_OPTION_ID,
   type OptionValue,
   type PreviewOption,
   type PreviewShellOption,
-} from '../options.js';
+} from "../options.js";
 import {
   catalogMessage,
   codeFrameUrl,
@@ -35,14 +37,16 @@ import {
   readContentSize,
   setStoryMessage,
   standaloneFrameUrl,
+  unavailableMessage,
   viewFrameUrl,
   type PreviewCatalogPayload,
   type PreviewContentSize,
   type PreviewScriptedTarget,
   type PreviewTarget,
-} from '../protocol.js';
+} from "../protocol.js";
 import {
   defaultScenarioId,
+  importsInStyling,
   nodeAddSlots,
   nodeSlots,
   storyFrameKey,
@@ -50,7 +54,7 @@ import {
   type PreviewComponent,
   type PreviewScenario,
   type PreviewStoryReference,
-} from './catalog.js';
+} from "./catalog.js";
 import {
   cleanRecord,
   DEFAULT_SLOT,
@@ -73,22 +77,23 @@ import {
   type EditorState,
   type SortableListAddress,
   type Step,
-} from './editor-tree.js';
-import type { CodeBlockContent, CodeBlockLanguage } from '../views.js';
-import type { RegenerationTransport } from './regeneration.js';
+} from "./editor-tree.js";
+import type { CodeBlockContent, CodeBlockLanguage } from "../views.js";
+import type { RegenerationTransport } from "./regeneration.js";
 import type {
   HtmlSourceRequest,
   HtmlSourceResponse,
   HtmlSourceTransport,
   ScenarioHtmlSourceLoader,
-} from './html-source.js';
+} from "./html-source.js";
 import {
   isPlaceholder,
   printSourceStory,
   resolveSourceStory,
   type PreviewTargetCode,
-} from './source.js';
-import type { PreviewPersistence } from '../lib/types.js';
+  type SourceCatalog,
+} from "./source.js";
+import type { PreviewPersistence } from "../lib/types.js";
 import {
   changedProps,
   isPaneWidth,
@@ -102,7 +107,7 @@ import {
   writeStoredOptions,
   writeUrlState,
   type PreviewStorage,
-} from './persistence.js';
+} from "./persistence.js";
 
 /** The time edits coalesce for before the preview regenerates what they
  *  change, in milliseconds: the scratch story, and a story's html from the
@@ -110,7 +115,7 @@ import {
 export const REGENERATION_DEBOUNCE_MILLISECONDS = 250;
 
 /** The story id the regenerated scratch story is mounted under. */
-export const SCRATCH_STORY_ID = 'scratch';
+export const SCRATCH_STORY_ID = "scratch";
 
 /**
  * The attribute the controller sets on an iframe it mounted once the iframe
@@ -118,28 +123,28 @@ export const SCRATCH_STORY_ID = 'scratch';
  * the iframe is hidden; a shell's CSS can show a loading note beside one
  * without it.
  */
-export const PREVIEW_FRAME_SHOWN_ATTRIBUTE = 'data-preview-shown';
+export const PREVIEW_FRAME_SHOWN_ATTRIBUTE = "data-preview-shown";
 
 /**
  * An option a shell shows a control for: one of the kit's, or one the shell
  * declared for itself, whose id is namespaced under `shell.` and whose value
  * stays in the host page.
  */
-export interface PreviewOptionDescriptor extends Omit<PreviewOption, 'apply'> {
+export interface PreviewOptionDescriptor extends Omit<PreviewOption, "apply"> {
   /** Whether the option is the kit's or the shell's own. */
-  origin: 'kit' | 'shell';
+  origin: "kit" | "shell";
 }
 
 /** What the preview shows: a component story or a custom view. */
 export type PreviewSelection =
-  | { kind: 'component'; id: string }
-  | { kind: 'view'; id: string };
+  | { kind: "component"; id: string }
+  | { kind: "view"; id: string };
 
 /** A preview iframe: a scripted target's pane, the html pane or the custom-view pane. */
-export type PreviewFrameTarget = PreviewTarget | 'view';
+export type PreviewFrameTarget = PreviewTarget | "view";
 
 /** Whether a mounted iframe has announced that it listens for messages. */
-export type PreviewFrameReadiness = 'loading' | 'ready';
+export type PreviewFrameReadiness = "loading" | "ready";
 
 /** One call a story made of one of its events, as a pane recorded it. */
 export interface PreviewEvent {
@@ -161,7 +166,7 @@ const EVENT_LOG_LENGTH = 100;
 /** Where the regeneration of the scratch story stands. */
 export interface PreviewRegenerationStatus {
   /** `pending` from an edit until the story is written and the panes reloaded. */
-  status: 'idle' | 'pending' | 'error';
+  status: "idle" | "pending" | "error";
   /** Why the last regeneration failed, while `status` is `error`. */
   message?: string;
 }
@@ -195,7 +200,7 @@ export interface PreviewEditorState {
  */
 export type PreviewHtmlSource =
   | {
-      status: 'ready';
+      status: "ready";
       source: string;
       /** The styles the kit's build wrote for the components the markup
        *  renders, which the html pane shows it under. */
@@ -205,8 +210,8 @@ export type PreviewHtmlSource =
        *  shows at a default. Absent when there is nothing to name. */
       warnings?: string[];
     }
-  | { status: 'loading' }
-  | { status: 'unavailable'; reason: string };
+  | { status: "loading" }
+  | { status: "unavailable"; reason: string };
 
 /** The code of what the selection's panes show. */
 export interface PreviewCode {
@@ -309,21 +314,37 @@ export interface PreviewState {
   /** The code of what the selection's panes show, per target and as
    *  html. Absent while a view is selected. */
   code?: PreviewCode;
+  /**
+   * For a kit delivered in several stylings (`catalog.stylings`), the name
+   * of the styling the panes, the code and the html show: the value of the
+   * styling option (`options.styling`), which `actions.selectStyling` and
+   * `actions.setOption` set. Absent for a kit with one styling.
+   */
+  styling?: string;
+  /**
+   * Why the selected story has nothing to show in `styling`: the styling
+   * leaves its component out, in the words the kit's build says so
+   * (`PreviewComponent.unavailableIn`). Its panes show the line in the
+   * story's place, `code.targets` is empty and `code.html` is unavailable
+   * with the same reason. Absent while the story renders, and while a view
+   * is selected.
+   */
+  unavailable?: string;
 }
 
 /** What `createNode` makes: a text leaf, a plain HTML tag, or a component. */
 export type PreviewNodeRequest =
-  | { kind: 'text'; value: string }
-  | { kind: 'html'; tag: string }
+  | { kind: "text"; value: string }
+  | { kind: "html"; tag: string }
   | {
-      kind: 'component';
+      kind: "component";
       /** The component's export name. */
       name: string;
       /** What the component comes in with: nothing (`empty`, the default), its
        *  curated defaults and slot content (`default`), or a scenario's props
        *  over its defaults. A component with no slot content and no scenarios
        *  always comes in with its defaults. */
-      importAs?: 'empty' | 'default' | { scenario: string };
+      importAs?: "empty" | "default" | { scenario: string };
     };
 
 /** Where a node is inserted: into `slot` of the node at `parent` (the root's
@@ -445,6 +466,21 @@ export interface PreviewController {
     pickScenario(id: string): void;
     /** Set an option's value. A story option's value lasts until another story is selected. */
     setOption(id: string, value: OptionValue): void;
+    /**
+     * Show the kit in another of its stylings (`catalog.stylings.names`):
+     * the story panes load that styling's components and stylesheets, and
+     * the code and the html follow. It sets the styling option, as
+     * `setOption('styling', name)` does, so the address and the remembered
+     * option values keep it. A name the kit lacks is ignored, as is every
+     * call for a kit with one styling.
+     *
+     * @example
+     * ```ts
+     * const { stylings } = controller.catalog;
+     * if (stylings) controller.actions.selectStyling(stylings.names[1]);
+     * ```
+     */
+    selectStyling(name: string): void;
     /**
      * Replace the selected story's root props with `props`, which are not
      * merged into the current ones. They reach the panes live, with no
@@ -585,7 +621,7 @@ export interface PreviewController {
     mountStory(
       element: HTMLElement,
       target: PreviewScriptedTarget,
-      story: PreviewStoryReference
+      story: PreviewStoryReference,
     ): () => void;
     /**
      * Mount the kit's code block inside `element`, showing `target`'s source
@@ -624,10 +660,10 @@ export interface PreviewController {
 
 /** Each target's source language, as a code block's highlighter names it. */
 const CODE_LANGUAGES: Record<PreviewTarget, CodeBlockLanguage> = {
-  react: 'tsx',
-  vue: 'vue',
-  svelte: 'svelte',
-  html: 'html',
+  react: "tsx",
+  vue: "vue",
+  svelte: "svelte",
+  html: "html",
 };
 
 interface MountedFrame {
@@ -653,7 +689,7 @@ interface MountedFrame {
 
 /** A story's props without its slot content, which the Empty scenario strips. */
 function withoutContent(
-  props: Record<string, unknown>
+  props: Record<string, unknown>,
 ): Record<string, unknown> {
   const { children: _children, ...rest } = props;
   return rest;
@@ -663,13 +699,13 @@ function withoutContent(
  *  nothing else. */
 function rootText(tree: EditorState): string | undefined {
   const nodes = tree.slots[DEFAULT_SLOT];
-  return nodes?.length === 1 && nodes[0].kind === 'text'
+  return nodes?.length === 1 && nodes[0].kind === "text"
     ? nodes[0].value
     : undefined;
 }
 
 function withoutUndefined(
-  props: Record<string, unknown>
+  props: Record<string, unknown>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(props))
@@ -678,7 +714,7 @@ function withoutUndefined(
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function sameTargets(a: PreviewTarget[], b: PreviewTarget[]): boolean {
@@ -705,15 +741,15 @@ const DEFAULT_TIMERS: PreviewTimers = {
  */
 function paneProps(
   props: Record<string, unknown>,
-  component: Pick<PreviewComponent, 'bindings'> | undefined
+  component: Pick<PreviewComponent, "bindings"> | undefined,
 ): Record<string, unknown> {
   const twoWay = new Set(
-    (component?.bindings ?? []).map((binding) => binding.prop)
+    (component?.bindings ?? []).map((binding) => binding.prop),
   );
   return Object.fromEntries(
     Object.entries(props).filter(
-      ([name, value]) => value !== null || twoWay.has(name)
-    )
+      ([name, value]) => value !== null || twoWay.has(name),
+    ),
   );
 }
 
@@ -734,32 +770,77 @@ function paneProps(
  * ```
  */
 export function createPreviewController(
-  controllerOptions: PreviewControllerOptions
+  controllerOptions: PreviewControllerOptions,
 ): PreviewController {
   const { catalog, regeneration } = controllerOptions;
+  // A kit delivered in more than one styling: the stylings are an option of
+  // the kit's group, ahead of the kit's own, since it picks the build shown.
+  const stylings =
+    catalog.stylings && catalog.stylings.names.length > 1
+      ? catalog.stylings
+      : undefined;
   const options: PreviewOptionDescriptor[] = [
-    ...controllerOptions.options.map(({ apply: _apply, ...option }) => ({
-      ...option,
-      origin: 'kit' as const,
-    })),
+    ...(stylings
+      ? [
+          {
+            id: STYLING_OPTION_ID,
+            label: "styling",
+            title: "The styling the kit's components are shown in.",
+            values: stylings.names.map((name) => ({
+              value: name,
+              label: name,
+            })),
+            default: stylings.shown,
+            group: KIT_OPTION_GROUP,
+            scope: "global" as const,
+            origin: "kit" as const,
+          },
+        ]
+      : []),
+    ...controllerOptions.options
+      .filter((option) => !stylings || option.id !== STYLING_OPTION_ID)
+      .map(({ apply, ...option }) => ({
+        ...option,
+        // Themes are a styling's own: an option that picks the theme offers
+        // every styling's, and holds one of the shown styling's.
+        ...(stylings && apply?.type === "stylesheet" && option.values
+          ? {
+              values: [
+                ...option.values,
+                ...Object.values(stylings.themes)
+                  .flat()
+                  .filter(
+                    (theme, index, themes) =>
+                      !option.values!.some(
+                        (choice) => choice.value === theme.id,
+                      ) &&
+                      themes.findIndex((each) => each.id === theme.id) ===
+                        index,
+                  )
+                  .map((theme) => ({ value: theme.id, label: theme.label })),
+              ],
+            }
+          : {}),
+        origin: "kit" as const,
+      })),
     ...(controllerOptions.shellOptions ?? []).map((option) => ({
       ...option,
       id: shellOptionId(option.id),
-      scope: 'global' as const,
-      origin: 'shell' as const,
+      scope: "global" as const,
+      origin: "shell" as const,
     })),
   ];
   const shellOptionIds = new Set(
     options
-      .filter((option) => option.origin === 'shell')
-      .map((option) => option.id)
+      .filter((option) => option.origin === "shell")
+      .map((option) => option.id),
   );
   const hostWindow =
     controllerOptions.window ?? (globalThis as { window?: Window }).window;
   const timers = controllerOptions.timers ?? DEFAULT_TIMERS;
-  const baseUrl = controllerOptions.baseUrl ?? '/';
+  const baseUrl = controllerOptions.baseUrl ?? "/";
   const storage =
-    controllerOptions.persistence === 'url-and-local-storage'
+    controllerOptions.persistence === "url-and-local-storage"
       ? resolveStorage()
       : undefined;
   const storedOptionsKey = storageKey(catalog.kitName);
@@ -778,7 +859,7 @@ export function createPreviewController(
   const frames: MountedFrame[] = [];
 
   const stories = catalog.components.filter(
-    (component) => component.standalone
+    (component) => component.standalone,
   );
   // The stories a reader browses: an unlisted one is reachable at its address
   // and selectable by id, but never listed or selected first.
@@ -800,20 +881,20 @@ export function createPreviewController(
   };
 
   // --- what the state derives from --------------------------------------------
-  let globalValues = optionDefaults(options, 'global');
+  let globalValues = optionDefaults(options, "global");
   let storyOverrides: Record<string, OptionValue> = {};
   const kitTargets = PREVIEW_TARGETS.filter((target) =>
-    catalog.targets.includes(target)
+    catalog.targets.includes(target),
   );
   const visibleTargets = new Set<PreviewTarget>(PREVIEW_TARGETS);
   const storyOptionIds = options
-    .filter((option) => option.scope === 'story')
+    .filter((option) => option.scope === "story")
     .map((option) => option.id);
   // The root props the selected scenario seeded: the address carries the
   // props only while they differ from these.
   let seededProps: Record<string, unknown> = {};
   // The editor tree's slot content as it was seeded, for `editor.modified`.
-  let seededSlots = '';
+  let seededSlots = "";
   // Whether the panes render the regenerated scratch story or the real one.
   let scratchActive = false;
   // The panes' story mounts so far: each set-story the host broadcasts is one.
@@ -822,10 +903,78 @@ export function createPreviewController(
   let regenerationTimer: unknown = null;
   let regenerationSequence = 0;
 
+  /** The styling shown, for a kit delivered in several. */
+  function shownStyling(): string | undefined {
+    if (!stylings) return undefined;
+    const value = globalValues[STYLING_OPTION_ID];
+    return typeof value === "string" && stylings.names.includes(value)
+      ? value
+      : stylings.shown;
+  }
+
+  // The options that pick the theme, which is one of the shown styling's.
+  const themeOptionIds = stylings
+    ? controllerOptions.options
+        .filter((option) => option.apply?.type === "stylesheet")
+        .map((option) => option.id)
+    : [];
+
+  /** `value` as a theme option holds it in the styling shown: itself when
+   *  that styling has the theme, else the styling's first theme. */
+  function themeInStyling(id: string, value: OptionValue): OptionValue {
+    if (!themeOptionIds.includes(id)) return value;
+    const themes = stylings?.themes[shownStyling() ?? ""] ?? [];
+    return themes.length === 0 || themes.some((theme) => theme.id === value)
+      ? value
+      : themes[0].id;
+  }
+
+  /** Bring each theme option's value to a theme of the styling shown. */
+  function keepThemesInStyling(): void {
+    for (const id of themeOptionIds) {
+      const value = globalValues[id];
+      if (value === undefined) continue;
+      const own = themeInStyling(id, value);
+      if (own !== value) globalValues = { ...globalValues, [id]: own };
+    }
+  }
+
+  /** The styling a pane's address and a request name: the one shown, unless
+   *  it is the one the preview opens on, which is named by naming none. */
+  function namedStyling(): string | undefined {
+    const styling = shownStyling();
+    return styling === stylings?.shown ? undefined : styling;
+  }
+
+  /** Why `component` has nothing to render in the styling shown, if it
+   *  has not. */
+  function unavailableIn(
+    component: PreviewComponent | undefined,
+  ): string | undefined {
+    const styling = shownStyling();
+    return styling === undefined
+      ? undefined
+      : component?.unavailableIn?.[styling];
+  }
+
+  // The catalog as each styling imports the kit's components, for the
+  // printed code.
+  const sourceCatalogs = new Map<string, SourceCatalog>();
+  function sourceCatalog(): SourceCatalog {
+    const styling = namedStyling();
+    if (styling === undefined) return catalog;
+    let own = sourceCatalogs.get(styling);
+    if (!own) {
+      own = { ...catalog, imports: importsInStyling(catalog, styling) };
+      sourceCatalogs.set(styling, own);
+    }
+    return own;
+  }
+
   function storyDefaultsFor(
-    component: PreviewComponent | undefined
+    component: PreviewComponent | undefined,
   ): Record<string, OptionValue> {
-    const base = optionDefaults(options, 'story');
+    const base = optionDefaults(options, "story");
     for (const [id, value] of Object.entries(component?.options ?? {})) {
       if (value !== false) base[id] = value;
     }
@@ -833,7 +982,7 @@ export function createPreviewController(
   }
 
   function unavailableOptionsFor(
-    component: PreviewComponent | undefined
+    component: PreviewComponent | undefined,
   ): string[] {
     return Object.entries(component?.options ?? {})
       .filter(([, value]) => value === false)
@@ -841,7 +990,7 @@ export function createPreviewController(
   }
 
   function mergedOptions(
-    component: PreviewComponent | undefined
+    component: PreviewComponent | undefined,
   ): Record<string, OptionValue> {
     return {
       ...globalValues,
@@ -852,7 +1001,7 @@ export function createPreviewController(
 
   /** The values the iframes apply: the kit's options alone. */
   function kitValues(
-    values: Record<string, OptionValue>
+    values: Record<string, OptionValue>,
   ): Record<string, OptionValue> {
     if (shellOptionIds.size === 0) return values;
     const kit: Record<string, OptionValue> = {};
@@ -864,7 +1013,7 @@ export function createPreviewController(
   /** The kit's global option values, for a code block: it shows source, not
    *  a story, so a story option has nothing there to set. */
   function codeValues(
-    values: Record<string, OptionValue>
+    values: Record<string, OptionValue>,
   ): Record<string, OptionValue> {
     const global = { ...kitValues(values) };
     for (const id of storyOptionIds) delete global[id];
@@ -876,7 +1025,7 @@ export function createPreviewController(
    *  values its scenario sets over those. */
   function detachedOptions(
     component: PreviewComponent,
-    scenarioValues: Record<string, OptionValue> = {}
+    scenarioValues: Record<string, OptionValue> = {},
   ): Record<string, OptionValue> {
     return kitValues({
       ...globalValues,
@@ -890,17 +1039,22 @@ export function createPreviewController(
    *  component makes unavailable. */
   function scenarioOptionValues(
     component: PreviewComponent,
-    scenarioId: string
+    scenarioId: string,
   ): Record<string, OptionValue> {
     const carried = component.scenarios.find(
-      (candidate) => candidate.id === scenarioId
+      (candidate) => candidate.id === scenarioId,
     )?.options;
     const values: Record<string, OptionValue> = {};
     if (!carried) return values;
     const unavailable = unavailableOptionsFor(component);
     for (const [id, value] of Object.entries(carried)) {
+      // A scenario sets the context a component is shown in, never the
+      // build of the kit that shows it.
       const option = options.find(
-        (candidate) => candidate.id === id && candidate.origin === 'kit'
+        (candidate) =>
+          candidate.id === id &&
+          candidate.origin === "kit" &&
+          !(stylings && id === STYLING_OPTION_ID),
       );
       if (
         option &&
@@ -923,13 +1077,13 @@ export function createPreviewController(
    */
   function applyScenarioOptions(
     component: PreviewComponent,
-    scenarioId: string
+    scenarioId: string,
   ): { changed: boolean; globalChanged: boolean } {
     const values = scenarioOptionValues(component, scenarioId);
     let globalChanged = false;
     for (const [id, value] of Object.entries(values)) {
       const option = options.find((candidate) => candidate.id === id)!;
-      if (option.scope === 'story') {
+      if (option.scope === "story") {
         storyOverrides = { ...storyOverrides, [id]: value };
       } else {
         globalChanged ||= globalValues[id] !== value;
@@ -940,13 +1094,13 @@ export function createPreviewController(
   }
 
   function targetsFor(
-    component: PreviewComponent | undefined
-  ): PreviewState['targets'] {
+    component: PreviewComponent | undefined,
+  ): PreviewState["targets"] {
     // Every story has an html pane where the kit builds html: one with no
     // markup says why.
     const supported = kitTargets.filter(
       (target) =>
-        target === 'html' || (component?.targets.includes(target) ?? true)
+        target === "html" || (component?.targets.includes(target) ?? true),
     );
     const visible = kitTargets.filter((target) => visibleTargets.has(target));
     return {
@@ -959,16 +1113,16 @@ export function createPreviewController(
   /** The props an address may set: those the component declares, and the
    *  text of its default slot as `children` when it has one. */
   function addressableProps(
-    component: PreviewComponent
+    component: PreviewComponent,
   ): Pick<
-    PreviewComponent['propTypes'][number],
-    'name' | 'control' | 'options'
+    PreviewComponent["propTypes"][number],
+    "name" | "control" | "options"
   >[] {
     const declaresChildren = component.propTypes.some(
-      (propType) => propType.name === 'children'
+      (propType) => propType.name === "children",
     );
     return component.slots.default && !declaresChildren
-      ? [...component.propTypes, { name: 'children', control: 'text' }]
+      ? [...component.propTypes, { name: "children", control: "text" }]
       : component.propTypes;
   }
 
@@ -980,16 +1134,16 @@ export function createPreviewController(
    *  address does not hold, so a missing `children` is not marked. */
   function addressedProps(
     component: PreviewComponent,
-    props: Record<string, unknown>
+    props: Record<string, unknown>,
   ): Record<string, unknown> {
     const addressable = new Set(
-      addressableProps(component).map(({ name }) => name)
+      addressableProps(component).map(({ name }) => name),
     );
     return changedProps(
       props,
       seededProps,
       (name) =>
-        addressable.has(name) && !(name === 'children' && state.editor.tree)
+        addressable.has(name) && !(name === "children" && state.editor.tree),
     );
   }
 
@@ -1021,10 +1175,10 @@ export function createPreviewController(
 
   function seedProps(
     component: PreviewComponent,
-    scenarioId: string
+    scenarioId: string,
   ): Record<string, unknown> {
     const scenario = component.scenarios.find(
-      (candidate) => candidate.id === scenarioId
+      (candidate) => candidate.id === scenarioId,
     );
     const props = { ...component.defaultProps, ...(scenario?.props ?? {}) };
     // The placeholder text a component with no content starts from is the
@@ -1032,7 +1186,7 @@ export function createPreviewController(
     if (
       scenario?.content?.default !== undefined &&
       component.previewDefaults?.children !== undefined &&
-      !('children' in (scenario.props ?? {}))
+      !("children" in (scenario.props ?? {}))
     ) {
       delete props.children;
     }
@@ -1042,10 +1196,10 @@ export function createPreviewController(
   /** The scenario of `component` with slot content of its own, by id. */
   function contentScenario(
     component: PreviewComponent,
-    scenarioId: string
+    scenarioId: string,
   ): PreviewScenario | undefined {
     const scenario = component.scenarios.find(
-      (candidate) => candidate.id === scenarioId
+      (candidate) => candidate.id === scenarioId,
     );
     return scenario?.content === undefined ? undefined : scenario;
   }
@@ -1055,7 +1209,7 @@ export function createPreviewController(
    *  component's. */
   function paneStoryId(
     component: PreviewComponent,
-    scenarioId: string
+    scenarioId: string,
   ): string {
     return contentScenario(component, scenarioId)?.story ?? component.id;
   }
@@ -1064,7 +1218,7 @@ export function createPreviewController(
    *  place of the story's, for a scenario that has its own. */
   function onScenario(
     component: PreviewComponent,
-    scenarioId: string
+    scenarioId: string,
   ): PreviewComponent {
     const scenario = contentScenario(component, scenarioId);
     return scenario ? { ...component, content: scenario.content } : component;
@@ -1076,15 +1230,15 @@ export function createPreviewController(
       component.scenarios.flatMap((scenario) =>
         scenario.story === undefined
           ? []
-          : [[scenario.story, component] as [string, PreviewComponent]]
-      )
-    )
+          : [[scenario.story, component] as [string, PreviewComponent]],
+      ),
+    ),
   );
 
   const first = listedStories[0] ?? stories[0];
   seededProps = first ? seedProps(first, defaultScenarioId(first)) : {};
   let state: PreviewState = {
-    selection: { kind: 'component', id: first?.id ?? '' },
+    selection: { kind: "component", id: first?.id ?? "" },
     scenario: defaultScenarioId(first),
     props: seededProps,
     options: mergedOptions(first),
@@ -1097,17 +1251,37 @@ export function createPreviewController(
     events: [],
     storyFrameSizes: {},
     editor: { open: false, modified: false },
-    regeneration: { status: 'idle' },
+    regeneration: { status: "idle" },
   };
 
   function selectedComponent(): PreviewComponent | undefined {
-    return state.selection.kind === 'component'
+    return state.selection.kind === "component"
       ? componentById(state.selection.id)
       : undefined;
   }
 
+  /** `next` with the styling shown and, where that styling leaves the
+   *  selected story's component out, why. A kit with one styling has
+   *  neither. */
+  function withStyling(next: PreviewState): PreviewState {
+    if (!stylings) return next;
+    const styling = shownStyling();
+    const unavailable =
+      next.selection.kind === "component"
+        ? unavailableIn(componentById(next.selection.id))
+        : undefined;
+    if (next.styling === styling && next.unavailable === unavailable)
+      return next;
+    const { unavailable: _unavailable, ...rest } = next;
+    return {
+      ...rest,
+      styling,
+      ...(unavailable === undefined ? {} : { unavailable }),
+    };
+  }
+
   function commit(changes: Partial<PreviewState>): void {
-    state = withCode({ ...state, ...changes });
+    state = withCode(withStyling({ ...state, ...changes }));
     persist();
     postHtml();
     postCode();
@@ -1119,7 +1293,7 @@ export function createPreviewController(
   // html is asked of the server, or read from what the static build printed,
   // once per story, and a request for a story since replaced is dropped.
   let sourcedFrom:
-    | (Pick<PreviewState, 'selection' | 'scenario' | 'props'> & {
+    | (Pick<PreviewState, "selection" | "scenario" | "props" | "styling"> & {
         tree?: EditorState;
       })
     | undefined;
@@ -1129,7 +1303,7 @@ export function createPreviewController(
   let htmlSequence = 0;
 
   const STATIC_EDITED_REASON =
-    'The static build prints html for the scenarios alone: there is none for changed props or edited content.';
+    "The static build prints html for the scenarios alone: there is none for changed props or edited content.";
 
   function cancelHtml(): void {
     if (htmlTimer !== null) {
@@ -1142,11 +1316,11 @@ export function createPreviewController(
   }
 
   function htmlFrom(
-    response: HtmlSourceResponse | undefined
+    response: HtmlSourceResponse | undefined,
   ): PreviewHtmlSource {
-    if (response && 'markup' in response)
+    if (response && "markup" in response)
       return {
-        status: 'ready',
+        status: "ready",
         source: response.markup,
         ...(response.stylesheet === undefined
           ? {}
@@ -1155,14 +1329,14 @@ export function createPreviewController(
           ? {}
           : { warnings: response.warnings }),
       };
-    if (response && 'missing' in response)
+    if (response && "missing" in response)
       return {
-        status: 'unavailable',
-        reason: `This story has no html: it holds ${response.missing.join('; ')}.`,
+        status: "unavailable",
+        reason: `This story has no html: it holds ${response.missing.join("; ")}.`,
       };
     return {
-      status: 'unavailable',
-      reason: 'No html was printed for this scenario.',
+      status: "unavailable",
+      reason: "No html was printed for this scenario.",
     };
   }
 
@@ -1177,7 +1351,7 @@ export function createPreviewController(
     component: PreviewComponent,
     request: HtmlSourceRequest,
     scenarioId: string,
-    edited: boolean
+    edited: boolean,
   ): PreviewHtmlSource {
     cancelHtml();
     const sequence = htmlSequence;
@@ -1193,30 +1367,34 @@ export function createPreviewController(
           (reason: unknown) => {
             if (abort.signal.aborted) return;
             settleHtml(sequence, {
-              status: 'unavailable',
+              status: "unavailable",
               reason: reason instanceof Error ? reason.message : String(reason),
             });
-          }
+          },
         );
       }, REGENERATION_DEBOUNCE_MILLISECONDS);
-      return { status: 'loading' };
+      return { status: "loading" };
     }
     if (scenarioHtmlSources) {
       if (edited)
-        return { status: 'unavailable', reason: STATIC_EDITED_REASON };
-      scenarioHtmlSources(component.id).then(
+        return { status: "unavailable", reason: STATIC_EDITED_REASON };
+      const styling = namedStyling();
+      (styling === undefined
+        ? scenarioHtmlSources(component.id)
+        : scenarioHtmlSources(component.id, styling)
+      ).then(
         (byScenario) => settleHtml(sequence, htmlFrom(byScenario[scenarioId])),
         (reason: unknown) =>
           settleHtml(sequence, {
-            status: 'unavailable',
+            status: "unavailable",
             reason: `No html was printed for this story: ${reason instanceof Error ? reason.message : String(reason)}`,
-          })
+          }),
       );
-      return { status: 'loading' };
+      return { status: "loading" };
     }
     return {
-      status: 'unavailable',
-      reason: 'This preview has no way to print html.',
+      status: "unavailable",
+      reason: "This preview has no way to print html.",
     };
   }
 
@@ -1228,6 +1406,7 @@ export function createPreviewController(
       sourcedFrom.selection === next.selection &&
       sourcedFrom.scenario === next.scenario &&
       sourcedFrom.props === next.props &&
+      sourcedFrom.styling === next.styling &&
       sourcedFrom.tree === tree
     )
       return next;
@@ -1235,10 +1414,11 @@ export function createPreviewController(
       selection: next.selection,
       scenario: next.scenario,
       props: next.props,
+      styling: next.styling,
       tree,
     };
     const component =
-      next.selection.kind === 'component'
+      next.selection.kind === "component"
         ? componentById(next.selection.id)
         : undefined;
     if (!component) {
@@ -1246,21 +1426,33 @@ export function createPreviewController(
       htmlKey = undefined;
       return next.code === undefined ? next : { ...next, code: undefined };
     }
+    // A story the styling shown leaves out has no code there, and says why.
+    if (next.unavailable !== undefined) {
+      cancelHtml();
+      htmlKey = undefined;
+      return {
+        ...next,
+        code: {
+          targets: {},
+          html: { status: "unavailable", reason: next.unavailable },
+        },
+      };
+    }
     const scenario = component.scenarios.find(
-      (candidate) => candidate.id === next.scenario
+      (candidate) => candidate.id === next.scenario,
     );
     const story = resolveSourceStory(component, {
       props: next.props,
       scenario,
       tree,
     });
-    const printed = printSourceStory(catalog, story, component.targets);
+    const printed = printSourceStory(sourceCatalog(), story, component.targets);
     const previous = next.code;
     const targets =
       previous &&
       Object.keys(printed).length === Object.keys(previous.targets).length &&
       component.targets.every(
-        (target) => printed[target] === previous.targets[target]
+        (target) => printed[target] === previous.targets[target],
       )
         ? previous.targets
         : printed;
@@ -1269,9 +1461,9 @@ export function createPreviewController(
     const placeholder =
       !tree &&
       !story.children &&
-      typeof next.props.children === 'string' &&
+      typeof next.props.children === "string" &&
       isPlaceholder(component, next.props.children, { scenario })
-        ? ({ kind: 'text', value: next.props.children } as const)
+        ? ({ kind: "text", value: next.props.children } as const)
         : undefined;
     const shownChildren = story.children ?? placeholder;
     const request: HtmlSourceRequest = {
@@ -1288,6 +1480,7 @@ export function createPreviewController(
           }
         : {}),
       ...(story.around ? { around: story.around } : {}),
+      ...(namedStyling() === undefined ? {} : { styling: namedStyling() }),
     };
     // The static build printed the scenarios as they are seeded.
     const edited =
@@ -1317,7 +1510,7 @@ export function createPreviewController(
 
   /** Run `work` as a shell's action: a change it commits claims the address. */
   function action<Parameters extends unknown[], Result>(
-    work: (...parameters: Parameters) => Result
+    work: (...parameters: Parameters) => Result,
   ): (...parameters: Parameters) => Result {
     return (...parameters) => {
       acting += 1;
@@ -1335,7 +1528,7 @@ export function createPreviewController(
     for (const option of options) {
       const value = globalValues[option.id];
       if (
-        option.scope === 'global' &&
+        option.scope === "global" &&
         value !== undefined &&
         value !== option.default
       )
@@ -1360,7 +1553,7 @@ export function createPreviewController(
     // goes in too, or opening the address would set the scenario's again.
     const merged = mergedOptions(component);
     for (const [id, value] of Object.entries(
-      scenarioOptionValues(component, state.scenario)
+      scenarioOptionValues(component, state.scenario),
     )) {
       if (merged[id] !== value) values[id] = merged[id];
     }
@@ -1386,7 +1579,7 @@ export function createPreviewController(
   function writeUrl(): void {
     const location = hostWindow?.location;
     const history = hostWindow?.history;
-    if (!location || typeof history?.replaceState !== 'function') return;
+    if (!location || typeof history?.replaceState !== "function") return;
     const component = selectedComponent();
     const scenario =
       component && state.scenario !== defaultScenarioId(component)
@@ -1408,13 +1601,13 @@ export function createPreviewController(
       width: state.paneWidth,
       options: urlOptionValues(),
     });
-    if (search === location.search.replace(/^\?/, '')) return;
+    if (search === location.search.replace(/^\?/, "")) return;
     try {
       // Replace, not push: a change of option is no step to go back to.
       history.replaceState(
         history.state,
-        '',
-        `${location.pathname}${search ? `?${search}` : ''}${location.hash}`
+        "",
+        `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
       );
     } catch {
       // A page that cannot rewrite its URL keeps the state in memory alone.
@@ -1425,12 +1618,12 @@ export function createPreviewController(
    *  lacks is told of once, in the console, and the first story shows. */
   function landsOnView(): boolean {
     const landing = catalog.landing;
-    if (landing?.kind !== 'view') return false;
+    if (landing?.kind !== "view") return false;
     if (catalog.views.some((view) => view.id === landing.id)) return true;
     console.warn(
       `[preview] preview.landing names view '${landing.id}', which the views module does not register; the preview opens on the first story. The views: ${
-        catalog.views.map((view) => view.id).join(', ') || 'none'
-      }.`
+        catalog.views.map((view) => view.id).join(", ") || "none"
+      }.`,
     );
     return false;
   }
@@ -1439,7 +1632,7 @@ export function createPreviewController(
   function landsOnComponent(): boolean {
     const landing = catalog.landing;
     return (
-      landing?.kind === 'component' &&
+      landing?.kind === "component" &&
       stories.some((component) => component.id === landing.id)
     );
   }
@@ -1450,8 +1643,8 @@ export function createPreviewController(
    *  story, the kit's landing entry shows, else the first listed story. The
    *  address itself is left as it is. */
   function restore(): void {
-    const fromUrl = readUrlState(hostWindow?.location?.search ?? '');
-    const globalOptions = options.filter((option) => option.scope === 'global');
+    const fromUrl = readUrlState(hostWindow?.location?.search ?? "");
+    const globalOptions = options.filter((option) => option.scope === "global");
     const stored = storage
       ? readStoredOptions(storage, storedOptionsKey, globalOptions)
       : {};
@@ -1492,11 +1685,11 @@ export function createPreviewController(
       const component = selectedComponent()!;
       const scenario = fromUrl.scenario;
       const known = component.scenarios.find(
-        (candidate) => candidate.id === scenario
+        (candidate) => candidate.id === scenario,
       );
       // Empty renders through a regeneration, which a static build cannot do.
       if (
-        scenario === '' ||
+        scenario === "" ||
         (scenario !== undefined && known && (!known.empty || regeneration))
       )
         pickScenario(scenario);
@@ -1506,7 +1699,7 @@ export function createPreviewController(
       for (const option of options) {
         const raw = fromUrl.options[option.id];
         if (
-          option.scope !== 'story' ||
+          option.scope !== "story" ||
           raw === undefined ||
           unavailable.includes(option.id)
         )
@@ -1526,7 +1719,7 @@ export function createPreviewController(
               // seeds without its content.
               seededProps,
               seededProps,
-              catalog.colorTokens
+              catalog.colorTokens,
             );
       if (props) setProps(props);
     } else if (landsOnView()) {
@@ -1538,16 +1731,16 @@ export function createPreviewController(
       const landing = catalog.landing!;
       selectComponent(landing.id);
       const scenario =
-        landing.kind === 'component' ? landing.scenario : undefined;
+        landing.kind === "component" ? landing.scenario : undefined;
       const known = selectedComponent()!.scenarios.find(
-        (candidate) => candidate.id === scenario
+        (candidate) => candidate.id === scenario,
       );
       // Empty renders through a regeneration, which a static build cannot
       // do: the story opens on its baseline, and the console says why.
       if (known && (!known.empty || regeneration)) pickScenario(known.id);
       else if (known?.empty)
         console.warn(
-          `[preview] preview.landing names the scenario '${known.id}' of '${landing.id}', which renders through the development server alone; the static build opens the story on its baseline.`
+          `[preview] preview.landing names the scenario '${known.id}' of '${landing.id}', which renders through the development server alone; the static build opens the story on its baseline.`,
         );
       globalValues = { ...globalValues, ...fromUrlGlobals };
     } else if (first) {
@@ -1556,18 +1749,21 @@ export function createPreviewController(
       applyScenarioOptions(first, defaultScenarioId(first));
       globalValues = { ...globalValues, ...fromUrlGlobals };
     }
-    state = withCode({
-      ...state,
-      options: mergedOptions(selectedComponent()),
-      targets: targetsFor(selectedComponent() ?? first),
-    });
+    keepThemesInStyling();
+    state = withCode(
+      withStyling({
+        ...state,
+        options: mergedOptions(selectedComponent()),
+        targets: targetsFor(selectedComponent() ?? first),
+      }),
+    );
     persisting = true;
     storeOptions();
   }
 
   // --- the iframes -----------------------------------------------------------
   function postTo(frame: MountedFrame, message: unknown): void {
-    frame.iframe.contentWindow?.postMessage(message, '*');
+    frame.iframe.contentWindow?.postMessage(message, "*");
   }
 
   /** The selection's set-story message: the story, its props, its events
@@ -1579,7 +1775,7 @@ export function createPreviewController(
   function storyMessage(
     id: string,
     props: Record<string, unknown>,
-    fresh = true
+    fresh = true,
   ): ReturnType<typeof setStoryMessage> {
     if (fresh) storyMount += 1;
     const component = storyComponent(id);
@@ -1593,9 +1789,9 @@ export function createPreviewController(
         binding.changeProp === undefined ||
         !component.events.includes(binding.changeProp)
           ? []
-          : [{ prop: binding.prop, changeProp: binding.changeProp }]
+          : [{ prop: binding.prop, changeProp: binding.changeProp }],
       ),
-      storyMount
+      storyMount,
     );
   }
 
@@ -1621,9 +1817,9 @@ export function createPreviewController(
   /** The panes' story's root component: the selection's, or the editor's
    *  root while the scratch story shows. */
   function shownComponent(): PreviewComponent | undefined {
-    if (state.selection.kind !== 'component') return undefined;
+    if (state.selection.kind !== "component") return undefined;
     return storyComponent(
-      scratchActive ? SCRATCH_STORY_ID : state.selection.id
+      scratchActive ? SCRATCH_STORY_ID : state.selection.id,
     );
   }
 
@@ -1636,12 +1832,12 @@ export function createPreviewController(
    */
   function writeBack(
     name: string,
-    data: { value?: unknown; mount?: unknown }
+    data: { value?: unknown; mount?: unknown },
   ): void {
-    if (!('value' in data)) return;
+    if (!("value" in data)) return;
     // An event the pane recorded under a story it has since been told to
     // replace.
-    if (typeof data.mount === 'number' && data.mount !== storyMount) return;
+    if (typeof data.mount === "number" && data.mount !== storyMount) return;
     // Every two-way prop the story gives that reports through this change
     // prop and holds another value.
     const changed = (shownComponent()?.bindings ?? []).filter(
@@ -1649,7 +1845,7 @@ export function createPreviewController(
         binding.changeProp === name &&
         state.props[binding.prop] !== undefined &&
         stableStringify(state.props[binding.prop]) !==
-          stableStringify(data.value)
+          stableStringify(data.value),
     );
     if (changed.length === 0) return;
     // A change the story's reader made: it claims the address, as a shell's
@@ -1657,7 +1853,7 @@ export function createPreviewController(
     action(setProps)({
       ...state.props,
       ...Object.fromEntries(
-        changed.map((binding) => [binding.prop, data.value])
+        changed.map((binding) => [binding.prop, data.value]),
       ),
     });
   }
@@ -1665,8 +1861,23 @@ export function createPreviewController(
   /** Post to the selection's scripted panes; a detached pane keeps its own
    *  story, and the html pane shows the markup `postHtml` sends it. */
   function broadcast(message: unknown): void {
+    // For a kit delivered in several stylings, each story a pane is told
+    // to mount is followed by whether the styling shown has it to render.
+    const availability =
+      stylings && isPreviewMessage(message, PREVIEW_MESSAGE.setStory)
+        ? unavailableMessage(
+            unavailableIn(
+              message.id === SCRATCH_STORY_ID
+                ? selectedComponent()
+                : storyComponent(message.id),
+            ),
+          )
+        : undefined;
     for (const frame of frames)
-      if (!frame.story && frame.target !== 'html') postTo(frame, message);
+      if (!frame.story && frame.target !== "html") {
+        postTo(frame, message);
+        if (availability) postTo(frame, availability);
+      }
   }
 
   /** Post the story's new root props to the selection's scripted panes,
@@ -1675,7 +1886,7 @@ export function createPreviewController(
   function broadcastProps(props: Record<string, unknown>): void {
     const shown = paneProps(props, shownComponent());
     for (const frame of frames)
-      if (!frame.story && frame.target !== 'html')
+      if (!frame.story && frame.target !== "html")
         postTo(frame, propsMessage(shown, frame.answered ?? 0));
   }
 
@@ -1687,20 +1898,20 @@ export function createPreviewController(
       if (frame.ready)
         frame.iframe.contentWindow?.postMessage(
           globalsMessage(codeValues(values)),
-          '*'
+          "*",
         );
   }
 
   /** The html pane's message for the html the state holds. */
   function htmlPaneMessage(): ReturnType<typeof markupMessage> {
     const html = state.code?.html;
-    if (html?.status === 'ready')
+    if (html?.status === "ready")
       return markupMessage(
         html.stylesheet === undefined
           ? { markup: html.source }
-          : { markup: html.source, stylesheet: html.stylesheet }
+          : { markup: html.source, stylesheet: html.stylesheet },
       );
-    if (html?.status === 'unavailable')
+    if (html?.status === "unavailable")
       return markupMessage({ reason: html.reason });
     return markupMessage({});
   }
@@ -1717,7 +1928,7 @@ export function createPreviewController(
     // A pane still loading gets the html when it answers the handshake.
     const message = htmlPaneMessage();
     for (const frame of frames)
-      if (frame.target === 'html' && readinessOf(frame) === 'ready')
+      if (frame.target === "html" && readinessOf(frame) === "ready")
         postTo(frame, message);
   }
 
@@ -1739,14 +1950,14 @@ export function createPreviewController(
    *  way. Hidden, it leaves the shell's ground (and any loading note the shell
    *  draws beneath it) in view. */
   function conceal(iframe: HTMLIFrameElement): void {
-    iframe.style.visibility = 'hidden';
+    iframe.style.visibility = "hidden";
     iframe.removeAttribute(PREVIEW_FRAME_SHOWN_ATTRIBUTE);
   }
 
   /** Show an iframe whose first content has painted, marked for a shell's CSS. */
   function reveal(iframe: HTMLIFrameElement): void {
-    iframe.style.removeProperty('visibility');
-    iframe.setAttribute(PREVIEW_FRAME_SHOWN_ATTRIBUTE, '');
+    iframe.style.removeProperty("visibility");
+    iframe.setAttribute(PREVIEW_FRAME_SHOWN_ATTRIBUTE, "");
   }
   // Whether the shell wraps its code panes, which the code blocks follow.
   let codeWrap = false;
@@ -1757,14 +1968,17 @@ export function createPreviewController(
     const language = CODE_LANGUAGES[target];
     const wrap = codeWrap;
     const code = state.code;
-    if (target === 'html') {
+    if (target === "html") {
       const html = code?.html;
-      if (html?.status === 'ready')
+      if (html?.status === "ready")
         return { target, language, wrap, source: html.source };
-      if (html?.status === 'unavailable')
+      if (html?.status === "unavailable")
         return { target, language, wrap, reason: html.reason };
       return { target, language, wrap };
     }
+    // A story the styling shown leaves out says so wherever its code shows.
+    if (state.unavailable !== undefined)
+      return { target, language, wrap, reason: state.unavailable };
     const printed = code?.targets[target];
     return printed === undefined
       ? {
@@ -1788,16 +2002,16 @@ export function createPreviewController(
       if (frame.ready)
         frame.iframe.contentWindow?.postMessage(
           codeMessage(codeContent(frame.target)),
-          '*'
+          "*",
         );
   }
 
   function mountCode(element: HTMLElement, target: PreviewTarget): () => void {
-    const iframe = element.ownerDocument.createElement('iframe');
-    iframe.setAttribute('title', `${target} code`);
+    const iframe = element.ownerDocument.createElement("iframe");
+    iframe.setAttribute("title", `${target} code`);
     iframe.setAttribute(
-      'src',
-      codeFrameUrl(target, catalog.codeBlock?.framework, baseUrl)
+      "src",
+      codeFrameUrl(target, catalog.codeBlock?.framework, baseUrl),
     );
     conceal(iframe);
     element.appendChild(iframe);
@@ -1818,8 +2032,8 @@ export function createPreviewController(
         postTo(
           frame,
           globalsMessage(
-            detachedOptions(frame.story.component, frame.story.options)
-          )
+            detachedOptions(frame.story.component, frame.story.options),
+          ),
         );
     }
   }
@@ -1833,7 +2047,7 @@ export function createPreviewController(
   /** The state change that sets a frame's readiness, or clears it. */
   function withReadiness(
     frame: MountedFrame,
-    readiness: PreviewFrameReadiness | undefined
+    readiness: PreviewFrameReadiness | undefined,
   ): Partial<PreviewState> {
     if (frame.story) {
       const storyFrames = { ...state.storyFrames };
@@ -1856,7 +2070,7 @@ export function createPreviewController(
   /** The state change that sets the size of what a frame shows, or clears it. */
   function withSize(
     frame: MountedFrame,
-    size: PreviewContentSize | undefined
+    size: PreviewContentSize | undefined,
   ): Partial<PreviewState> {
     if (frame.story) {
       const storyFrameSizes = { ...state.storyFrameSizes };
@@ -1873,7 +2087,7 @@ export function createPreviewController(
   /** The state change that sets what a selection's pane threw, or clears it. */
   function withError(
     target: PreviewFrameTarget,
-    message: string | undefined
+    message: string | undefined,
   ): Partial<PreviewState> {
     const frameErrors = { ...state.frameErrors };
     if (message === undefined) delete frameErrors[target];
@@ -1890,13 +2104,13 @@ export function createPreviewController(
 
   function mountFrame(
     element: HTMLElement,
-    description: Omit<MountedFrame, 'iframe'>,
+    description: Omit<MountedFrame, "iframe">,
     title: string,
-    source: string
+    source: string,
   ): () => void {
-    const iframe = element.ownerDocument.createElement('iframe');
-    iframe.setAttribute('title', title);
-    iframe.setAttribute('src', source);
+    const iframe = element.ownerDocument.createElement("iframe");
+    iframe.setAttribute("title", title);
+    iframe.setAttribute("src", source);
     conceal(iframe);
     element.appendChild(iframe);
     const frame: MountedFrame = { ...description, iframe };
@@ -1906,8 +2120,8 @@ export function createPreviewController(
     // the state would otherwise see that state change within its own effect.
     // A pane unmounted before then is never reported.
     queueMicrotask(() => {
-      if (!frames.includes(frame) || readinessOf(frame) === 'loading') return;
-      commit(withReadiness(frame, 'loading'));
+      if (!frames.includes(frame) || readinessOf(frame) === "loading") return;
+      commit(withReadiness(frame, "loading"));
     });
     return () => {
       const index = frames.indexOf(frame);
@@ -1932,30 +2146,30 @@ export function createPreviewController(
   function mountStory(
     element: HTMLElement,
     target: PreviewScriptedTarget,
-    story: PreviewStoryReference
+    story: PreviewStoryReference,
   ): () => void {
     const component = stories.find(
-      (candidate) => candidate.id === story.component
+      (candidate) => candidate.id === story.component,
     );
     if (!component)
       throw new Error(
-        `The catalog has no story "${story.component}" to mount: a detached pane takes the id of a standalone component.`
+        `The catalog has no story "${story.component}" to mount: a detached pane takes the id of a standalone component.`,
       );
     if (!component.targets.includes(target))
       throw new Error(
-        `The story "${component.id}" does not render in ${target}: its targets are ${component.targets.join(', ')}.`
+        `The story "${component.id}" does not render in ${target}: its targets are ${component.targets.join(", ")}.`,
       );
     const scenarioId = story.scenario ?? defaultScenarioId(component);
     const scenario = component.scenarios.find(
-      (candidate) => candidate.id === scenarioId
+      (candidate) => candidate.id === scenarioId,
     );
-    if (scenarioId !== '' && !scenario)
+    if (scenarioId !== "" && !scenario)
       throw new Error(
-        `The story "${component.id}" has no scenario "${scenarioId}".`
+        `The story "${component.id}" has no scenario "${scenarioId}".`,
       );
     if (scenario?.empty)
       throw new Error(
-        `The Empty scenario of "${component.id}" renders through the selection's regenerated story and cannot be mounted apart from it: leave out the scenarios marked empty.`
+        `The Empty scenario of "${component.id}" renders through the selection's regenerated story and cannot be mounted apart from it: leave out the scenarios marked empty.`,
       );
     const props = {
       ...seedProps(component, scenarioId),
@@ -1973,9 +2187,42 @@ export function createPreviewController(
           options: scenarioOptionValues(component, scenarioId),
         },
       },
-      `${component.shortTitle}${scenario ? `: ${scenario.label}` : ''} (${target})`,
-      componentFrameUrl(target, reloadCount, baseUrl)
+      `${component.shortTitle}${scenario ? `: ${scenario.label}` : ""} (${target})`,
+      componentFrameUrl(target, reloadCount, baseUrl, namedStyling()),
     );
+  }
+
+  /**
+   * Show the styling the option now names: every story pane, the html
+   * pane's and the detached ones among them, loads its page again for that
+   * styling's components and stylesheets, and a scratch story on screen is
+   * regenerated in it. A view's pane and the kit's code blocks are the
+   * kit's own modules and stay as they are.
+   *
+   * @returns The state change that marks the panes as loading.
+   */
+  function restylePanes(): Partial<PreviewState> {
+    reloadCount += 1;
+    const nextFrames = { ...state.frames };
+    const storyFrames = { ...state.storyFrames };
+    for (const frame of frames) {
+      if (frame.target === "view") continue;
+      conceal(frame.iframe);
+      frame.iframe.setAttribute(
+        "src",
+        componentFrameUrl(frame.target, reloadCount, baseUrl, namedStyling()),
+      );
+      if (frame.story) storyFrames[frame.story.key] = "loading";
+      else nextFrames[frame.target] = "loading";
+    }
+    const tree = state.editor.tree;
+    return {
+      frames: nextFrames,
+      storyFrames,
+      ...(scratchActive && tree
+        ? { regeneration: scheduleRegeneration(tree) }
+        : {}),
+    };
   }
 
   function reloadPanes(): void {
@@ -1983,14 +2230,14 @@ export function createPreviewController(
     const next = { ...state.frames };
     for (const frame of frames) {
       // A view, the html pane and a detached pane show no scratch story.
-      if (frame.target === 'view' || frame.target === 'html' || frame.story)
+      if (frame.target === "view" || frame.target === "html" || frame.story)
         continue;
       conceal(frame.iframe);
       frame.iframe.setAttribute(
-        'src',
-        componentFrameUrl(frame.target, reloadCount, baseUrl)
+        "src",
+        componentFrameUrl(frame.target, reloadCount, baseUrl, namedStyling()),
       );
-      next[frame.target] = 'loading';
+      next[frame.target] = "loading";
     }
     commit({ frames: next });
   }
@@ -2004,19 +2251,21 @@ export function createPreviewController(
         frame,
         setStoryMessage(
           frame.story.id,
-          paneProps(frame.story.props, frame.story.component)
-        )
+          paneProps(frame.story.props, frame.story.component),
+        ),
       );
       postTo(
         frame,
         globalsMessage(
-          detachedOptions(frame.story.component, frame.story.options)
-        )
+          detachedOptions(frame.story.component, frame.story.options),
+        ),
       );
       postTo(frame, catalogMessage(catalogPayload));
+      if (stylings)
+        postTo(frame, unavailableMessage(unavailableIn(frame.story.component)));
       return;
     }
-    if (frame.target === 'html') {
+    if (frame.target === "html") {
       postTo(frame, globalsMessage(kitValues(state.options)));
       postTo(frame, htmlPaneMessage());
       return;
@@ -2028,34 +2277,36 @@ export function createPreviewController(
     else postTo(frame, storyMessage(selectionStoryId(), state.props, false));
     postTo(frame, globalsMessage(kitValues(state.options)));
     postTo(frame, catalogMessage(catalogPayload));
+    if (stylings && frame.target !== "view")
+      postTo(frame, unavailableMessage(state.unavailable));
   }
 
   function onMessage(event: MessageEvent): void {
     const data = event.data;
     if (isPreviewMessage(data, PREVIEW_MESSAGE.shown)) {
       const shown = [...frames, ...codeFrames].find(
-        (candidate) => candidate.iframe.contentWindow === event.source
+        (candidate) => candidate.iframe.contentWindow === event.source,
       );
       if (shown) reveal(shown.iframe);
       return;
     }
     if (isPreviewMessage(data, PREVIEW_MESSAGE.ready)) {
       const code = codeFrames.find(
-        (candidate) => candidate.iframe.contentWindow === event.source
+        (candidate) => candidate.iframe.contentWindow === event.source,
       );
       if (code) {
         code.ready = true;
         const codeWindow = code.iframe.contentWindow;
-        codeWindow?.postMessage(globalsMessage(codeValues(state.options)), '*');
-        codeWindow?.postMessage(codeMessage(codeContent(code.target)), '*');
+        codeWindow?.postMessage(globalsMessage(codeValues(state.options)), "*");
+        codeWindow?.postMessage(codeMessage(codeContent(code.target)), "*");
         return;
       }
       const frame = frames.find(
-        (candidate) => candidate.iframe.contentWindow === event.source
+        (candidate) => candidate.iframe.contentWindow === event.source,
       );
       if (!frame) return;
       answerReady(frame);
-      commit(withReadiness(frame, 'ready'));
+      commit(withReadiness(frame, "ready"));
       return;
     }
     if (isPreviewMessage(data, PREVIEW_MESSAGE.select)) {
@@ -2063,14 +2314,14 @@ export function createPreviewController(
       // component pane, the selection's or a detached one, never asks.
       const frame = frames.find(
         (candidate) =>
-          candidate.target === 'view' &&
-          candidate.iframe.contentWindow === event.source
+          candidate.target === "view" &&
+          candidate.iframe.contentWindow === event.source,
       );
-      if (!frame || typeof data.id !== 'string') return;
+      if (!frame || typeof data.id !== "string") return;
       if (!stories.some((component) => component.id === data.id)) return;
       action(selectComponent)(
         data.id,
-        isRecord(data.props) ? data.props : undefined
+        isRecord(data.props) ? data.props : undefined,
       );
       return;
     }
@@ -2079,21 +2330,21 @@ export function createPreviewController(
       // detached pane's stay its own.
       const frame = frames.find(
         (candidate) =>
-          !candidate.story && candidate.iframe.contentWindow === event.source
+          !candidate.story && candidate.iframe.contentWindow === event.source,
       );
-      if (!frame || typeof data.name !== 'string') return;
+      if (!frame || typeof data.name !== "string") return;
       eventCount += 1;
       const recorded: PreviewEvent = {
         id: eventCount,
         target: frame.target,
         name: data.name,
-        payload: typeof data.payload === 'string' ? data.payload : '',
+        payload: typeof data.payload === "string" ? data.payload : "",
         time: Date.now(),
       };
       commit({ events: [...state.events, recorded].slice(-EVENT_LOG_LENGTH) });
       // The write the event reports is the host's from here on, whether or
       // not it changes the story: the next props to the pane answer it.
-      if (typeof data.write === 'number' && data.write > (frame.answered ?? 0))
+      if (typeof data.write === "number" && data.write > (frame.answered ?? 0))
         frame.answered = data.write;
       writeBack(data.name, data);
       return;
@@ -2103,18 +2354,18 @@ export function createPreviewController(
       // report theirs.
       const frame = frames.find(
         (candidate) =>
-          !candidate.story && candidate.iframe.contentWindow === event.source
+          !candidate.story && candidate.iframe.contentWindow === event.source,
       );
       if (!frame) return;
       const message =
-        typeof data.message === 'string' ? data.message : undefined;
+        typeof data.message === "string" ? data.message : undefined;
       if (state.frameErrors[frame.target] === message) return;
       commit(withError(frame.target, message));
       return;
     }
     if (isPreviewMessage(data, PREVIEW_MESSAGE.contentSize)) {
       const frame = frames.find(
-        (candidate) => candidate.iframe.contentWindow === event.source
+        (candidate) => candidate.iframe.contentWindow === event.source,
       );
       const size = readContentSize(data);
       if (!frame || !size) return;
@@ -2124,7 +2375,7 @@ export function createPreviewController(
       commit(withSize(frame, size));
     }
   }
-  hostWindow?.addEventListener('message', onMessage);
+  hostWindow?.addEventListener("message", onMessage);
 
   // --- regeneration ----------------------------------------------------------
   function dropPendingRegeneration(): PreviewRegenerationStatus {
@@ -2133,8 +2384,8 @@ export function createPreviewController(
       regenerationTimer = null;
     }
     regenerationSequence += 1;
-    return state.regeneration.status === 'pending'
-      ? { status: 'idle' }
+    return state.regeneration.status === "pending"
+      ? { status: "idle" }
       : state.regeneration;
   }
 
@@ -2143,11 +2394,16 @@ export function createPreviewController(
     dropPendingRegeneration();
     if (!regeneration) {
       return {
-        status: 'error',
+        status: "error",
         message:
-          'This preview cannot regenerate a story: it has no regeneration endpoint.',
+          "This preview cannot regenerate a story: it has no regeneration endpoint.",
       };
     }
+    // A story the styling shown leaves out has no component there to write
+    // a scratch story around.
+    const unavailable = unavailableIn(selectedComponent());
+    if (unavailable !== undefined)
+      return { status: "error", message: unavailable };
     const generation = regenerationSequence;
     regenerationTimer = timers.setTimeout(() => {
       regenerationTimer = null;
@@ -2160,21 +2416,22 @@ export function createPreviewController(
       regeneration({
         ...toPayload(current),
         ...(around ? { around } : {}),
+        ...(namedStyling() === undefined ? {} : { styling: namedStyling() }),
       }).then(
         () => {
           if (generation !== regenerationSequence) return;
           reloadPanes();
-          commit({ regeneration: { status: 'idle' } });
+          commit({ regeneration: { status: "idle" } });
         },
         (reason: unknown) => {
           if (generation !== regenerationSequence) return;
           const message =
             reason instanceof Error ? reason.message : String(reason);
-          commit({ regeneration: { status: 'error', message } });
-        }
+          commit({ regeneration: { status: "error", message } });
+        },
       );
     }, REGENERATION_DEBOUNCE_MILLISECONDS);
-    return { status: 'pending' };
+    return { status: "pending" };
   }
 
   // --- selection -------------------------------------------------------------
@@ -2186,10 +2443,10 @@ export function createPreviewController(
     const baseline = props
       ? undefined
       : component.scenarios.find((scenario) => scenario.default);
-    seededProps = seedProps(component, baseline?.id ?? '');
+    seededProps = seedProps(component, baseline?.id ?? "");
     const nextProps = { ...seededProps, ...(props ?? {}) };
     broadcast(
-      storyMessage(paneStoryId(component, baseline?.id ?? ''), nextProps)
+      storyMessage(paneStoryId(component, baseline?.id ?? ""), nextProps),
     );
     storyOverrides = {};
     const { globalChanged } = baseline
@@ -2200,9 +2457,9 @@ export function createPreviewController(
     if (globalChanged) postDetachedGlobals();
     const targets = targetsFor(component);
     commit({
-      selection: { kind: 'component', id },
+      selection: { kind: "component", id },
       events: [],
-      scenario: baseline?.id ?? '',
+      scenario: baseline?.id ?? "",
       props: nextProps,
       options: merged,
       unavailableOptions: unavailableOptionsFor(component),
@@ -2219,7 +2476,7 @@ export function createPreviewController(
     const regenerationStatus = dropPendingRegeneration();
     scratchActive = false;
     commit({
-      selection: { kind: 'view', id },
+      selection: { kind: "view", id },
       events: [],
       options: mergedOptions(undefined),
       // A view has no story to apply a story option to.
@@ -2289,17 +2546,42 @@ export function createPreviewController(
   }
 
   function setOption(id: string, value: OptionValue): void {
+    if (stylings && id === STYLING_OPTION_ID) {
+      if (typeof value === "string") selectStyling(value);
+      return;
+    }
     const descriptor = options.find((candidate) => candidate.id === id);
-    if (descriptor?.scope === 'story')
+    if (descriptor?.scope === "story")
       storyOverrides = { ...storyOverrides, [id]: value };
-    else globalValues = { ...globalValues, [id]: value };
+    else globalValues = { ...globalValues, [id]: themeInStyling(id, value) };
     const merged = mergedOptions(selectedComponent());
     // A shell option's value never reaches the iframes, so they are told
     // nothing of it.
-    if (descriptor?.origin !== 'shell') broadcastGlobals(merged);
-    if (descriptor?.scope === 'global' && descriptor.origin === 'kit')
+    if (descriptor?.origin !== "shell") broadcastGlobals(merged);
+    if (descriptor?.scope === "global" && descriptor.origin === "kit")
       postDetachedGlobals();
     commit({ options: merged });
+  }
+
+  function selectStyling(name: string): void {
+    if (!stylings?.names.includes(name) || name === shownStyling()) return;
+    globalValues = { ...globalValues, [STYLING_OPTION_ID]: name };
+    keepThemesInStyling();
+    const merged = mergedOptions(selectedComponent());
+    // A view's pane and the kit's code blocks stay loaded: they are told
+    // the new values, the styling among them, as on any option change.
+    for (const frame of frames)
+      if (frame.target === "view")
+        postTo(frame, globalsMessage(kitValues(merged)));
+    for (const frame of codeFrames)
+      if (frame.ready)
+        frame.iframe.contentWindow?.postMessage(
+          globalsMessage(codeValues(merged)),
+          "*",
+        );
+    // The new state first: the regeneration and the panes' addresses read
+    // the styling from the values just set.
+    commit({ options: merged, ...restylePanes() });
   }
 
   function setTargetVisible(target: PreviewTarget, visible: boolean): void {
@@ -2317,7 +2599,7 @@ export function createPreviewController(
   }
 
   function setProps(props: Record<string, unknown>): void {
-    if (state.selection.kind !== 'component') return;
+    if (state.selection.kind !== "component") return;
     const next = withoutUndefined(props);
     const tree = state.editor.tree;
     if (!tree) {
@@ -2332,11 +2614,11 @@ export function createPreviewController(
     // other than a lone text carries no `children` and stays. A story with
     // default-slot content of its own takes no `children`.
     const { children, ...rootProps } = next;
-    const text = typeof children === 'string' ? children : undefined;
+    const text = typeof children === "string" ? children : undefined;
     if (drawsChildren(tree) && text !== rootText(tree)) {
       const slots = { ...tree.slots };
       if (text === undefined) delete slots[DEFAULT_SLOT];
-      else slots[DEFAULT_SLOT] = [{ kind: 'text', value: text }];
+      else slots[DEFAULT_SLOT] = [{ kind: "text", value: text }];
       editTree({ ...tree, props: rootProps, slots });
       return;
     }
@@ -2373,7 +2655,7 @@ export function createPreviewController(
       tree = seedRoot(shown, state.props);
       ensureIds(tree.slots);
       seededProps = treeProps(
-        seedRoot(shown, seedProps(component, state.scenario))
+        seedRoot(shown, seedProps(component, state.scenario)),
       );
       seededSlots = slotsKey(tree.slots);
       // The props now read from the tree, which shows what the panes show:
@@ -2396,15 +2678,15 @@ export function createPreviewController(
   }
 
   function createNode(request: PreviewNodeRequest): EditorNode {
-    if (request.kind === 'text') return { kind: 'text', value: request.value };
-    if (request.kind === 'html')
-      return { kind: 'html', tag: request.tag, props: {}, slots: {} };
+    if (request.kind === "text") return { kind: "text", value: request.value };
+    if (request.kind === "html")
+      return { kind: "html", tag: request.tag, props: {}, slots: {} };
     const component = componentByName(request.name);
     if (!component)
       throw new Error(`The catalog has no component named "${request.name}".`);
     const baseline = component.scenarios.find((scenario) => scenario.default);
     const named = component.scenarios.filter(
-      (scenario) => !scenario.empty && !scenario.default
+      (scenario) => !scenario.empty && !scenario.default,
     );
     // A component with nothing to strip and no scenario to pick has no choice to
     // make: it comes in with its defaults.
@@ -2412,24 +2694,24 @@ export function createPreviewController(
       component.slots.default ||
       component.slots.named.length > 0 ||
       named.length > 0;
-    const importAs = hasChoice ? (request.importAs ?? 'empty') : 'default';
+    const importAs = hasChoice ? (request.importAs ?? "empty") : "default";
     const withDefaults = (over?: Record<string, unknown>) => ({
       ...component.defaultProps,
       ...(over ?? {}),
     });
-    if (importAs === 'empty') return seedComponentNode(component);
+    if (importAs === "empty") return seedComponentNode(component);
     // A scenario with content of its own comes in with that content.
-    if (importAs === 'default')
+    if (importAs === "default")
       return seedComponentNode(
-        onScenario(component, baseline?.id ?? ''),
-        withDefaults(baseline?.props)
+        onScenario(component, baseline?.id ?? ""),
+        withDefaults(baseline?.props),
       );
     const scenario = named.find(
-      (candidate) => candidate.id === importAs.scenario
+      (candidate) => candidate.id === importAs.scenario,
     );
     return seedComponentNode(
-      onScenario(component, scenario?.id ?? ''),
-      withDefaults(scenario?.props)
+      onScenario(component, scenario?.id ?? ""),
+      withDefaults(scenario?.props),
     );
   }
 
@@ -2446,9 +2728,9 @@ export function createPreviewController(
     parent: Step[],
     slot: string,
     node: EditorNode,
-    from?: Step[]
+    from?: Step[],
   ): boolean {
-    if (node.kind === 'opaque' && node.fill.kind === 'scoped')
+    if (node.kind === "opaque" && node.fill.kind === "scoped")
       return (
         from !== undefined &&
         pathKey(from.slice(0, -1)) === pathKey(parent) &&
@@ -2463,7 +2745,7 @@ export function createPreviewController(
   }
 
   function editContent(
-    transform: (slots: EditorState['slots']) => EditorState['slots']
+    transform: (slots: EditorState["slots"]) => EditorState["slots"],
   ): void {
     const tree = state.editor.tree;
     if (!tree) return;
@@ -2501,20 +2783,20 @@ export function createPreviewController(
       const { children: _children, ...rootProps } = props;
       const text = treeProps(tree).children;
       setProps(
-        text === undefined ? rootProps : { ...rootProps, children: text }
+        text === undefined ? rootProps : { ...rootProps, children: text },
       );
       return;
     }
     const nextProps = withoutUndefined(props);
     editContent((slots) =>
       updateAt(slots, path, (node) =>
-        isContainer(node) ? { ...node, props: nextProps } : node
-      )
+        isContainer(node) ? { ...node, props: nextProps } : node,
+      ),
     );
   }
 
   function dispose(): void {
-    hostWindow?.removeEventListener('message', onMessage);
+    hostWindow?.removeEventListener("message", onMessage);
     dropPendingRegeneration();
     cancelHtml();
     for (const frame of [...frames]) frame.iframe.remove();
@@ -2542,11 +2824,12 @@ export function createPreviewController(
       selectComponent: action(selectComponent),
       selectView: action(selectView),
       select: action((selection: PreviewSelection) => {
-        if (selection.kind === 'view') selectView(selection.id);
+        if (selection.kind === "view") selectView(selection.id);
         else selectComponent(selection.id);
       }),
       pickScenario: action(pickScenario),
       setOption: action(setOption),
+      selectStyling: action(selectStyling),
       setTargetVisible: action(setTargetVisible),
       setPaneWidth: action(setPaneWidth),
       setProps: action(setProps),
@@ -2562,7 +2845,7 @@ export function createPreviewController(
         const tree = state.editor.tree;
         if (tree && !slotTakes(tree, target.parent, target.slot, node)) return;
         editContent((slots) =>
-          insertAt(slots, target.parent, target.slot, node, target.index)
+          insertAt(slots, target.parent, target.slot, node, target.index),
         );
       }),
       move: action((from: Step[], to: DropTarget) => {
@@ -2589,7 +2872,7 @@ export function createPreviewController(
           if (!list || index >= list.length) return slots;
           const destination = Math.min(
             Math.max(index + Math.trunc(offset), 0),
-            list.length - 1
+            list.length - 1,
           );
           if (destination === index) return slots;
           // `moveNode` counts the target index before the node is taken out.
@@ -2609,8 +2892,8 @@ export function createPreviewController(
       setText: action((path: Step[], text: string) => {
         editContent((slots) =>
           updateAt(slots, path, (node) =>
-            node.kind === 'text' ? { ...node, value: text } : node
-          )
+            node.kind === "text" ? { ...node, value: text } : node,
+          ),
         );
       }),
       resolveDrop(drop) {
@@ -2619,7 +2902,7 @@ export function createPreviewController(
           drop.target,
           drop.sameList,
           drop.fromIndex,
-          drop.toIndex
+          drop.toIndex,
         );
         return { from: move.from, to: move.target };
       },
@@ -2630,18 +2913,18 @@ export function createPreviewController(
           element,
           { target },
           target,
-          componentFrameUrl(target, reloadCount, baseUrl)
+          componentFrameUrl(target, reloadCount, baseUrl, namedStyling()),
         ),
       mountView: (element, viewId) =>
         mountFrame(
           element,
-          { target: 'view' },
+          { target: "view" },
           viewId,
           viewFrameUrl(
             viewId,
             catalog.views.find((view) => view.id === viewId)?.framework,
-            baseUrl
-          )
+            baseUrl,
+          ),
         ),
       mountStory,
       mountCode,
@@ -2656,7 +2939,7 @@ export function createPreviewController(
           if (frame.story || frame.target !== target) continue;
           conceal(frame.iframe);
           frame.iframe.contentWindow?.location.reload();
-          next[target] = 'loading';
+          next[target] = "loading";
         }
         commit({ frames: next });
       }),
@@ -2670,11 +2953,12 @@ export function createPreviewController(
             id: scratch ? SCRATCH_STORY_ID : selectionStoryId(),
             props: paneProps(
               scratch ? tree.props : state.props,
-              scratch ? componentByName(tree.root) : selectedComponent()
+              scratch ? componentByName(tree.root) : selectedComponent(),
             ),
             options: kitValues(state.options),
           },
-          baseUrl
+          baseUrl,
+          namedStyling(),
         );
       },
     },

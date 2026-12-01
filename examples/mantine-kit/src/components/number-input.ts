@@ -154,7 +154,6 @@ export default defineTemplate({
       type: 'element',
       tag: 'div',
       passthrough: true,
-      extensions: { bem: { block: 'mk-number-input' } },
       children: [
         {
           type: 'element',
@@ -174,7 +173,7 @@ export default defineTemplate({
             {
               type: 'element',
               tag: 'div',
-              extensions: { bem: { element: 'wrapper' } },
+              naming: { part: 'wrapper' },
               attributes: {
                 style: {
                   '--input-height': {
@@ -191,8 +190,8 @@ export default defineTemplate({
                 {
                   type: 'element',
                   tag: 'input',
+                  naming: { part: 'input' },
                   extensions: {
-                    bem: { element: 'input' },
                     // The override replaces React's whole event list, so it repeats keydown and blur.
                     react: {
                       events: [
@@ -248,7 +247,7 @@ export default defineTemplate({
                 when('!hideControls', {
                   type: 'element',
                   tag: 'div',
-                  extensions: { bem: { element: 'controls' } },
+                  naming: { part: 'controls' },
                   attributes: {
                     ...part('controls', {
                       position: 'absolute',
@@ -268,9 +267,7 @@ export default defineTemplate({
                     {
                       type: 'element',
                       tag: 'button',
-                      extensions: {
-                        bem: { element: 'control', modifiers: ['up'] },
-                      },
+                      naming: { part: 'control', modifiers: ['up'] },
                       attributes: {
                         type: 'button',
                         tabindex: '-1',
@@ -284,9 +281,7 @@ export default defineTemplate({
                     {
                       type: 'element',
                       tag: 'button',
-                      extensions: {
-                        bem: { element: 'control', modifiers: ['down'] },
-                      },
+                      naming: { part: 'control', modifiers: ['down'] },
                       attributes: {
                         type: 'button',
                         tabindex: '-1',
@@ -294,7 +289,10 @@ export default defineTemplate({
                         disabled: { $expression: '!canDecrement' },
                         ...part('control', {
                           ...controlStyle,
-                          '&.mk-number-input__control--down': {
+                          // The line between the two controls, on the
+                          // second: a pseudo-class names the node in every
+                          // styling, where a class is one styling's name.
+                          ':not(:first-child)': {
                             borderBlockStart:
                               '1px solid var(--mk-color-default-border)',
                           },

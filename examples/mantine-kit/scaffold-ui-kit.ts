@@ -4,7 +4,27 @@ import { defineKit } from 'scaffold-ui-kit';
 export default defineKit({
   name: 'mantine-style-kit-example',
   targets: ['react', 'vue', 'svelte', 'html'],
-  styling: ['bem'],
+  // Every component's class starts with the kit's word: Alert is mk-alert.
+  naming: { namespace: 'mk' },
+  stylings: {
+    // BEM classes and a stylesheet per component: what the templates say.
+    semantic: { styling: ['bem'] },
+    // The same templates with every style written as Tailwind utilities.
+    utility: {
+      styling: ['bem', 'tailwind'],
+      // A rule no utility class expresses, such as the Switch drawing its
+      // state from the input's `:checked` through sibling and descendant
+      // selectors, stays CSS in the component's stylesheet.
+      tailwind: { convertStyles: true, unconvertedStyles: 'keep-style' },
+      notes: [
+        'These components carry Tailwind utility classes: make sure your Tailwind build scans the directory you copied them into.',
+      ],
+    },
+    // The same templates named by SUIT CSS: mk-Checkbox, mk-Checkbox-icon,
+    // mk-Button--filled. The stylesheets beside the templates are written
+    // for the semantic styling's BEM classes and re-spelled into these.
+    suit: { styling: ['suit'] },
+  },
   stylesheetPlacement: 'separate-file',
   stylesheetLink: 'both',
   stylingLayer: {
@@ -26,7 +46,7 @@ export default defineKit({
         id: 'kit',
         label: 'Components',
         order: 0,
-        moduleBase: 'mantine-style-kit-example',
+        moduleBase: 'mantine-style-kit-example/{styling}',
         templatesDirectory: 'src/components',
         storiesDirectory: 'preview/stories',
       },

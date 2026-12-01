@@ -183,6 +183,28 @@ A kit with `tailwind: { output: 'styles' }` has no Tailwind build: it sets
 `tailwind.darkSelector: '[data-mode="dark"]'` instead, so its converted
 `dark:` styles follow the same option.
 
+A kit with `tailwind: { output: 'apply' }` ships stylesheets whose rules
+hold `@apply` statements, for its consumers' Tailwind build. The preview's
+own build runs no Tailwind, so it shows such a kit in two ways:
+
+- The html pane has no build at all, so its source carries the utilities as
+  classes, as `output: 'classes'` writes them, and the Tailwind theme above
+  styles them. A kit with `unconvertible: 'apply'` shows the utilities it
+  does not convert the same way.
+- The other targets' panes load the built components, whose stylesheets
+  reach the browser with their statements unresolved: the preview's build
+  takes no plugin from the kit, so Tailwind cannot run inside it. `check`,
+  `dev` and `build` say so in a warning. Compile the stylesheets into the
+  theme: import one scripted target's built stylesheets from the entry
+  stylesheet, after its theme, and Tailwind resolves the statements under
+  the components' own classes, which every target shares.
+
+  ```css
+  @import "tailwindcss";
+  @import "../dist/react/Button.css";
+  @import "../dist/react/Card.css";
+  ```
+
 ## A kit whose stylesheets are not linked
 
 A kit built with `stylesheetLink: 'none'` emits each component's stylesheet

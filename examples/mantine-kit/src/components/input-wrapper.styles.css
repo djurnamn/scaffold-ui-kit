@@ -1,0 +1,27 @@
+.mk-input-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--input-font-size);
+}
+
+.mk-input-wrapper__label {
+  font-weight: 500;
+}
+
+.mk-input-wrapper__required {
+  color: var(--mk-color-error);
+  margin-inline-start: 0.25rem;
+}
+
+.mk-input-wrapper__description {
+  margin: 0;
+  color: var(--mk-color-dimmed);
+  font-size: 0.875em;
+}
+
+.mk-input-wrapper__error {
+  margin: 0;
+  color: var(--mk-color-error);
+  font-size: 0.875em;
+}

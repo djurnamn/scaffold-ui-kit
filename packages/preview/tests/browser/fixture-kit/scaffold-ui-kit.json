@@ -1,11 +1,6 @@
 {
   "name": "fixture-kit",
-  "targets": [
-    "react",
-    "vue",
-    "svelte",
-    "html"
-  ],
+  "targets": ["react", "vue", "svelte", "html"],
   "styling": [],
   "preview": {
     "shell": "@scaffold-ui-kit/preview/shells/charcell",
@@ -109,9 +104,7 @@
       }
     ],
     "viewsModule": "preview/views.tsx",
-    "htmlStylesheets": [
-      "preview/html.css"
-    ],
+    "htmlStylesheets": ["preview/html.css"],
     "port": 6210
   }
 }

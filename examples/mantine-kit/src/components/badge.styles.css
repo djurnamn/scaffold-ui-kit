@@ -1,0 +1,55 @@
+.mk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding-inline: 0.75em;
+  height: 1.6em;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-radius: var(--badge-radius);
+  border: 1px solid transparent;
+  background: var(--badge-color);
+  color: var(--mk-color-white);
+}
+
+.mk-badge--xs {
+  font-size: 0.5625rem;
+}
+
+.mk-badge--sm {
+  font-size: 0.625rem;
+}
+
+.mk-badge--lg {
+  font-size: 0.875rem;
+}
+
+.mk-badge--xl {
+  font-size: 1rem;
+}
+
+.mk-badge--light {
+  background: var(--badge-light);
+  color: var(--badge-color);
+}
+
+.mk-badge--outline {
+  background: transparent;
+  border-color: var(--badge-color);
+  color: var(--badge-color);
+}
+
+.mk-badge--dot {
+  background: transparent;
+  border-color: var(--mk-color-default-border);
+  color: var(--mk-color-text);
+}
+
+.mk-badge__dot {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--badge-color);
+}

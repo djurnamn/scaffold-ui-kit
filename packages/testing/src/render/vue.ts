@@ -4,13 +4,13 @@ import {
   hostPropsWithoutChildren,
   type HostComponent,
   type RenderOptions,
-} from './host.js';
+} from "./host.js";
 import {
   SLOT_FILL_CLASS,
   partitionProps,
   scopedFillAttributes,
   type RenderProps,
-} from './slots.js';
+} from "./slots.js";
 
 type VueSlot = (scope?: RenderProps) => unknown;
 
@@ -26,13 +26,13 @@ interface VueRuntime {
 interface VueServer {
   renderToString(
     application: VueApplication,
-    context: { teleports?: Record<string, string> }
+    context: { teleports?: Record<string, string> },
   ): Promise<string>;
 }
 
 /** Vue names the default slot `default`; the other targets call it `children`. */
 function vueSlotName(name: string): string {
-  return name === 'children' ? 'default' : name;
+  return name === "children" ? "default" : name;
 }
 
 /**
@@ -56,18 +56,18 @@ function vueSlotName(name: string): string {
 export async function renderVue(
   component: unknown,
   props: RenderProps = {},
-  { host }: RenderOptions<HostComponent> = {}
+  { host }: RenderOptions<HostComponent> = {},
 ): Promise<string> {
-  const { createSSRApp, h } = (await import('vue')) as unknown as VueRuntime;
+  const { createSSRApp, h } = (await import("vue")) as unknown as VueRuntime;
   const { renderToString } = (await import(
-    'vue/server-renderer'
+    "vue/server-renderer"
   )) as unknown as VueServer;
   const own = vueProps(props, h);
   const part = () =>
     h(
       component,
       own.plain,
-      Object.keys(own.slots).length > 0 ? own.slots : undefined
+      Object.keys(own.slots).length > 0 ? own.slots : undefined,
     );
   const hosted = vueProps(hostPropsWithoutChildren(host), h);
   const application = createSSRApp({
@@ -86,30 +86,30 @@ export async function renderVue(
     Object.keys(teleports)
       .sort()
       .map((target) => teleports[target])
-      .join('')
+      .join("")
   );
 }
 
 /** Props split into Vue's plain props and its slots, each fill a slot. */
 function vueProps(
   props: RenderProps,
-  createVirtualNode: VueRuntime['h']
+  createVirtualNode: VueRuntime["h"],
 ): { plain: RenderProps; slots: Record<string, VueSlot> } {
   const { plain, slots, scopedSlots } = partitionProps(props);
   const vueSlots: Record<string, VueSlot> = {};
   for (const [name, fill] of Object.entries(slots)) {
     vueSlots[vueSlotName(name)] = () =>
-      createVirtualNode('em', { class: SLOT_FILL_CLASS }, fill.slotFillText);
+      createVirtualNode("em", { class: SLOT_FILL_CLASS }, fill.slotFillText);
   }
   for (const [name, fill] of Object.entries(scopedSlots)) {
     vueSlots[vueSlotName(name)] = (scope?: RenderProps) =>
       createVirtualNode(
-        'button',
+        "button",
         {
           ...scopedFillAttributes(fill, scope),
           class: SLOT_FILL_CLASS,
         },
-        fill.scopedSlotText
+        fill.scopedSlotText,
       );
   }
   return { plain, slots: vueSlots };

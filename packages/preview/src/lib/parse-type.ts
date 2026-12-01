@@ -2,12 +2,12 @@
 // carries into a structured kind the propType mapper can switch on.
 
 export type ParsedType =
-  | { kind: 'boolean' }
-  | { kind: 'number' }
-  | { kind: 'string' }
-  | { kind: 'stringOrNumber' }
+  | { kind: "boolean" }
+  | { kind: "number" }
+  | { kind: "string" }
+  | { kind: "stringOrNumber" }
   | {
-      kind: 'enum';
+      kind: "enum";
       /** The literals the select offers. */
       options: (string | boolean)[];
       /** Whether the type also takes any string (`string & {}` among its
@@ -18,7 +18,7 @@ export type ParsedType =
        *  beside the literals. */
       structural?: boolean;
     }
-  | { kind: 'complex'; raw: string };
+  | { kind: "complex"; raw: string };
 
 /**
  * Splits a type's text on its top-level `|`, leaving a `|` inside brackets,
@@ -31,19 +31,19 @@ export function unionMembers(type: string): string[] {
   const members: string[] = [];
   let depth = 0;
   let quote: string | undefined;
-  let current = '';
+  let current = "";
   for (const character of type) {
     if (quote) {
       if (character === quote) quote = undefined;
-    } else if (character === "'" || character === '"' || character === '`') {
+    } else if (character === "'" || character === '"' || character === "`") {
       quote = character;
-    } else if ('([{<'.includes(character)) {
+    } else if ("([{<".includes(character)) {
       depth += 1;
-    } else if (')]}>'.includes(character)) {
+    } else if (")]}>".includes(character)) {
       depth -= 1;
-    } else if (character === '|' && depth === 0) {
+    } else if (character === "|" && depth === 0) {
       members.push(current.trim());
-      current = '';
+      current = "";
       continue;
     }
     current += character;
@@ -64,10 +64,10 @@ function isOpenString(member: string): boolean {
  *  array or tuple, or a read-only array (a responsive value's breakpoint form). */
 function isStructural(member: string): boolean {
   return (
-    member.startsWith('{') ||
-    member.startsWith('[') ||
-    member.endsWith('[]') ||
-    member.startsWith('readonly ') ||
+    member.startsWith("{") ||
+    member.startsWith("[") ||
+    member.endsWith("[]") ||
+    member.startsWith("readonly ") ||
     /^(Readonly)?Array</.test(member)
   );
 }
@@ -76,20 +76,20 @@ export function parseType(type: string): ParsedType {
   // An optional union (`'a' | 'b' | undefined`, `string | null`) is controlled as
   // its non-nullish members: the control's unset state already covers the rest.
   const parts = unionMembers(type).filter(
-    (part) => part !== 'undefined' && part !== 'null'
+    (part) => part !== "undefined" && part !== "null",
   );
-  const t = parts.join(' | ');
-  if (t === 'boolean' || t === 'true | false' || t === 'false | true')
-    return { kind: 'boolean' };
-  if (t === 'number') return { kind: 'number' };
-  if (t === 'string') return { kind: 'string' };
+  const t = parts.join(" | ");
+  if (t === "boolean" || t === "true | false" || t === "false | true")
+    return { kind: "boolean" };
+  if (t === "number") return { kind: "number" };
+  if (t === "string") return { kind: "string" };
 
   // `string | number` (primitives only, any order)
   if (
     parts.length > 1 &&
-    parts.every((part) => part === 'string' || part === 'number')
+    parts.every((part) => part === "string" || part === "number")
   ) {
-    return { kind: 'stringOrNumber' };
+    return { kind: "stringOrNumber" };
   }
 
   // A union of string literals (either quote style, as a driver's source may
@@ -103,11 +103,11 @@ export function parseType(type: string): ParsedType {
     literals.length > 0 &&
     parts.every(
       (part) =>
-        STRING_LITERAL.test(part) || isOpenString(part) || isStructural(part)
+        STRING_LITERAL.test(part) || isOpenString(part) || isStructural(part),
     )
   ) {
     return {
-      kind: 'enum',
+      kind: "enum",
       options: literals.map((part) => part.slice(1, -1)),
       ...(parts.some(isOpenString) ? { open: true } : {}),
       ...(parts.some(isStructural) ? { structural: true } : {}),
@@ -117,7 +117,7 @@ export function parseType(type: string): ParsedType {
   // A finite union of string literals and booleans, e.g. boolean |
   // 'indeterminate', is a select of each: true, false, then the literals.
   const booleans: string[] = parts.filter(
-    (part) => part === 'boolean' || part === 'true' || part === 'false'
+    (part) => part === "boolean" || part === "true" || part === "false",
   );
   if (
     literals.length > 0 &&
@@ -126,11 +126,11 @@ export function parseType(type: string): ParsedType {
   ) {
     const values = new Set<boolean>(
       booleans.flatMap((part) =>
-        part === 'boolean' ? [true, false] : [part === 'true']
-      )
+        part === "boolean" ? [true, false] : [part === "true"],
+      ),
     );
     return {
-      kind: 'enum',
+      kind: "enum",
       options: [
         ...[true, false].filter((value) => values.has(value)),
         ...literals.map((part) => part.slice(1, -1)),
@@ -139,5 +139,5 @@ export function parseType(type: string): ParsedType {
   }
 
   // Record<...>, SomeInterface[], SelectOption[], opaque bags, etc.
-  return { kind: 'complex', raw: t };
+  return { kind: "complex", raw: t };
 }
