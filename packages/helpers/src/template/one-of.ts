@@ -9,6 +9,24 @@ export interface OneOfCases {
 }
 
 /**
+ * A modifier's name: letters, digits, hyphens and underscores, not starting
+ * with a hyphen or an underscore.
+ */
+const MODIFIER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/**
+ * A member written as a BEM suffix (`--dense`), a key-value modifier
+ * (`--size_large`) among them.
+ */
+const SUFFIX_MEMBER = /^--[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** An element of the block written as a BEM suffix, with an optional modifier. */
+const SUFFIX_ELEMENT =
+  /&__([A-Za-z0-9][A-Za-z0-9_-]*?)(?:--([A-Za-z0-9][A-Za-z0-9_-]*))?(?![A-Za-z0-9_-])/g;
+
+let suffixFormWarned = false;
+
+/**
  * Writes one rule per condition of an axis, so that no two rules overlap.
  *
  * An element's modifiers that set the same properties form an axis: an
@@ -18,30 +36,45 @@ export interface OneOfCases {
  * that beat it. Since the compiled rules never overlap, neither specificity
  * nor source order decides anything.
  *
- * A member is any selector suffix of the element: a modifier (`--dense`), a
- * pseudo-class (`:last-child`), an attribute (`[open]`). The keys are Sass:
- * `#{&}` writes the block's name into the guard, and each guard sits in
- * `:where()`, so every rule keeps its member's own specificity.
+ * A member is either:
+ *
+ * - a modifier, named bare (`dense`, `size_large`): letters, digits,
+ *   hyphens and underscores. It is written as the naming token
+ *   `&:--modifier(dense)`, which the build's naming convention turns into
+ *   the modifier's class.
+ * - a selector of the element itself: a pseudo-class (`:checked`,
+ *   `:has(:--part(description))`) or an attribute (`[hidden]`), appended to
+ *   `&` as written.
+ *
+ * Each guard sits in `:where()`, so every rule keeps its member's own
+ * specificity. The keys are plain nested CSS and need no Sass.
  *
  * A key inside a case that starts with `&` comes out as a key of its own,
  * joined to the case's selector, so `&` stays the block:
  *
- * - an element of the block (`&__title`) is reached as the member's child,
- *   `&--quiet > &__title`. A descendant join would also reach the same
- *   element of a copy of the block nested inside, which has its own members.
- *   An element further down states its path from the child,
- *   `'&__handle > &__grip'`.
+ * - an element of the block (`&__title`, or the token `:--part(title)`) is
+ *   reached as the member's child, `&:--modifier(quiet) > :--part(title)`. A
+ *   descendant join would also reach the same element of a copy of the
+ *   block nested inside, which has its own members. An element further down
+ *   states its path from the child, `'&__handle > &__grip'`.
  * - an element reached as a descendant takes a key that starts with `& `,
- *   `'& &__search'`, which comes out as `&--wide &__search`. It is for an
- *   element of this block that the block passes into a slot of a component
- *   it composes: the element is still the block's own, but a child path to
- *   it would spell out the composed component's markup. It never reaches an
- *   element of another block; style that component through its own props
- *   and modifiers.
+ *   `'& &__search'`, which comes out as `&:--modifier(wide) :--part(search)`.
+ *   It is for an element of this block that the block passes into a slot of
+ *   a component it composes: the element is still the block's own, but a
+ *   child path to it would spell out the composed component's markup. It
+ *   never reaches an element of another block; style that component through
+ *   its own props and modifiers.
  * - a pseudo-element or pseudo-class (`&::before`) is appended to the case's
  *   selector.
  * - a selector list (`&__a, &__b`) is joined one selector at a time; a comma
  *   inside parentheses is not a separator.
+ *
+ * An element key's `&__name--modifier` is written `:--part(name):--modifier(modifier)`.
+ *
+ * A member written as a BEM suffix (`'--dense'`, `'--size_large'`) is
+ * deprecated and will be removed in 3.0.0; pass `'dense'`. A call with such
+ * a member logs a warning once and writes Sass keys as BEM suffixes:
+ * `&--dense`, guarded by `#{&}--dense`, with element keys left as written.
  *
  * Use one call per axis per block.
  *
@@ -53,14 +86,15 @@ export interface OneOfCases {
  *
  * @example
  * ```ts
- * ...oneOf(['--boxed', '--dense'], {
+ * ...oneOf(['boxed', 'dense'], {
  *   none: { padding: '0' },
- *   '--boxed': { padding: '1rem 2rem' },
- *   '--dense': { padding: '0 1rem' },
+ *   boxed: { padding: '1rem 2rem' },
+ *   dense: { padding: '0 1rem', '&__title': { fontSize: '0.875rem' } },
  * })
- * // '&:where(:not(#{&}--boxed, #{&}--dense))': { padding: '0' }
- * // '&--boxed:where(:not(#{&}--dense))':        { padding: '1rem 2rem' }
- * // '&--dense':                                  { padding: '0 1rem' }
+ * // '&:where(:not(&:--modifier(boxed), &:--modifier(dense)))': { padding: '0' }
+ * // '&:--modifier(boxed):where(:not(&:--modifier(dense)))':      { padding: '1rem 2rem' }
+ * // '&:--modifier(dense)':                                        { padding: '0 1rem' }
+ * // '&:--modifier(dense) > :--part(title)':                       { fontSize: '0.875rem' }
  * ```
  */
 export function oneOf(
@@ -75,12 +109,34 @@ export function oneOf(
     }
   }
 
+  const suffixMember = axis.find((member) => SUFFIX_MEMBER.test(member));
+  const writeTokens = suffixMember === undefined;
+  if (suffixMember !== undefined && !suffixFormWarned) {
+    suffixFormWarned = true;
+    console.warn(
+      `oneOf: the member form '${suffixMember}' is deprecated and will be ` +
+        `removed in 3.0.0; pass '${suffixMember.slice(2)}'.`,
+    );
+  }
+
+  const memberSelector = (member: string, inGuard: boolean): string => {
+    if (MODIFIER_NAME.test(member)) return `&:--modifier(${member})`;
+    return inGuard && !writeTokens ? `#{&}${member}` : `&${member}`;
+  };
+  const guard = (stronger: readonly string[]): string =>
+    stronger.length > 0
+      ? `:where(:not(${stronger.map((member) => memberSelector(member, true)).join(", ")}))`
+      : "";
+  const caseSelector = (member: string): string =>
+    memberSelector(member, false);
+
   const rules: Record<string, StyleObject> = {};
   const place = (selector: string, style: StyleObject) => {
     const own: StyleObject = {};
     for (const [key, value] of Object.entries(style)) {
-      if (key.startsWith("&") && value !== null && typeof value === "object") {
-        rules[joinSelector(selector, key)] = value as StyleObject;
+      const nested = value !== null && typeof value === "object";
+      if (nested && (key.startsWith("&") || key.startsWith(":--part("))) {
+        rules[joinSelector(selector, key, writeTokens)] = value as StyleObject;
       } else {
         own[key] = value;
       }
@@ -91,30 +147,39 @@ export function oneOf(
   if (cases.none) place(`&${guard(axis)}`, cases.none);
   axis.forEach((member, index) => {
     const style = cases[member];
-    if (style) place(`&${member}${guard(axis.slice(index + 1))}`, style);
+    if (style) {
+      place(`${caseSelector(member)}${guard(axis.slice(index + 1))}`, style);
+    }
   });
   return rules;
-}
-
-/** The `:where(:not(...))` guard excluding every member that beats a case. */
-function guard(stronger: readonly string[]): string {
-  return stronger.length > 0
-    ? `:where(:not(${stronger.map((member) => `#{&}${member}`).join(", ")}))`
-    : "";
 }
 
 /**
  * A nested key joined to its case's selector: an element of the block as the
  * case's child, anything else appended. Each selector of a list is joined on
- * its own.
+ * its own. When writing tokens, an element's suffix becomes a part token.
  */
-function joinSelector(selector: string, key: string): string {
+function joinSelector(
+  selector: string,
+  key: string,
+  writeTokens: boolean,
+): string {
   return key
     .split(/,\s*(?![^(]*\))/)
-    .map((part) =>
-      part.startsWith("&__")
-        ? `${selector} > ${part}`
-        : `${selector}${part.slice(1)}`,
-    )
+    .map((part) => {
+      const isElement = part.startsWith("&__") || part.startsWith(":--part(");
+      const written = writeTokens ? partTokens(part) : part;
+      if (isElement) return `${selector} > ${written}`;
+      return `${selector}${written.slice(1)}`;
+    })
     .join(", ");
+}
+
+/** Writes each `&__name--modifier` of a selector as its naming tokens. */
+function partTokens(selector: string): string {
+  return selector.replace(
+    SUFFIX_ELEMENT,
+    (_match, part: string, modifier: string | undefined) =>
+      `:--part(${part})${modifier === undefined ? "" : `:--modifier(${modifier})`}`,
+  );
 }

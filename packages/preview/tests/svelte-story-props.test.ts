@@ -6,7 +6,7 @@
 // does under a parent that leaves the prop out; a prop the story gives still
 // reaches the component.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,6 +31,16 @@ const svelteRoot = dirname(
 const { flushSync, mount, unmount } = (await import(
   pathToFileURL(join(svelteRoot, "src/index-client.js")).href
 )) as typeof import("svelte");
+// A compiled component sets up Svelte's DOM operations through a side-effect
+// import that Node resolves to the server's no-op, so run the client's here.
+// Svelte releases without that module set it up in `mount`.
+const initializeOperations = join(
+  svelteRoot,
+  "src/internal/init-operations.js",
+);
+if (existsSync(initializeOperations)) {
+  await import(pathToFileURL(initializeOperations).href);
+}
 
 const temporaryDirectory = mkdtempSync(
   join(dirname(fileURLToPath(import.meta.url)), ".svelte-story-props-"),

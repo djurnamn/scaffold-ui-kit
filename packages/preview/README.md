@@ -54,9 +54,9 @@ made with `scaffold-ui-kit initialize` has all of this set up.
   the kit's build wrote for the html target, for the story's component, each
   component it composes and each one a template names in its
   `stylesheetDependencies`, ahead of the component naming it: the
-  `<style>` blocks of each page in `dist/html` where the kit's
-  `stylesheetPlacement` is `in-file`, or each component's stylesheet there
-  where it is `separate-file`, an SCSS one
+  `<style>` blocks of each page in `dist/html` where the html target's
+  placement is `in-file`, or each component's stylesheet there where it is
+  `separate-file`, an SCSS one
   compiled with the kit's own `sass` (a Less one is left out, with a
   warning: the html pane compiles no Less). The markup follows the templates as
   they are saved, the page reloading, and the styles follow the last

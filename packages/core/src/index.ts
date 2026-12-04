@@ -30,6 +30,9 @@ export {
   readConfigurationFile,
   resolveKitConfiguration,
   sharedModuleNames,
+  DEFAULT_STYLESHEET_PLACEMENTS,
+  stylesheetLinkOf,
+  stylesheetPlacementOf,
   stylingNames,
   targetNames,
   validateConfiguration,
@@ -44,6 +47,9 @@ export {
   type KitTailwindCompiler,
   type KitNamingConfiguration,
   type KitTailwindOptions,
+  type KitTarget,
+  type KitTargetConfiguration,
+  type KitTargetSettings,
   type ResolvedKitConfiguration,
   type SharedModule,
   type SharedModuleCopy,
@@ -61,6 +67,7 @@ export {
 export {
   buildExtensions,
   loadKitTailwindCompiler,
+  tailwindThemeShared,
   type LoadedExtensionOptions,
 } from "./extensions";
 export {

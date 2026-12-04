@@ -103,6 +103,23 @@ export function ownershipOf(kit, target, own) {
 }
 
 /**
+ * How the kit's build linked a target's components to their stylesheets:
+ * the manifest's `stylesheetLink` on a target whose stylesheets sit beside
+ * its components, and `'component'` on one that keeps them in its own
+ * files, which the build links as under `'component'`.
+ *
+ * @param {Record<string, any>} manifest - The kit manifest.
+ * @param {string} target - The target.
+ * @returns {string} The stylesheet link the target was built with.
+ */
+export function builtStylesheetLink(manifest, target) {
+  const placement =
+    manifest.targetStylesheetPlacements?.[target] ??
+    manifest.stylesheetPlacement;
+  return placement === "separate-file" ? manifest.stylesheetLink : "component";
+}
+
+/**
  * Plans a run.
  *
  * @param {object} options
@@ -537,7 +554,10 @@ export function planCopies(options) {
         make: (context) => context.reExportContent(context, name, files),
       });
       // The package's component links its own stylesheet, so both load.
-      if (isRequested && kit.manifest.stylesheetLink === "component") {
+      if (
+        isRequested &&
+        builtStylesheetLink(kit.manifest, target) === "component"
+      ) {
         const layer = kit.manifest.stylingLayer;
         notes.push(
           `${name}: the module re-exports the package's ${name}, which loads ${kit.name}'s stylesheet for it too, beside your copy${layer?.owned !== undefined ? `; your copy's rules win, in the ${layer.owned} layer` : "; where the two set the same property, the one loaded last wins"}.`,
@@ -1001,7 +1021,7 @@ function createContext({
         : unlinkPrecedingStylesheets(
             kit.read(source),
             extension,
-            kit.manifest.stylesheetLink === "component"
+            builtStylesheetLink(kit.manifest, target) === "component"
               ? preceding.map((entry) => builtLinkOf(source, entry.path))
               : [],
             builtLink,

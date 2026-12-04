@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -11,6 +12,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildCommand, diagnoseKit } from "../src/commands/build";
+import { kitExportsOf } from "../src/kit-exports";
 import { scaffoldKit } from "../src/scaffold";
 
 // Kits are scaffolded inside the package directory (not the OS tmpdir) so
@@ -358,6 +360,52 @@ describe("building a kit delivered in several stylings", () => {
     expect(left()).toEqual([]);
   });
 
+  it("writes the theme's variables as their utilities only in the styling that shares the theme", async () => {
+    write(
+      inKit("src", "styles", "theme.css"),
+      "@theme { --color-primary: #123456; }",
+    );
+    write(
+      inKit("src", "components", "alpha.ts"),
+      `export default {
+  type: 'component',
+  name: 'Alpha',
+  children: [
+    {
+      type: 'element',
+      tag: 'div',
+      attributes: { style: { backgroundColor: 'var(--color-primary)', color: 'var(--color-zinc-900)' } },
+      children: [{ type: 'slot' }],
+    },
+  ],
+};
+`,
+    );
+    const utility = {
+      styling: ["tailwind"],
+      tailwind: {
+        convertStyles: true,
+        compiler: { theme: "src/styles/theme.css" },
+      },
+    };
+    configure({
+      targets: ["html"],
+      stylings: {
+        shared: { ...utility, shared: [{ source: "src/styles" }] },
+        unshared: utility,
+      },
+    });
+    await buildCommand(kitDirectory);
+    expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    const alpha = (styling: string): string =>
+      readFileSync(inKit("dist", styling, "html", "Alpha.html"), "utf8");
+    expect(alpha("shared")).toContain('class="bg-primary text-zinc-900"');
+    expect(alpha("unshared")).toContain(
+      'class="bg-[var(--color-primary)] text-zinc-900"',
+    );
+  });
+
   it("leaves an excluded component out of one styling, and says so", async () => {
     write(
       inKit("src", "drivers", "react", "Gamma.tsx"),
@@ -505,6 +553,57 @@ describe("building a kit delivered in several stylings", () => {
       },
     });
     expect((await diagnoseKit(kitDirectory)).errors).toEqual([]);
+  });
+
+  it("places a target by its entry in every styling, ahead of each styling's key", async () => {
+    configure({
+      targets: [
+        { target: "react", stylesheetPlacement: "separate-file" },
+        "vue",
+      ],
+      stylesheetPlacement: "in-file",
+      stylings: {
+        semantic: {
+          styling: ["bem", "tailwind"],
+          tailwind: { output: "styles" },
+        },
+        utility: {
+          styling: ["bem", "tailwind"],
+          tailwind: { output: "styles" },
+          stylesheetPlacement: "inline",
+        },
+      },
+    });
+    await buildCommand(kitDirectory);
+    expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    expect(existsSync(inKit("dist", "semantic", "react", "Alpha.css"))).toBe(
+      true,
+    );
+    expect(existsSync(inKit("dist", "semantic", "vue", "Alpha.css"))).toBe(
+      false,
+    );
+    expect(
+      readFileSync(inKit("dist", "semantic", "vue", "Alpha.vue"), "utf8"),
+    ).toContain("<style");
+    // The target's entry places react in the other styling too, ahead of
+    // the styling's own key, which places vue.
+    expect(existsSync(inKit("dist", "utility", "react", "Alpha.css"))).toBe(
+      true,
+    );
+    expect(existsSync(inKit("dist", "utility", "vue", "Alpha.css"))).toBe(
+      false,
+    );
+    const manifest = readJson(inKit("dist", "scaffold-ui-kit-manifest.json"));
+    expect(manifest.targets).toEqual(["react", "vue"]);
+    expect(manifest.targetStylesheetPlacements).toEqual({
+      react: "separate-file",
+      vue: "in-file",
+    });
+    expect(manifest.stylings.utility.targetStylesheetPlacements).toEqual({
+      react: "separate-file",
+      vue: "inline",
+    });
   });
 
   it("builds one styling as CSS Modules beside one with global classes", async () => {
@@ -826,4 +925,361 @@ describe("building a kit delivered in several stylings", () => {
     expect(errors.every((line) => line.startsWith("semantic: "))).toBe(true);
     expect(errors[0]).toContain("src/components/beta.ts");
   });
+});
+
+describe("the exports a kit is missing", () => {
+  // A kit scaffolded for react and vue in BEM, with the example components
+  // and their stylesheets, then configured anew by each test.
+  const threeStylings = {
+    utility: { styling: ["tailwind"] },
+    bem: { styling: ["bem"] },
+    suit: { styling: ["suit"] },
+  };
+  let scaffoldedConfiguration: Record<string, unknown>;
+  let scaffoldedExports: Record<string, string>;
+  const packagePath = (): string => inKit("package.json");
+  const readExports = (): Record<string, unknown> =>
+    readJson(packagePath()).exports;
+  const writeExports = (exports: Record<string, unknown>): void =>
+    writeFileSync(
+      packagePath(),
+      JSON.stringify({ ...readJson(packagePath()), exports }, null, 2),
+    );
+  const reconfigure = (configuration: Record<string, unknown>): void => {
+    const { styling: _styling, ...rest } = scaffoldedConfiguration;
+    write(
+      inKit("scaffold-ui-kit.json"),
+      JSON.stringify({ ...rest, ...configuration }),
+    );
+  };
+  const gapErrors = (): string[] =>
+    errorLines.filter((line) => line.includes("no export reaches"));
+  /** The entries of the printed block, as pasting them reads them. */
+  const printedBlock = (): Record<string, string> => {
+    const blocks = errorLines.filter((line) =>
+      /add these \d+ entries to "exports"/.test(line),
+    );
+    expect(blocks).toHaveLength(1);
+    const entries = blocks[0]
+      .split("\n")
+      .filter((line) => line.startsWith('  "'));
+    return JSON.parse(`{\n${entries.join("\n")}\n}`);
+  };
+  /** Whether an exports target names a file the kit holds, or a pattern one matches. */
+  const leadsToFile = (target: string): boolean => {
+    const [prefix, suffix] = target.replace(/^\.\//, "").split("*");
+    if (suffix === undefined) return existsSync(inKit(prefix));
+    const directory = inKit(dirname(`${prefix}x`));
+    return (
+      existsSync(directory) &&
+      readdirSync(directory, { recursive: true }).some((name) => {
+        const path = `${dirname(`${prefix}x`)}/${String(name)}`;
+        return path.startsWith(prefix) && path.endsWith(suffix);
+      })
+    );
+  };
+  /** Builds, pastes the printed block into exports, and builds again. */
+  const pasteAndRebuild = async (): Promise<Record<string, string>> => {
+    const block = printedBlock();
+    for (const [key, target] of Object.entries(block)) {
+      expect(leadsToFile(target), `${key}: ${target}`).toBe(true);
+    }
+    writeExports({ ...readExports(), ...block });
+    errorLines = [];
+    process.exitCode = undefined;
+    await buildCommand(kitDirectory);
+    expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    return block;
+  };
+
+  beforeEach(() => {
+    rmSync(kitDirectory, { recursive: true, force: true });
+    scaffoldKit({
+      projectName: "styled-kit",
+      parentDirectory,
+      targets: ["react", "vue"],
+      styling: ["bem"],
+      includeExamples: true,
+      includePreview: false,
+      configurationFile: "scaffold-ui-kit.json",
+    });
+    scaffoldedConfiguration = readJson(inKit("scaffold-ui-kit.json"));
+    expect(scaffoldedConfiguration.stylesheetLink).toBe("both");
+    expect(scaffoldedConfiguration.add).toEqual({ ownership: "partial" });
+    // Every target places its stylesheets beside its components, so each
+    // gets the scaffolder's full set: linked, unlinked and stylesheets.
+    scaffoldedConfiguration = {
+      ...scaffoldedConfiguration,
+      stylesheetPlacement: "separate-file",
+    };
+    reconfigure({ styling: ["bem"] });
+    scaffoldedExports = kitExportsOf({
+      targets: ["react", "vue"],
+      linksBoth: true,
+      stylesheets: true,
+    });
+    writeExports(scaffoldedExports);
+    expect(Object.keys(scaffoldedExports)).toHaveLength(10);
+  });
+
+  it("prints no linked, unlinked or stylesheet entry for a target that keeps its styles in its files", async () => {
+    // As initialize leaves it: vue in its style blocks, react beside.
+    const { stylesheetPlacement: _placement, ...configuration } =
+      scaffoldedConfiguration;
+    scaffoldedConfiguration = configuration;
+    reconfigure({ styling: ["bem"] });
+    writeExports({ "./react": scaffoldedExports["./react"] });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(gapErrors()).toHaveLength(1);
+    expect(printedBlock()).toEqual({
+      "./react/unlinked": "./dist/react/unlinked/index.ts",
+      "./react/unlinked/*": "./dist/react/*.tsx",
+      "./react/*": "./dist/react/linked/*.ts",
+      "./react/*.css": "./dist/react/*.css",
+      "./vue": "./dist/vue/index.ts",
+      "./vue/*": "./dist/vue/*",
+    });
+    await pasteAndRebuild();
+  });
+
+  it("prints every missing entry of every styling as one block, which makes the build pass once pasted", async () => {
+    reconfigure({ stylings: threeStylings });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    // One error for the gaps, where each styling and target had its own.
+    expect(gapErrors()).toHaveLength(1);
+    expect(gapErrors()[0]).toMatch(
+      /^package\.json: error: no export reaches \d+ pieces, such as dist\/utility\/react\/Button\.tsx, .*; add these 30 entries to "exports":\n/,
+    );
+    expect(
+      errorLines.filter((line) => line.includes("builds only for full")),
+    ).toHaveLength(1);
+    // The scaffolder's ten entries, under each styling's name.
+    const expected = Object.fromEntries(
+      ["utility", "bem", "suit"].flatMap((styling) =>
+        Object.entries(scaffoldedExports).map(([key, target]) => [
+          key.replace(/^\.\//, `./${styling}/`),
+          target.replace(/^\.\/dist\//, `./dist/${styling}/`),
+        ]),
+      ),
+    );
+    expect(printedBlock()).toEqual(expected);
+    expect(existsSync(inKit("dist", "scaffold-ui-kit-manifest.json"))).toBe(
+      false,
+    );
+
+    await pasteAndRebuild();
+    expect(existsSync(inKit("dist", "scaffold-ui-kit-manifest.json"))).toBe(
+      true,
+    );
+  });
+
+  it("adds only what reaches the unreached pieces where an entry already works, and replaces only an entry that leads to no file", async () => {
+    reconfigure({ stylings: threeStylings });
+    const prefixed = (styling: string): Record<string, string> =>
+      Object.fromEntries(
+        Object.entries(scaffoldedExports).map(([key, target]) => [
+          key.replace(/^\.\//, `./${styling}/`),
+          target.replace(/^\.\/dist\//, `./dist/${styling}/`),
+        ]),
+      );
+    // The bem styling exported in full; suit's react components but not
+    // their stylesheets; utility's vue components under a key that leads
+    // to no file.
+    writeExports({
+      ...prefixed("bem"),
+      "./suit/react/unlinked/*": "./dist/suit/react/*.tsx",
+      "./utility/vue/unlinked/*": "./dist/utility/vue/missing/*",
+    });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(gapErrors()).toHaveLength(1);
+    expect(gapErrors()[0]).toContain(
+      'add these 16 entries to "exports", in place of its "./utility/vue/unlinked/*", which leads to no file:',
+    );
+    const block = printedBlock();
+    // Where nothing works, the scaffolder's set; where something does, only
+    // the suggestion for what it leaves unreached.
+    expect(block).toEqual({
+      ...Object.fromEntries(
+        Object.entries(prefixed("utility")).filter(([key]) =>
+          key.startsWith("./utility/react"),
+        ),
+      ),
+      ...Object.fromEntries(
+        Object.entries(prefixed("utility")).filter(([key]) =>
+          key.startsWith("./utility/vue"),
+        ),
+      ),
+      ...Object.fromEntries(
+        Object.entries(prefixed("suit")).filter(([key]) =>
+          key.startsWith("./suit/vue"),
+        ),
+      ),
+      "./suit/react/*.css": "./dist/suit/react/*.css",
+    });
+    await pasteAndRebuild();
+  });
+
+  it("names the stylings that failed before their exports were checked", async () => {
+    write(
+      inKit("src", "components", "broken.ts"),
+      `export default {
+  type: 'component',
+  name: 'Broken',
+  children: [
+    {
+      type: 'element',
+      tag: 'div',
+      extensions: { tailwind: { classes: ['not-a-utility'] } },
+    },
+  ],
+};
+`,
+    );
+    reconfigure({
+      stylings: {
+        ...threeStylings,
+        bem: {
+          styling: ["bem", "tailwind"],
+          tailwind: { output: "styles" },
+        },
+      },
+    });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    const block = errorLines.find((line) => line.includes("add these"));
+    expect(block).toBeDefined();
+    expect(block!.split("\n")[1]).toMatch(/^ {2}"/);
+    expect(
+      errorLines.some((line) =>
+        line.endsWith(
+          "note: the 'bem' styling failed to build before its exports were checked, so it is not covered here",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      Object.keys(printedBlock()).some((key) => key.startsWith("./bem/")),
+    ).toBe(false);
+  });
+
+  it("prints the block for a kit of one styling that lacks several entries", async () => {
+    writeExports({ "./react": scaffoldedExports["./react"] });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(gapErrors()).toHaveLength(1);
+    expect(printedBlock()).toEqual(
+      Object.fromEntries(
+        Object.entries(scaffoldedExports).filter(([key]) => key !== "./react"),
+      ),
+    );
+    await pasteAndRebuild();
+  });
+
+  it("keeps the working stylesheet entries of an scss kit, and exports the components beside them", async () => {
+    reconfigure({ styling: ["bem"], stylingLanguage: "scss" });
+    const stylesheets = {
+      "./react/*.css": "./dist/stylesheets/*.css",
+      "./vue/*.css": "./dist/stylesheets/*.css",
+    };
+    writeExports({ "./react": scaffoldedExports["./react"], ...stylesheets });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(gapErrors()).toHaveLength(1);
+    expect(printedBlock()).toEqual({
+      "./react/unlinked/*": "./dist/react/*.tsx",
+      "./vue/unlinked/*": "./dist/vue/*",
+    });
+    await pasteAndRebuild();
+    expect(readExports()).toMatchObject(stylesheets);
+  });
+
+  it("exports a compiled stylesheet directory by its own entry, keeping a working one", async () => {
+    reconfigure({
+      stylings: {
+        bem: { styling: ["bem"], compiledStylesheetDirectory: "dist/css-bem" },
+        suit: {
+          styling: ["suit"],
+          compiledStylesheetDirectory: "dist/css-suit",
+        },
+      },
+      stylingLanguage: "scss",
+    });
+    writeExports({ "./css-bem/*.css": "./dist/css-bem/*.css" });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    const block = printedBlock();
+    // No entry for a stylesheet beside the components, which has none.
+    expect(Object.keys(block).filter((key) => key.endsWith(".css"))).toEqual([
+      "./css-suit/*.css",
+    ]);
+    // The suit styling, which nothing reaches, gets the scaffolder's set;
+    // the bem styling, whose stylesheets are reached, only its components.
+    expect(Object.keys(block)).toEqual([
+      "./suit/react",
+      "./suit/react/unlinked",
+      "./suit/react/unlinked/*",
+      "./suit/react/*",
+      "./suit/vue",
+      "./suit/vue/unlinked",
+      "./suit/vue/unlinked/*",
+      "./suit/vue/*",
+      "./bem/react/unlinked/*",
+      "./bem/vue/unlinked/*",
+      "./css-suit/*.css",
+    ]);
+    await pasteAndRebuild();
+    expect(readExports()["./css-bem/*.css"]).toBe("./dist/css-bem/*.css");
+  });
+
+  it("keeps a conditional entry that works, and adds what it leaves unreached", async () => {
+    reconfigure({ styling: ["bem"] });
+    const conditional = {
+      types: "./dist/react/*.tsx",
+      default: "./dist/react/*.tsx",
+    };
+    writeExports({ "./react/unlinked/*": conditional });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    const block = printedBlock();
+    expect(block["./react/unlinked/*"]).toBeUndefined();
+    expect(block).toEqual({
+      "./react/*.css": "./dist/react/*.css",
+      ...Object.fromEntries(
+        Object.entries(scaffoldedExports).filter(([key]) =>
+          key.startsWith("./vue"),
+        ),
+      ),
+    });
+    await pasteAndRebuild();
+    expect(readExports()["./react/unlinked/*"]).toEqual(conditional);
+  });
+
+  for (const stylesheetLink of ["none", undefined] as const) {
+    it(`prints the scaffolder's entries for stylesheetLink ${stylesheetLink ?? "left out"} under stylings`, async () => {
+      const { stylesheetLink: _link, ...configuration } =
+        scaffoldedConfiguration;
+      scaffoldedConfiguration = configuration;
+      reconfigure({
+        stylings: { bem: threeStylings.bem, suit: threeStylings.suit },
+        ...(stylesheetLink === undefined ? {} : { stylesheetLink }),
+      });
+      writeExports({});
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBe(1);
+      const block = printedBlock();
+      expect(Object.keys(block)).toEqual(
+        ["bem", "suit"].flatMap((styling) =>
+          ["react", "vue"].flatMap((target) => [
+            `./${styling}/${target}`,
+            `./${styling}/${target}/*`,
+            `./${styling}/${target}/*.css`,
+          ]),
+        ),
+      );
+      await pasteAndRebuild();
+    });
+  }
 });

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 
 import {
   normalizeTemplate,
@@ -8,10 +8,7 @@ import {
 } from "@js-template-engine/core";
 import { lessSourceCompilers } from "@js-template-engine/extension-less";
 import { sassSourceCompilers } from "@js-template-engine/extension-sass";
-import {
-  attachStylesheet,
-  compileStylesheetSource,
-} from "@js-template-engine/stylesheet-loader";
+import { attachStylesheetSource } from "@js-template-engine/stylesheet-loader";
 import type { Extension, Template } from "@js-template-engine/types";
 
 import { stylingExtensionsOf, type LoadedExtensionOptions } from "./extensions";
@@ -69,6 +66,13 @@ export interface SiblingStylesheetOptions {
   /** Whether the kit wraps its components' rules in a cascade layer. */
   layered?: boolean;
   /**
+   * The language the kit writes its stylesheets in (`stylingLanguage`).
+   * Under `'scss'` an SCSS stylesheet is read as SCSS, so the SCSS the kit
+   * delivers keeps its includes, functions and `@use` lines; under any
+   * other it is compiled first.
+   */
+  stylesheetLanguage?: string;
+  /**
    * The styling the kit's stylesheets are written for (`stylesheetStyling`),
    * by name, with its styling extensions, when it is not the one being
    * built: each stylesheet is read in its classes and attached in the
@@ -80,6 +84,11 @@ export interface SiblingStylesheetOptions {
    * name for what a slot receives; read with `stylesheetStyling`.
    */
   otherComponents?: Readonly<Record<string, Template>>;
+  /**
+   * Called with each warning about the stylesheet, such as one in Sass's
+   * indented syntax compiled first under `'scss'`.
+   */
+  onWarning?: (message: string) => void;
 }
 
 /**
@@ -114,24 +123,31 @@ export async function attachSiblingStylesheet(
   if (stylesheetPath === undefined) {
     return template;
   }
-  const stylesheet = await compileStylesheetSource(stylesheetPath, {
-    loadPaths: options.loadPaths,
-    compilers: {
-      ...sassSourceCompilers({ importers: options.sassImporters }),
-      ...lessSourceCompilers(),
+  // Named relative to where the build runs, as its errors name the file.
+  return attachStylesheetSource(
+    template,
+    relative(process.cwd(), stylesheetPath),
+    {
+      extensions: options.extensions,
+      componentName: componentNameFromFilePath(templatePath),
+      layered: options.layered,
+      stylesheetLanguage: options.stylesheetLanguage,
+      ...(options.onWarning === undefined
+        ? {}
+        : { onWarning: options.onWarning }),
+      loadPaths: options.loadPaths,
+      compilers: {
+        ...sassSourceCompilers({ importers: options.sassImporters }),
+        ...lessSourceCompilers(),
+      },
+      ...(options.stylesheetStyling === undefined
+        ? {}
+        : {
+            writtenFor: options.stylesheetStyling.extensions,
+            otherComponents: options.otherComponents,
+          }),
     },
-  });
-  return attachStylesheet(template, stylesheet, {
-    extensions: options.extensions,
-    componentName: componentNameFromFilePath(templatePath),
-    layered: options.layered,
-    ...(options.stylesheetStyling === undefined
-      ? {}
-      : {
-          writtenFor: options.stylesheetStyling.extensions,
-          otherComponents: options.otherComponents,
-        }),
-  });
+  );
 }
 
 /**

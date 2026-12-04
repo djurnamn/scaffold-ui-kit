@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
+
 import {
   sortExtensionsByKind,
   type StylingExtension,
@@ -22,7 +25,11 @@ import type {
   StylesheetWriter,
 } from "@js-template-engine/types";
 
-import type { KitConfiguration, TargetName } from "./configuration";
+import {
+  normalizedSource,
+  type KitConfiguration,
+  type TargetName,
+} from "./configuration";
 
 /**
  * The key maps of the first-party naming conventions, given to each of
@@ -85,6 +92,7 @@ const EXTENSION_FACTORIES: Readonly<
               compiler: loaded.tailwindCompiler,
               plainComposition,
               classSource,
+              themeShared: loaded.tailwindThemeShared === true,
             }),
       });
     },
@@ -127,10 +135,131 @@ export function everyTargetExtension(): Extension[] {
   return [react(), vue(), svelte()];
 }
 
+/** The parts of a shared module {@link tailwindThemeShared} reads. */
+interface SharedModuleSource {
+  source?: unknown;
+  copy?: unknown;
+  exclude?: unknown;
+}
+
+/**
+ * Whether a kit-relative file is copied whole by one of the shared modules:
+ * one whose `source` is the file, or a directory holding it that does not
+ * exclude it, either copying every file (`copy: 'all'`, the default).
+ */
+function copiedByShared(
+  file: string,
+  sharedModules: readonly SharedModuleSource[],
+): boolean {
+  return sharedModules.some((sharedModule) => {
+    if (
+      typeof sharedModule.source !== "string" ||
+      sharedModule.copy === "reached"
+    ) {
+      return false;
+    }
+    const source = normalizedSource(sharedModule.source);
+    if (source === file) {
+      return true;
+    }
+    if (!file.startsWith(`${source}/`)) {
+      return false;
+    }
+    const inside = file.slice(source.length + 1);
+    return !(
+      Array.isArray(sharedModule.exclude) &&
+      sharedModule.exclude.some(
+        (excluded) =>
+          typeof excluded === "string" &&
+          (normalizedSource(excluded) === inside ||
+            inside.startsWith(`${normalizedSource(excluded)}/`)),
+      )
+    );
+  });
+}
+
+/**
+ * The kit-relative stylesheets a theme stylesheet is made of: itself and
+ * every local stylesheet it reaches through `@import`, a file beside the
+ * importing one, as the Tailwind compiler resolves it. An import that
+ * resolves to no such file names an installed package and is left out; one
+ * outside the kit root is returned as it lies, outside every shared module.
+ */
+function themeStylesheets(kitDirectory: string, theme: string): string[] {
+  const found: string[] = [];
+  const visit = (file: string): void => {
+    if (found.includes(file)) {
+      return;
+    }
+    found.push(file);
+    let css: string;
+    try {
+      css = readFileSync(join(kitDirectory, file), "utf8");
+    } catch {
+      return;
+    }
+    const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [, inUrl, quoted] of withoutComments.matchAll(
+      /@import\s+(?:url\(\s*["']?([^"')\s]+)["']?\s*\)|["']([^"']+)["'])/g,
+    )) {
+      const imported = inUrl ?? quoted ?? "";
+      const local = normalizedSource(
+        posix.join(posix.dirname(file), imported.replace(/\\/g, "/")),
+      );
+      if (existsSync(join(kitDirectory, local))) {
+        visit(local);
+      }
+    }
+  };
+  visit(normalizedSource(theme));
+  return found;
+}
+
+/**
+ * Whether the theme stylesheet a kit's `tailwind.compiler` names is shared
+ * with the consumer, so the consumer's Tailwind build can load it: the
+ * theme and every local stylesheet it imports each lie in a shared module
+ * of the styling that `add` copies whole (`copy: 'all'`, the default), as
+ * the module that is the file or a directory holding it that does not
+ * exclude it. Only then does `convertStyles` write a variable of that
+ * theme as its token's utility.
+ *
+ * @param compiler - The kit configuration's `tailwind.compiler`.
+ * @param sharedModules - The styling's shared modules (`add.shared`, or a
+ *   styling's own `shared`, with the base stylesheet registered).
+ * @param kitDirectory - The kit root the theme and its imports are read
+ *   from.
+ * @returns Whether the theme is shared.
+ * @example
+ * tailwindThemeShared({ theme: 'src/styles/theme.css' }, [{ source: 'src/styles' }], kitDirectory); // true
+ */
+export function tailwindThemeShared(
+  compiler: unknown,
+  sharedModules: readonly SharedModuleSource[] | undefined,
+  kitDirectory: string,
+): boolean {
+  const theme =
+    typeof compiler === "object" && compiler !== null
+      ? (compiler as { theme?: unknown }).theme
+      : undefined;
+  if (typeof theme !== "string") {
+    return false;
+  }
+  return themeStylesheets(kitDirectory, theme).every((file) =>
+    copiedByShared(file, sharedModules ?? []),
+  );
+}
+
 /** What a build loads once and hands to every `process()` call. */
 export interface LoadedExtensionOptions {
   /** The compiler `tailwind.compiler` asks for, loaded for the kit. */
   tailwindCompiler?: TailwindCompiler;
+  /**
+   * Whether the compiler's theme stylesheet is a shared module of the
+   * styling ({@link tailwindThemeShared}), so `convertStyles` writes its
+   * variables as their tokens' utilities.
+   */
+  tailwindThemeShared?: boolean;
   /**
    * The load paths and importers the kit's Sass resolves against, absolute;
    * none when left out.
@@ -143,7 +272,8 @@ export interface LoadedExtensionOptions {
  * `tailwindcss` installed in the kit, with the configured theme stylesheet,
  * `darkSelector` and `preflightReset`. A kit that does not apply Tailwind
  * or leaves `tailwind.compiler` out or false loads none, and so does one
- * that does not convert its utilities to styles, unless `classSource` asks
+ * that does not convert its utilities to styles, unless `convertStyles`
+ * writes the theme's variables as their utilities or `classSource` asks
  * the compiler which classes are utilities.
  *
  * @param kitDirectory - The kit root, which the theme path and the
@@ -168,6 +298,7 @@ export async function loadKitTailwindCompiler(
     !configuration.styling.includes("tailwind") ||
     options === undefined ||
     (options.output !== "styles" &&
+      options.convertStyles !== true &&
       (options.classSource === undefined || options.classSource === false)) ||
     requested === undefined ||
     requested === false

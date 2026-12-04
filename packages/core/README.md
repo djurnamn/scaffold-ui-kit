@@ -73,11 +73,14 @@ scripted target (`react`, `vue` and `svelte`, the targets that build
 components, where `html` builds reference markup) its barrel (`./vue`), through which the preview and package
 consumers import the built components, and each of its component files, so a
 consumer who copies only part of a component imports the rest from the kit.
-Unless the kit is styled with Tailwind classes, `initialize` also sets
-`stylesheetPlacement: 'separate-file'` and `stylesheetLink: 'both'`,
-exports each target's unlinked components and its stylesheets, and lists the
-stylesheets in `sideEffects` so a bundler keeps only those of the components
-a consumer imports. A linked component imports its own stylesheet and an
+`initialize` writes no `stylesheetPlacement`, so each target places its
+stylesheets by its convention: React and html in a stylesheet beside each
+component or page, Vue and Svelte in the component's own style block.
+Unless the kit is styled with Tailwind classes, it also sets
+`stylesheetLink: 'both'`, which applies to the targets whose stylesheets sit
+beside their components: it exports each such target's unlinked components
+and its stylesheets, and lists the stylesheets in `sideEffects` so a bundler
+keeps only those of the components a consumer imports. A linked component imports its own stylesheet and an
 unlinked one leaves loading it to the consumer (see
 [Linked and unlinked components](#linked-and-unlinked-components)).
 
@@ -127,23 +130,31 @@ framework yet.
 1. Add the target to `targets` in the kit configuration.
 2. Add its `exports` entries to `package.json`; `initialize` writes these
    only for the targets chosen then. For a scripted target that is the barrel
-   and its component files:
+   and its component files. A target that keeps its styles in its
+   components' own files, as Vue and Svelte do by default, needs no more:
 
    ```json
    "./vue": "./dist/vue/index.ts",
-   "./vue/unlinked": "./dist/vue/unlinked/index.ts",
-   "./vue/unlinked/*": "./dist/vue/*",
-   "./vue/*": "./dist/vue/linked/*.ts",
-   "./vue/*.css": "./dist/vue/*.css",
+   "./vue/*": "./dist/vue/*",
    ```
 
-   For `react` the unlinked component files are
-   `"./react/unlinked/*": "./dist/react/*.tsx"`. A kit styled with Tailwind
-   classes has no stylesheets to link, and writes the barrel,
-   `"./vue/*": "./dist/vue/*"` (or `"./react/*": "./dist/react/*.tsx"`) and
-   `"./vue/*.css": "./dist/vue/*.css"`, which reaches the stylesheet each
-   component gets once its utilities convert to CSS (`tailwind.output:
-   'styles'` with `stylesheetPlacement: 'separate-file'`).
+   A target whose stylesheets sit beside its components, as React's do by
+   default, also exports its unlinked components and its stylesheets under
+   `stylesheetLink: 'both'`:
+
+   ```json
+   "./react": "./dist/react/index.ts",
+   "./react/unlinked": "./dist/react/unlinked/index.ts",
+   "./react/unlinked/*": "./dist/react/*.tsx",
+   "./react/*": "./dist/react/linked/*.ts",
+   "./react/*.css": "./dist/react/*.css",
+   ```
+
+   A kit styled with Tailwind classes has no stylesheets to link, and writes
+   the barrel, `"./react/*": "./dist/react/*.tsx"` and
+   `"./react/*.css": "./dist/react/*.css"`, which reaches the stylesheet each
+   React component gets once its utilities convert to CSS (`tailwind.output:
+   'styles'`).
    Under the `partial`
    ownership `initialize` writes, where a consumer can leave a piece such as
    a stylesheet in the package and import it from there, a built piece no export reaches fails the
@@ -245,11 +256,24 @@ the template, by the classes the kit's styling gives the nodes (a `naming`
 written by `bem`, or literal classes), so the component builds the same in
 every target, stylesheet placement and stylesheet language. `.card--large`
 goes to the variant arm or conditional class that adds `card--large`,
-`.card:hover` and `@media` blocks nest on the node, and rules for no node
-(`@keyframes`, `:root`) become the component's own CSS. An SCSS or Less
-file is compiled first, against the kit's `loadPaths`, and a Sass file
-resolves the kit's own `pkg:` URLs as a template's styles do; Less needs
-the `less` package installed in the kit.
+`.card:hover`, `@media` blocks and rules reaching the card's children
+(`.card > * + *`) nest on the node, and rules for no node (`@keyframes`,
+`:root`) become the component's own CSS. An SCSS or Less file is compiled
+first, against the kit's `loadPaths`, and a Sass file resolves the kit's
+own `pkg:` URLs as a template's styles do; Less needs the `less` package
+installed in the kit.
+
+In a kit with `stylingLanguage: 'scss'` a `.styles.scss` file is read as
+SCSS instead, so the SCSS the kit delivers keeps its `@include`s, its
+`@use` and `@forward` lines and its top-level variables for the consumer's
+Sass build. A mixin or function definition, control flow, `@extend`, a
+placeholder selector or a variable set inside a rule is an error naming
+the line in the file; keep those in a module the file loads with `@use`.
+The [styling guide](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#a-stylesheet-beside-the-template)
+has the details, and its
+[Naming tokens](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#naming-tokens)
+section how a style names a component's classes under any naming, in a
+template and in the kit's own Sass mixins.
 
 A template has one such file, and a node takes its styles from one source:
 a node styled both in the template and in the stylesheet is an error of

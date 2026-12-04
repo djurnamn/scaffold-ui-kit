@@ -153,6 +153,39 @@ describe("validateConfiguration with stylings", () => {
     ]);
   });
 
+  it("takes a target entry beside stylings, placing that target in every styling", () => {
+    // The utility styling places every target in-file, which an unlinked
+    // kit cannot take.
+    expect(
+      validateConfiguration({ ...twoStylings, stylesheetLink: "none" }),
+    ).toEqual([
+      "stylings.utility: 'stylesheetLink' of 'none' requires 'stylesheetPlacement' of 'separate-file'",
+    ]);
+    // A target's entry places it ahead of a styling's key.
+    expect(
+      validateConfiguration({
+        ...twoStylings,
+        targets: [
+          "react",
+          { target: "vue", stylesheetPlacement: "separate-file" },
+        ],
+        stylesheetLink: "none",
+      }),
+    ).toEqual([]);
+    // A styling takes no targets of its own.
+    expect(
+      validateConfiguration({
+        ...twoStylings,
+        stylings: {
+          ...twoStylings.stylings,
+          utility: { ...twoStylings.stylings.utility, targets: ["vue"] },
+        },
+      }),
+    ).toEqual([
+      expect.stringContaining("unknown key 'stylings.utility.targets'"),
+    ]);
+  });
+
   it("takes a default styling by name, among the stylings alone", () => {
     expect(
       validateConfiguration({ ...twoStylings, defaultStyling: "utility" }),

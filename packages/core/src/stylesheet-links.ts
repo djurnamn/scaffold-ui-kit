@@ -7,6 +7,8 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, join, posix, relative } from "node:path";
 
+import { resolveCompiledStylesheetTokens } from "@js-template-engine/core";
+import type { Extension } from "@js-template-engine/types";
 import * as sass from "sass";
 
 import type { TargetName } from "./configuration";
@@ -104,6 +106,13 @@ export interface CompileLinkedStylesheetsInput {
    * of the layers, and its output compiles ahead of the sheet's own.
    */
   layerOrder?: readonly string[];
+  /**
+   * The build's styling extensions. The naming tokens a compiled sheet
+   * still holds - those of a shared Sass mixin - are written as the classes
+   * of the one naming convention among them; left out, a sheet that holds a
+   * token fails as in a build with no naming extension.
+   */
+  extensions?: readonly Extension[];
 }
 
 /** What {@link compileLinkedStylesheets} wrote and what failed. */
@@ -240,6 +249,11 @@ function sameLayerNames(names: string, order: readonly string[]): boolean {
  * target names another. An emitted `.css` sheet is linked
  * where it is, beside the component.
  *
+ * A naming token the compiled CSS still holds, as a shared Sass mixin may
+ * write one, is written as the class of the build's naming convention, from
+ * the class before it in its selector; a token that cannot be written fails
+ * the sheet, naming the selector.
+ *
  * @param input - The targets and their emitted stylesheets, the sass load
  *   paths, and the shared directory.
  * @returns The link specifiers per target, the files written, and any
@@ -291,23 +305,38 @@ export function compileLinkedStylesheets(
         link(entry, moduleKey, sourcePath);
         continue;
       }
+      const label = entry.sources?.has(stylesheet)
+        ? toPosix(sourcePath)
+        : `dist/${target}/${toPosix(stylesheet)}`;
       try {
         const result = sass.compile(sourcePath, {
           loadPaths: input.loadPaths,
           importers: input.importers,
           style: "compressed",
         });
+        const tokens = resolveCompiledStylesheetTokens(
+          result.css,
+          input.extensions ?? [],
+        );
+        if (tokens.problems.length > 0) {
+          for (const { selector, message } of tokens.problems) {
+            errors.push(
+              `${label}: error: the compiled selector '${selector}' holds a naming token that cannot be written as a class: ${message}`,
+            );
+          }
+          continue;
+        }
         const css =
           input.layerOrder !== undefined && input.layerOrder.length > 0
-            ? withLayerOrderFirst(result.css, input.layerOrder)
-            : result.css;
+            ? withLayerOrderFirst(tokens.css, input.layerOrder)
+            : tokens.css;
         if (!compiled.has(moduleKey)) {
           compiled.set(moduleKey, new Map());
         }
         compiled.get(moduleKey)!.set(target, `${css}\n`);
       } catch (error) {
         errors.push(
-          `${entry.sources?.has(stylesheet) ? toPosix(sourcePath) : `dist/${target}/${toPosix(stylesheet)}`}: ${error instanceof Error ? error.message : String(error)}`,
+          `${label}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }

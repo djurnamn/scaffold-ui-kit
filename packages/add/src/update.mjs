@@ -106,6 +106,44 @@ export function updateCommand(project, requests, commandName) {
     ),
   ];
 
+  /**
+   * What became of the styles of a stylesheet the kit no longer writes,
+   * while it still writes the stylesheet's component for the same target:
+   * `moved` into the component file, when the kit now places that target's
+   * styles in its components' own files (the manifest's placement for the
+   * target), or `gone`, when the target still writes stylesheets beside its
+   * components and this one has no styles any more. Undefined for any other
+   * file the kit stopped writing.
+   *
+   * @returns {{ moved: boolean, component: string } | undefined}
+   */
+  function stylesheetFate(entry) {
+    if (entry.piece !== "stylesheet" || entry.component === undefined) {
+      return undefined;
+    }
+    const target = entry.settings?.target;
+    const reading = kit.readingOf(kit.stylingOf(entry)) ?? kit;
+    const files = reading.filesOf(entry.component, target);
+    if (files === undefined || files.stylesheet !== undefined) {
+      return undefined;
+    }
+    const component = all.find(
+      ([componentPath, candidate]) =>
+        candidate.piece === "component" &&
+        candidate.component === entry.component &&
+        candidate.settings?.target === target &&
+        expected.has(componentPath),
+    );
+    if (component === undefined) return undefined;
+    const placement =
+      reading.manifest.targetStylesheetPlacements?.[target] ??
+      reading.manifest.stylesheetPlacement;
+    return {
+      moved: placement !== undefined && placement !== "separate-file",
+      component: component[0],
+    };
+  }
+
   // Settle every action first, merges included, so nothing is written
   // until nothing can fail but the writes themselves.
   const actions = entries.map(([path, entry]) => {
@@ -223,13 +261,41 @@ export function updateCommand(project, requests, commandName) {
         );
       switch (action.kind) {
         case "removed":
-          if (dropped.has(path)) {
+          if (
+            project.readFile(path) === undefined &&
+            !project.isSymbolicLink(path)
+          ) {
+            // The consumer removed it, as a kit that stopped writing it
+            // leaves them to: nothing is left to keep or warn of.
+            ledger.delete(path);
+          } else if (dropped.has(path)) {
             // Never brought to another styling without being asked to.
             refused += 1;
             say(
               `kept ${display} (copied in the '${dropped.get(path)}' styling, which ${kit.name} ${kit.version} no longer has; update does not move a copy to another styling: ${entry.layer !== undefined ? "remove it and run add <component> again" : `copy it again with \`${commandName} add ${(entry.components ?? [entry.component]).join(" ")}\``})`,
               true,
             );
+          } else if (stylesheetFate(entry)?.moved === false) {
+            say(
+              `warning: kept ${display} (${kit.name} ${kit.version} no longer writes it: ${entry.component} has no styles any more, so the file can be removed)`,
+              true,
+            );
+          } else if (stylesheetFate(entry)?.moved === true) {
+            const into = project.display(stylesheetFate(entry).component);
+            const disk = project.readFile(path);
+            if (disk !== undefined && hashOf(disk) !== entry.hash) {
+              // The consumer's edits would stop applying with no word.
+              conflicted += 1;
+              say(
+                `conflict ${display} (edited; ${kit.name} ${kit.version} moved the component's styles into ${into}, so ${display} is no longer read and your edits there no longer apply: carry them into ${into}, then remove ${display})`,
+                true,
+              );
+            } else {
+              say(
+                `warning: kept ${display} (${kit.name} ${kit.version} moved the component's styles into ${into}, so ${display} is no longer read; remove it)`,
+                true,
+              );
+            }
           } else {
             say(
               `warning: kept ${display} (${kit.name} ${kit.version} no longer writes it)`,

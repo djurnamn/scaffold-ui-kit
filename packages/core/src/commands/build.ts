@@ -27,6 +27,8 @@ import type { StyleLayer, Template } from "@js-template-engine/types";
 import {
   baseStylesheetModuleName,
   resolveKitConfiguration,
+  stylesheetLinkOf,
+  stylesheetPlacementOf,
   withBaseStylesheet,
   type ConfigurationLookupOptions,
   type KitConfiguration,
@@ -59,6 +61,7 @@ import {
   buildExtensions,
   everyTargetExtension,
   loadKitTailwindCompiler,
+  tailwindThemeShared,
   stylingExtensionsOf,
   type LoadedExtensionOptions,
 } from "../extensions";
@@ -68,6 +71,7 @@ import {
   KIT_MANIFEST_PATH,
   tailwindWritesApply,
   type BuiltComponentFiles,
+  type ExportGaps,
   type KitManifest,
 } from "../kit-manifest";
 import {
@@ -88,7 +92,11 @@ import {
   uncarriedStyleWarnings,
   type SiblingStylesheetOptions,
 } from "../sibling-stylesheet";
-import { hasConsumerCli, writeConsumerCli } from "../scaffold";
+import {
+  hasConsumerCli,
+  PER_TARGET_PLACEMENT_CONSUMER_CLI,
+  writeConsumerCli,
+} from "../scaffold";
 import {
   createSvelteWarningCheck,
   type SvelteWarningCheck,
@@ -350,6 +358,8 @@ async function buildKit(
       readBuildRecord(kitDirectory),
       built.failed,
       [kitDirectory],
+      undefined,
+      consumerCliMinimumOf(configuration),
     );
     return;
   }
@@ -398,6 +408,11 @@ async function buildKit(
         kitDirectory,
         configuration,
       ),
+      tailwindThemeShared: tailwindThemeShared(
+        configuration.tailwind?.compiler,
+        configuration.add?.shared,
+        kitDirectory,
+      ),
     };
   } catch (error) {
     console.error(
@@ -416,6 +431,7 @@ async function buildKit(
     loadPaths,
     sassImporters,
     layered: stylingLayerOf(configuration) !== undefined,
+    stylesheetLanguage: configuration.stylingLanguage,
     stylesheetStyling: stylesheetStylingOf(styling?.delivery),
   };
   let loaded: LoadedTemplates;
@@ -500,10 +516,6 @@ async function buildKit(
     graph: stylesheetGraph,
     ...(baseInStylesPackage ? { baseStylesheet } : {}),
   };
-  // Under 'component' each face and page links what precedes its own
-  // stylesheet itself; otherwise the build links it, or nothing does.
-  const linksInRender =
-    (configuration.stylesheetLink ?? "component") === "component";
   // The components whose template failed to load or validate, so no target
   // rendered them; each target adds the ones that failed to render there.
   const failedEverywhere = new Set(loaded.failedComponents);
@@ -583,19 +595,25 @@ async function buildKit(
           : join(targetPackage.directory, "dist");
       const barrelModules: string[] = [];
       // A CSS Modules stylesheet is read by the component that imports it
-      // and by nothing else, so no index gathers the target's sheets.
+      // and by nothing else, so no index gathers the target's sheets; nor
+      // does one gather a target's styles kept in its components' own files.
       const aggregatesNothing =
         configuration.stylingClassScope === "module" ||
-        configuration.stylingLanguage === "vanilla-extract";
+        configuration.stylingLanguage === "vanilla-extract" ||
+        stylesheetPlacementOf(configuration, target) !== "separate-file";
       const generatedPaths = new Set<string>();
       const stylesheetPaths: string[] = [];
       // Under 'both' every target renders unlinked: the scripted targets get
       // linked modules, and a static page - which no module imports - links
       // its compiled stylesheet once the build has compiled them all.
-      const writesLinks =
-        configuration.stylesheetLink === "both" && target !== "html";
-      const linksPages =
-        configuration.stylesheetLink === "both" && target === "html";
+      // A target that keeps its styles in its components' own files links
+      // as under 'component' (see stylesheetLinkOf).
+      const targetLink = stylesheetLinkOf(configuration, target);
+      const writesLinks = targetLink === "both" && target !== "html";
+      const linksPages = targetLink === "both" && target === "html";
+      // Under 'component' each face and page links what precedes its own
+      // stylesheet itself; otherwise the build links it, or nothing does.
+      const linksInRender = targetLink === "component";
       const pagePaths: string[] = [];
       const failedComponents = new Set(failedEverywhere);
       const kept = new Set<string>();
@@ -648,8 +666,7 @@ async function buildKit(
               generatedPaths.add(normalizeRelativePath(file.path));
               if (
                 layout === undefined ||
-                (configuration.stylesheetPlacement ?? "in-file") !==
-                  "separate-file"
+                stylesheetPlacementOf(configuration, target) !== "separate-file"
               ) {
                 writeLayerOrderModule(
                   target,
@@ -813,7 +830,7 @@ async function buildKit(
           target,
           targetDirectory,
           stylesheets: stylesheetPaths,
-          ...(configuration.stylesheetLink === "both"
+          ...(targetLink === "both"
             ? target === "html"
               ? { linkDirectory: targetDirectory }
               : {}
@@ -990,17 +1007,21 @@ async function buildKit(
     // too, compiled as the components' sheets are.
     const compiledTargets =
       configuration.stylesheetLink === "both" && baseStylesheetKey !== undefined
-        ? stylesheetTargets.map((entry) => ({
-            ...entry,
-            stylesheets: [
-              ...entry.stylesheets,
-              `${baseStylesheetKey}${extname(baseStylesheet!)}`,
-            ],
-            sources: new Map(entry.sources ?? []).set(
-              `${baseStylesheetKey}${extname(baseStylesheet!)}`,
-              baseStylesheet!,
-            ),
-          }))
+        ? stylesheetTargets.map((entry) =>
+            stylesheetLinkOf(configuration, entry.target) !== "both"
+              ? entry
+              : {
+                  ...entry,
+                  stylesheets: [
+                    ...entry.stylesheets,
+                    `${baseStylesheetKey}${extname(baseStylesheet!)}`,
+                  ],
+                  sources: new Map(entry.sources ?? []).set(
+                    `${baseStylesheetKey}${extname(baseStylesheet!)}`,
+                    baseStylesheet!,
+                  ),
+                },
+          )
         : stylesheetTargets;
     const compiled = compileLinkedStylesheets({
       targets: compilesSheets
@@ -1014,6 +1035,7 @@ async function buildKit(
       loadPaths,
       importers: sassImporters,
       layerOrder: stylingLayerOf(configuration)?.order,
+      extensions: stylesheets.extensions,
       sharedDirectory: join(
         layout?.styles.directory ?? kitDirectory,
         configuration.compiledStylesheetDirectory ??
@@ -1119,6 +1141,10 @@ async function buildKit(
             collect: (manifest) => {
               styling.manifest = manifest;
             },
+            exportGaps: styling.exportGaps,
+            checked: () => {
+              styling.exportsChecked = true;
+            },
           },
     );
   } else if (!failed && layout !== undefined) {
@@ -1212,7 +1238,32 @@ async function buildKit(
     failed,
     outputRoots,
     layout,
+    consumerCliMinimumOf(configuration),
   );
+}
+
+/**
+ * The lowest consumer CLI release a kit's manifest needs: one that reads
+ * each target's placement when, in any styling, the targets place their
+ * stylesheets differently and the manifest records
+ * `targetStylesheetPlacements`; none otherwise.
+ */
+function consumerCliMinimumOf(
+  configuration: KitConfiguration,
+): string | undefined {
+  const configurations =
+    configuration.stylings === undefined
+      ? [configuration]
+      : stylingDeliveriesOf(configuration).map(
+          (delivery) => delivery.configuration,
+        );
+  return configurations.some(
+    (each) =>
+      new Set(each.targets.map((target) => stylesheetPlacementOf(each, target)))
+        .size > 1,
+  )
+    ? PER_TARGET_PLACEMENT_CONSUMER_CLI
+    : undefined;
 }
 
 /**
@@ -1235,6 +1286,7 @@ function finishBuild(
   failed: boolean,
   outputRoots: string[],
   layout?: KitLayout,
+  consumerCliMinimum?: string,
 ): void {
   // A build that failed somewhere may not have written everything it owns -
   // a template that failed to load still has its output from the last good
@@ -1276,7 +1328,11 @@ function finishBuild(
   // A kit built into packages runs its consumer command from each target's
   // package, so the kit root keeps none.
   if (layout === undefined) {
-    writeConsumerCli(kitDirectory, { report: (line) => console.log(line) });
+    writeConsumerCli(kitDirectory, {
+      report: (line) => console.log(line),
+      warn: (line) => console.error(line),
+      minimumVersion: consumerCliMinimum,
+    });
   } else if (hasConsumerCli(kitDirectory)) {
     console.error(
       `bin/add.mjs: warning: the kit root still has the consumer command, which has no manifest to read now that each target's package runs its own (${[
@@ -1312,7 +1368,14 @@ function writeKitManifest(
   writtenPaths: Set<string>,
   packages?: { layout: KitLayout; target: ScriptedTargetName },
   printed: Set<string> = new Set(),
-  styling?: { distDirectory: string; collect: (manifest: KitManifest) => void },
+  styling?: {
+    distDirectory: string;
+    collect: (manifest: KitManifest) => void;
+    /** Where the styling's missing exports go, reported for every styling. */
+    exportGaps: ExportGaps[];
+    /** Called once the styling's exports are checked. */
+    checked: () => void;
+  },
 ): boolean {
   const parts = new Map<string, string[]>();
   const templateNames = new Set<string>();
@@ -1343,6 +1406,7 @@ function writeKitManifest(
     manifest,
     errors: manifestErrors,
     warnings,
+    exportGaps,
   } = createKitManifest({
     kitDirectory,
     configuration,
@@ -1351,7 +1415,9 @@ function writeKitManifest(
     parts,
     layerOrderModules,
     ...(packages === undefined ? {} : { packages }),
-    ...(styling === undefined ? {} : { distDirectory: styling.distDirectory }),
+    ...(styling === undefined
+      ? {}
+      : { distDirectory: styling.distDirectory, deferExportGaps: true }),
   });
   const errors = [...configurationErrors, ...manifestErrors];
   // Each target's manifest of a kit built into packages reports what they
@@ -1361,7 +1427,11 @@ function writeKitManifest(
     printed.add(line);
     console.error(line);
   }
-  if (errors.length > 0) {
+  styling?.checked();
+  if (exportGaps !== undefined) {
+    styling?.exportGaps.push(exportGaps);
+  }
+  if (errors.length > 0 || exportGaps !== undefined) {
     return false;
   }
   // One styling of several: its manifest is joined with the others'.
@@ -1427,7 +1497,11 @@ async function loadTemplates(
       const template =
         stylesheets === undefined
           ? authored
-          : await attachSiblingStylesheet(authored, templatePath, stylesheets);
+          : await attachSiblingStylesheet(authored, templatePath, {
+              ...stylesheets,
+              onWarning: (message) =>
+                diagnostics.record(label, "warning", message),
+            });
       const name = componentNameOf(template, templatePath);
       const first = firstByFoldedName.get(name.toLowerCase());
       if (first !== undefined) {
@@ -1480,11 +1554,10 @@ async function attachStylesheets(
         };
   for (const { templatePath, label, template } of authored.templates) {
     try {
-      const attached = await attachSiblingStylesheet(
-        template,
-        templatePath,
-        options,
-      );
+      const attached = await attachSiblingStylesheet(template, templatePath, {
+        ...options,
+        onWarning: (message) => diagnostics.record(label, "warning", message),
+      });
       for (const warning of uncarriedStyleWarnings(
         attached,
         componentNameOf(attached, templatePath),
@@ -1568,12 +1641,11 @@ function renderTemplate(
     // every target's names and gives a prop the same alias.
     reserveNamesOf: everyTargetExtension(),
     styling: {
-      placement: configuration.stylesheetPlacement ?? "in-file",
+      placement: stylesheetPlacementOf(configuration, target),
       nesting: configuration.stylingNesting ?? "flat",
-      stylesheetLink:
-        configuration.stylesheetLink === "both"
-          ? "none"
-          : (configuration.stylesheetLink ?? "component"),
+      stylesheetLink: ((link) => (link === "both" ? "none" : link))(
+        stylesheetLinkOf(configuration, target),
+      ),
       layer: stylingLayerOf(configuration),
       ...(precedingStylesheets.length === 0 ? {} : { precedingStylesheets }),
     },
@@ -1937,6 +2009,11 @@ async function diagnoseStyling(
         kitDirectory,
         configuration,
       ),
+      tailwindThemeShared: tailwindThemeShared(
+        configuration.tailwind?.compiler,
+        configuration.add?.shared,
+        kitDirectory,
+      ),
     };
   } catch (error) {
     return {
@@ -1958,6 +2035,7 @@ async function diagnoseStyling(
       loadPaths,
       sassImporters,
       layered: stylingLayerOf(configuration) !== undefined,
+      stylesheetLanguage: configuration.stylingLanguage,
       stylesheetStyling,
     },
     diagnostics,

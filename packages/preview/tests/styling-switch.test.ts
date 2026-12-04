@@ -436,7 +436,7 @@ describe("generating a kit delivered in several stylings", () => {
     // goes to the root there, and one needing that class elsewhere cannot.
     writeFileSync(
       join(kitRoot, "src/components/badge.styles.css"),
-      ".badge > * { margin: 0; }\n",
+      ":root:has(.badge) { margin: 0; }\n",
     );
     const { failures } = await generatePreview(loadPreviewContext(kitRoot));
     expect(Object.keys(failures ?? {})).toEqual(["utility"]);

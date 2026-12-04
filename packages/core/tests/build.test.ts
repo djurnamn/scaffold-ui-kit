@@ -18,7 +18,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildCommand, diagnoseKit } from "../src/commands/build";
 import type { TargetName } from "../src/configuration";
-import { scaffoldKit } from "../src/scaffold";
+import {
+  PER_TARGET_PLACEMENT_CONSUMER_CLI,
+  rangeSatisfies,
+  scaffoldKit,
+} from "../src/scaffold";
 
 // Kits are scaffolded inside the package directory (not the OS tmpdir) so
 // the example templates' `@js-template-engine/types` import resolves
@@ -298,8 +302,9 @@ describe("the example components of a kit styled with Tailwind, converted to CSS
         .mock.calls.map((call) => String(call[0]));
       expect(messages.filter((line) => line.includes("error"))).toEqual([]);
       expect(process.exitCode).toBeUndefined();
+      // React places its stylesheet beside the component by default.
       const button = readFileSync(
-        join(directory, "dist", "react", "Button.tsx"),
+        join(directory, "dist", "react", "Button.css"),
         "utf8",
       );
       expect(button).toContain(`${primary} {\n  background-color:`);
@@ -333,8 +338,15 @@ describe("the example components of a kit with stylesheets", () => {
       expect(process.exitCode).toBeUndefined();
       const emitted = (target: string, file: string): string =>
         readFileSync(join(directory, "dist", target, file), "utf8");
+      // Each target places a component's styles by its default: React and
+      // html beside the component, Vue and Svelte in its own file.
+      const styles = (target: string, name: string): string =>
+        emitted(
+          target,
+          `${name}.${{ react: "css", vue: "vue", svelte: "svelte", html: "css" }[target]}`,
+        );
       for (const target of ["react", "vue", "svelte", "html"]) {
-        const button = emitted(target, "Button.css");
+        const button = styles(target, "Button");
         expect(button, target).toContain(".button {\n  cursor: pointer;");
         expect(button, target).toContain(
           ".button--primary {\n  background-color: #4f46e5;",
@@ -342,7 +354,7 @@ describe("the example components of a kit with stylesheets", () => {
         expect(button, target).toContain(
           ".button--secondary {\n  background-color: #e5e7eb;",
         );
-        const card = emitted(target, "Card.css");
+        const card = styles(target, "Card");
         for (const rule of [".card {", ".card__header {", ".card__body {"]) {
           expect(card, target).toContain(rule);
         }
@@ -424,6 +436,16 @@ describe("the stylesheet index of a css kit", () => {
       configurationFile: "scaffold-ui-kit.json",
     });
     directory = join(parentDirectory, "css-kit");
+    // Every target writes its stylesheets beside its components, so each
+    // gets an index.
+    const path = join(directory, "scaffold-ui-kit.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path, "utf8")),
+        stylesheetPlacement: "separate-file",
+      }),
+    );
   });
   const emitted = (...segments: string[]): string =>
     readFileSync(join(directory, "dist", ...segments), "utf8");
@@ -506,6 +528,154 @@ describe("the stylesheet index of a css kit", () => {
     expect(process.exitCode).toBe(1);
     expect(console.error).toHaveBeenCalledWith(
       "drivers/vue/_index.css: error: collides with the target's stylesheet index the build writes at dist/vue/_index.css; rename the driver",
+    );
+  });
+});
+
+describe("a kit placing each target's stylesheets on their own", () => {
+  let directory: string;
+  beforeEach(() => {
+    scaffoldKit({
+      projectName: "placed-kit",
+      parentDirectory,
+      targets: ["react", "vue", "svelte"],
+      styling: ["bem"],
+      includeExamples: true,
+      includePreview: false,
+      configurationFile: "scaffold-ui-kit.json",
+    });
+    directory = join(parentDirectory, "placed-kit");
+  });
+  const emitted = (...segments: string[]): string =>
+    readFileSync(join(directory, "dist", ...segments), "utf8");
+  const emits = (...segments: string[]): boolean =>
+    existsSync(join(directory, "dist", ...segments));
+  const configure = (extra: Record<string, unknown>): void => {
+    const path = join(directory, "scaffold-ui-kit.json");
+    const configuration = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...configuration,
+        // Each component links its own stylesheet, where it has one.
+        stylesheetLink: "component",
+        add: { ownership: "full" },
+        ...extra,
+      }),
+    );
+  };
+
+  it("places each target's stylesheets by its default, as initialize leaves them", async () => {
+    await buildCommand(directory);
+    expect(vi.mocked(console.error).mock.calls).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+
+    // React: a stylesheet beside the component, linked and unlinked.
+    expect(emitted("react", "Button.css")).toContain(".button");
+    expect(emitted("react", "Button.tsx")).not.toContain("<style");
+    expect(emitted("react", "_index.css")).toContain('@import "./Button.css";');
+    expect(emits("react", "linked", "Button.ts")).toBe(true);
+    expect(emits("react", "unlinked", "index.ts")).toBe(true);
+
+    // Vue and Svelte: the styles in the component's own style block, which
+    // builds as under stylesheetLink 'component'.
+    for (const [target, file] of [
+      ["vue", "Button.vue"],
+      ["svelte", "Button.svelte"],
+    ]) {
+      expect(emitted(target, file), target).toContain("<style");
+      expect(emitted(target, file), target).toContain(".button");
+      expect(emits(target, "Button.css"), target).toBe(false);
+      expect(emits(target, "_index.css"), target).toBe(false);
+      expect(emits(target, "linked"), target).toBe(false);
+      expect(emits(target, "unlinked"), target).toBe(false);
+      expect(emitted(target, "index.ts"), target).toContain(file);
+    }
+
+    const manifest = JSON.parse(emitted("scaffold-ui-kit-manifest.json"));
+    expect(manifest.stylesheetPlacement).toBe("separate-file");
+    expect(manifest.targetStylesheetPlacements).toEqual({
+      react: "separate-file",
+      vue: "in-file",
+      svelte: "in-file",
+    });
+    expect(manifest.components.Button.files.react.stylesheet.path).toBe(
+      "dist/react/Button.css",
+    );
+    expect(manifest.components.Button.files.react.linked).toBeDefined();
+    expect(manifest.components.Button.files.vue.stylesheet).toBeUndefined();
+    expect(manifest.components.Button.files.vue.linked).toBeUndefined();
+    expect(manifest.components.Button.files.svelte.stylesheet).toBeUndefined();
+    // An earlier consumer CLI would link every target's copies by the kit's
+    // one stylesheetLink, so the kit depends on one that reads each.
+    const dependency = JSON.parse(
+      readFileSync(join(directory, "package.json"), "utf8"),
+    ).dependencies["@scaffold-ui-kit/add"];
+    expect(rangeSatisfies(dependency, "2.4.0")).toBe(false);
+    expect(
+      rangeSatisfies(dependency, PER_TARGET_PLACEMENT_CONSUMER_CLI),
+    ).not.toBe(false);
+  });
+
+  it("places a target by its entry in targets ahead of the kit's key", async () => {
+    configure({
+      targets: [
+        "react",
+        "vue",
+        { target: "svelte", stylesheetPlacement: "separate-file" },
+      ],
+      stylesheetPlacement: "in-file",
+    });
+    await buildCommand(directory);
+    expect(process.exitCode).toBeUndefined();
+    expect(emits("svelte", "Button.css")).toBe(true);
+    expect(emits("react", "Button.css")).toBe(false);
+    expect(emitted("react", "Button.tsx")).toContain("<style");
+    expect(emits("vue", "Button.css")).toBe(false);
+    const manifest = JSON.parse(emitted("scaffold-ui-kit-manifest.json"));
+    expect(manifest.targets).toEqual(["react", "vue", "svelte"]);
+    expect(manifest.stylesheetPlacement).toBe("in-file");
+    expect(manifest.targetStylesheetPlacements).toEqual({
+      react: "in-file",
+      vue: "in-file",
+      svelte: "separate-file",
+    });
+  });
+
+  it("records one placement when every target has the same", async () => {
+    configure({ stylesheetPlacement: "separate-file" });
+    const consumerCliRange = (): string =>
+      JSON.parse(readFileSync(join(directory, "package.json"), "utf8"))
+        .dependencies["@scaffold-ui-kit/add"];
+    const before = consumerCliRange();
+    await buildCommand(directory);
+    expect(process.exitCode).toBeUndefined();
+    const manifest = JSON.parse(emitted("scaffold-ui-kit-manifest.json"));
+    expect(manifest.stylesheetPlacement).toBe("separate-file");
+    expect(manifest).not.toHaveProperty("targetStylesheetPlacements");
+    // Any release of the consumer CLI reads one placement, so the build
+    // leaves the kit's range as it was.
+    expect(consumerCliRange()).toBe(before);
+  });
+
+  it("fails on a stylesheet link no target's placement can take, naming the targets", async () => {
+    configure({
+      targets: [
+        { target: "react", stylesheetPlacement: "in-file" },
+        "vue",
+        "svelte",
+      ],
+      stylesheetLink: "both",
+    });
+    await buildCommand(directory);
+    expect(process.exitCode).toBe(1);
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.map(([message]) => String(message))
+        .join("\n"),
+    ).toContain(
+      "'stylesheetLink' of 'both' requires 'stylesheetPlacement' of 'separate-file' on at least one target: it applies to the targets whose stylesheets sit beside their components, and the react target's is 'in-file', the vue target's is 'in-file', the svelte target's is 'in-file'. Set it in 'targets': { target: 'react', stylesheetPlacement: 'separate-file' }",
     );
   });
 });
@@ -631,8 +801,9 @@ describe("buildCommand", () => {
     expect(button).not.toContain("rounded px-4 py-2");
 
     // ...they have become plain CSS instead (px-4 → padding-inline: 1rem).
+    // The html target writes its stylesheet beside the page by default.
     const html = readFileSync(
-      join(kitDirectory, "dist", "html", "Button.html"),
+      join(kitDirectory, "dist", "html", "Button.css"),
       "utf8",
     );
     expect(html).toContain("padding-inline: 1rem");
@@ -780,17 +951,19 @@ describe("buildCommand", () => {
     await buildCommand(kitDirectory);
     expect(process.exitCode).toBeUndefined();
 
-    const html = readFileSync(
-      join(kitDirectory, "dist", "html", "Panel.html"),
-      "utf8",
-    );
+    // The page and the stylesheet the html target writes beside it.
+    const html = ["Panel.html", "Panel.css"]
+      .map((file) =>
+        readFileSync(join(kitDirectory, "dist", "html", file), "utf8"),
+      )
+      .join("\n");
     expect(html).toContain("background-color: var(--color-brand);");
     expect(html).toContain(":where(.panel > :not(:last-child)) {");
     expect(html).toContain(":where(:root:is(.dark)) .panel > p {");
     expect(html).toContain("@property --tw-space-y-reverse {");
     // The default theme is written inline, as the table writes it.
     expect(
-      readFileSync(join(kitDirectory, "dist", "html", "Button.html"), "utf8"),
+      readFileSync(join(kitDirectory, "dist", "html", "Button.css"), "utf8"),
     ).toContain("padding-inline: calc(0.25rem * 4)");
 
     const theme = readFileSync(
@@ -892,10 +1065,12 @@ describe("buildCommand", () => {
     await buildCommand(kitDirectory);
     expect(process.exitCode).toBeUndefined();
 
-    const html = readFileSync(
-      join(kitDirectory, "dist", "html", "Panel.html"),
-      "utf8",
-    );
+    // The page and the stylesheet the html target writes beside it.
+    const html = ["Panel.html", "Panel.css"]
+      .map((file) =>
+        readFileSync(join(kitDirectory, "dist", "html", file), "utf8"),
+      )
+      .join("\n");
     // The utilities left the class strings and became rules.
     expect(html).toContain('<section class="panel"');
     expect(html).toContain('class="panel--strong"');
@@ -995,6 +1170,109 @@ describe("buildCommand", () => {
     expect(
       readFileSync(join(kitDirectory, "dist", "html", "Button.html"), "utf8"),
     ).toContain("px-4");
+  });
+
+  it("writes a style's theme variables as their utilities under convertStyles with tailwind.compiler", async () => {
+    // The kit's other components pair styles with utilities, which
+    // convertStyles has its own errors for.
+    rmSync(join(kitDirectory, "src", "components", "button.ts"));
+    rmSync(join(kitDirectory, "src", "components", "card.ts"));
+    mkdirSync(join(kitDirectory, "src", "styles"), { recursive: true });
+    writeFileSync(
+      join(kitDirectory, "src", "styles", "theme.css"),
+      "@theme { --color-primary: #123456; }\n@theme inline { --color-accent: var(--accent); }",
+    );
+    writeFileSync(
+      join(kitDirectory, "src", "components", "panel.ts"),
+      `export default {
+        type: 'component',
+        name: 'Panel',
+        children: [
+          {
+            type: 'element',
+            tag: 'section',
+            attributes: {
+              style: {
+                backgroundColor: 'var(--color-primary)',
+                color: 'var(--accent)',
+                borderColor: 'var(--color-zinc-900)',
+                outlineColor: 'var(--color-secondary)',
+              },
+            },
+            children: [{ type: 'slot' }],
+          },
+        ],
+      };`,
+    );
+    writeFileSync(
+      join(kitDirectory, "scaffold-ui-kit.json"),
+      JSON.stringify({
+        name: "built-kit",
+        targets: ["html"],
+        styling: ["tailwind"],
+        tailwind: {
+          convertStyles: true,
+          compiler: { theme: "src/styles/theme.css" },
+        },
+      }),
+    );
+    await buildCommand(kitDirectory);
+    expect(vi.mocked(console.error).mock.calls).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    const panel = (): string =>
+      readFileSync(join(kitDirectory, "dist", "html", "Panel.html"), "utf8");
+    // The theme is no shared module, so a consumer's Tailwind build would
+    // not load it: its variables stay arbitrary values, the default
+    // theme's convert.
+    expect(panel()).toContain(
+      '<section class="bg-[var(--color-primary)] text-[var(--accent)] border-zinc-900 [outline-color:var(--color-secondary)]"',
+    );
+
+    // Shared, add copies it to the consumer, whose build loads it.
+    writeFileSync(
+      join(kitDirectory, "scaffold-ui-kit.json"),
+      JSON.stringify({
+        name: "built-kit",
+        targets: ["html"],
+        styling: ["tailwind"],
+        tailwind: {
+          convertStyles: true,
+          compiler: { theme: "src/styles/theme.css" },
+        },
+        add: { shared: [{ name: "theme", source: "src/styles/theme.css" }] },
+      }),
+    );
+    await buildCommand(kitDirectory);
+    // Warnings about publishing the new shared module, no error.
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.flat()
+        .filter((line) => String(line).includes("error")),
+    ).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    expect(panel()).toContain(
+      '<section class="bg-primary text-accent border-zinc-900 [outline-color:var(--color-secondary)]"',
+    );
+    // The consumer's Tailwind build generates the utilities, so no theme
+    // file is written.
+    expect(
+      existsSync(
+        join(kitDirectory, "dist", "stylesheets", "tailwind-theme.css"),
+      ),
+    ).toBe(false);
+    expect(
+      JSON.parse(
+        readFileSync(
+          join(kitDirectory, "dist", "scaffold-ui-kit-manifest.json"),
+          "utf8",
+        ),
+      ).tailwind,
+    ).toEqual({
+      output: "classes",
+      convertStyles: true,
+      compiler: { theme: "src/styles/theme.css" },
+    });
   });
 
   it("emits unlinked, layered stylesheets under stylesheetLink and stylingLayer", async () => {
@@ -1361,6 +1639,123 @@ describe("buildCommand", () => {
       expect(built("vue", "linked", "Chip.ts")).toMatch(
         /^import '\.\.\/\.\.\/components\/Chip\.css';\n/,
       );
+    });
+
+    describe("naming tokens a shared Sass mixin writes", () => {
+      /** Gives Chip a shared mixin, written with the given rules, to include. */
+      const includeMixin = (rules: string): void => {
+        writeFileSync(
+          join(kitDirectory, "src", "styles", "_mixins.scss"),
+          `@mixin chip-variants {\n${rules}\n}\n`,
+        );
+        writeFileSync(
+          join(kitDirectory, "src", "components", "chip.ts"),
+          [
+            "export default {",
+            "  type: 'component',",
+            "  name: 'Chip',",
+            `  style: '@use "styles/tokens" as *; @use "styles/mixins" as *;',`,
+            "  children: [",
+            "    { type: 'element', tag: 'span', attributes: { class: ['chip'], style: { gap: '$chip-gap', '@include chip-variants': true } } },",
+            "  ],",
+            "};",
+            "",
+          ].join("\n"),
+        );
+      };
+      const tokenRules = [
+        "  &:--modifier(dense) { gap: 2px; }",
+        "  :--part(icon) { width: 1em; }",
+        "  &:--state(open) { color: red; }",
+      ].join("\n");
+      const errors = (): string =>
+        vi
+          .mocked(console.error)
+          .mock.calls.map((call) => call.join(" "))
+          .join("\n");
+
+      it.each([
+        [
+          "bem",
+          ".chip{gap:4px}.chip--dense{gap:2px}.chip .chip__icon{width:1em}.chip--open{color:red}\n",
+        ],
+        [
+          "suit",
+          ".chip{gap:4px}.chip--dense{gap:2px}.chip .chip-icon{width:1em}:where(.chip).is-open{color:red}\n",
+        ],
+      ])(
+        "writes them as the %s classes in the compiled sheet, the delivered scss unchanged",
+        async (styling, expected) => {
+          configureBoth({
+            loadPaths: ["src"],
+            styling: [styling],
+            compiledStylesheetDirectory: "dist/components",
+          });
+          includeMixin(tokenRules);
+          await buildCommand(kitDirectory);
+          expect(errors()).not.toContain("naming token");
+          expect(process.exitCode).toBeUndefined();
+
+          expect(built("components", "Chip.css")).toBe(expected);
+          expect(built("react", "Chip.scss")).toContain(
+            "@include chip-variants;",
+          );
+          expect(
+            readFileSync(
+              join(kitDirectory, "src", "styles", "_mixins.scss"),
+              "utf8",
+            ),
+          ).toContain("&:--modifier(dense)");
+        },
+      );
+
+      it("leaves a sheet without tokens as it compiles", async () => {
+        configureBoth({
+          loadPaths: ["src"],
+          styling: ["bem"],
+          compiledStylesheetDirectory: "dist/components",
+        });
+        includeMixin("  &.chip--dense { gap: 2px; }");
+        await buildCommand(kitDirectory);
+        expect(process.exitCode).toBeUndefined();
+
+        expect(built("components", "Chip.css")).toBe(
+          ".chip{gap:4px}.chip.chip--dense{gap:2px}\n",
+        );
+      });
+
+      it("fails a token it cannot write, naming the sheet and the selector", async () => {
+        configureBoth({
+          loadPaths: ["src"],
+          styling: ["bem"],
+          compiledStylesheetDirectory: "dist/components",
+        });
+        includeMixin("  > :--modifier(dense) { gap: 2px; }");
+        await buildCommand(kitDirectory);
+        expect(process.exitCode).toBe(1);
+
+        expect(errors()).toMatch(
+          /Chip\.scss: error: the compiled selector '\.chip>:--modifier\(dense\)' holds a naming token that cannot be written as a class: /,
+        );
+        expect(
+          existsSync(join(kitDirectory, "dist", "components", "Chip.css")),
+        ).toBe(false);
+      });
+
+      it("fails a token in a kit with no naming extension", async () => {
+        configureBoth({
+          loadPaths: ["src"],
+          compiledStylesheetDirectory: "dist/components",
+        });
+        includeMixin(tokenRules);
+        await buildCommand(kitDirectory);
+        expect(process.exitCode).toBe(1);
+
+        expect(errors()).toContain(
+          "error: the compiled selector '.chip:--modifier(dense)' holds a naming token",
+        );
+        expect(errors()).toContain("The build has no naming extension");
+      });
     });
 
     it("writes a linked module per module, linking its closure dependencies first", async () => {
@@ -2420,16 +2815,18 @@ describe("the kit manifest", () => {
     expect(manifest.components.Button.files.react.component).toEqual({
       path: "dist/react/Button.tsx",
       import: "built-kit/react/Button",
-      imports: ["react"],
+      // React places its stylesheet beside the component by default.
+      imports: ["react", "./Button.css"],
     });
     expect(manifest.components.Button.files.vue.component).toMatchObject({
       path: "dist/vue/Button.vue",
       import: "built-kit/vue/Button.vue",
     });
     // An html page has no module to import: its consumers copy it.
+    // It links the stylesheet the html target writes beside it by default.
     expect(manifest.components.Button.files.html.component).toEqual({
       path: "dist/html/Button.html",
-      imports: [],
+      imports: ["Button.css"],
     });
   });
 
@@ -2559,7 +2956,12 @@ describe("the kit manifest", () => {
     updatePackage((kitPackage) => {
       kitPackage.exports = { "./react": "./dist/react/index.ts" };
     });
-    writeConfiguration({ targets: ["react"], add: { ownership: "partial" } });
+    // Each component one file, so one export reaches them.
+    writeConfiguration({
+      targets: ["react"],
+      stylesheetPlacement: "in-file",
+      add: { ownership: "partial" },
+    });
     await buildCommand(kitDirectory);
     expect(process.exitCode).toBe(1);
     expect(errors()).toContain(

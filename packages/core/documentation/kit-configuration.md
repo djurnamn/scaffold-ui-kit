@@ -11,27 +11,56 @@ checks a JSON configuration against a schema, is taken anywhere. `preview` holds
 [@scaffold-ui-kit/preview](https://www.npmjs.com/package/@scaffold-ui-kit/preview),
 which checks them.
 
-- `stylesheetPlacement` (`inline` | `in-file` | `separate-file`, default
-  `in-file`) - where each component's stylesheet goes: `style` attributes,
-  the component's own file (a `<style>` element or an SFC style block), or
-  a stylesheet beside the component. `separate-file` suits a kit best:
-  under `in-file`, a React component renders its `<style>` element with
-  every instance.
+- Entries of `targets` - each target `targets` lists is a name (`html`,
+  `react`, `vue`, `svelte`) or an entry of the target's own settings: `{ target: 'vue', stylesheetPlacement: 'in-file' }`. A name
+  alone takes the defaults. An entry's `stylesheetPlacement` places that
+  target's stylesheets ahead of a styling's and the kit's. An entry takes
+  `target` and `stylesheetPlacement`, and listing a target twice is an
+  error.
+- `stylesheetPlacement` (`inline` | `in-file` | `separate-file`) - where
+  each component's stylesheet goes: `style` attributes, the component's own
+  file (a `<style>` element or an SFC style block), or a stylesheet beside
+  the component. Left unset, each target takes its convention: `react`
+  writes `separate-file`, since an in-file React component renders its
+  `<style>` element with every instance; `html` writes `separate-file`
+  too, a stylesheet each page links; `vue` and `svelte` write `in-file`,
+  the component's own style block. A kit built into `packages` places every
+  target `separate-file` instead. The most specific setting wins: a target's
+  entry in `targets`, then a styling's `stylesheetPlacement`, then this key,
+  then the target's default. A kit that leaves both unset gets the
+  conventional setup:
+
+  ```ts
+  targets: ['react', 'vue']  // react: separate-file, vue: in-file
+  ```
+
+  and one target is placed apart by its entry:
+
+  ```ts
+  targets: ['react', { target: 'vue', stylesheetPlacement: 'separate-file' }]
+  ```
+
+  Every rule below that depends on the placement applies to each target by
+  its own: the build writes a target's stylesheets, its `_index.css` or
+  `_index.scss` and its manifest entries by that target's placement, and
+  `add` copies a React component with its stylesheet and a Vue component
+  alone. A combination a target's placement cannot take is an error naming
+  that target and what to set.
 - `stylingLanguage` (`css` | `scss` | `less` | `vanilla-extract`, default `css`) - the
   build passes the engine the extension that writes the language (`sass()`,
   `less()` or `vanillaExtract()`), and the one that brings
   `stylingClassScope: 'module'` (`cssModules()`). `scss` emits nested
   SCSS; the `react` and `html` targets need
   `stylesheetPlacement: 'separate-file'` under it.
-  A build that emits SCSS sheets (`separate-file`) also writes
-  `dist/<target>/_index.scss`, a `@use` of every component sheet of that
+  A build that emits SCSS sheets (`separate-file`) also writes, for each
+  target placed so, `dist/<target>/_index.scss`, a `@use` of every component sheet of that
   target, so a kit stylesheet that takes them all (an aggregate, a
   per-theme bundle) writes `@use "<path to dist>/react";` and the list
   follows the components. Under a `stylingLayer` with an `order` it writes
   `dist/<target>/_layer-order.scss` beside them too, the module every sheet
   loads first (see `stylingLayer`).
-  A `css` build that emits stylesheets (`separate-file`) writes
-  `dist/<target>/_index.css` beside them instead, an `@import` of every
+  A `css` build that emits stylesheets (`separate-file`) writes, for each
+  target placed so, `dist/<target>/_index.css` beside them instead, an `@import` of every
   component sheet of that target, so a page with no build links them
   all with one `<link rel="stylesheet" href="dist/html/_index.css">`, and a
   bundler that meets `import 'my-ui-kit/react/_index.css'` inlines them in
@@ -65,8 +94,9 @@ which checks them.
   `@vanilla-extract/css` and builds with a vanilla-extract bundler
   integration, and a package that publishes the modules lists `**/*.css.ts`
   in its `sideEffects`. A component and its stylesheet belong together, so
-  it needs `stylesheetPlacement: 'separate-file'` and the default
-  `stylesheetLink` of `component`, and is an error beside `packages`,
+  it needs `stylesheetPlacement: 'separate-file'` on every scripted target
+  and the default `stylesheetLink` of `component`, and is an error beside
+  `packages`,
   `compiledStylesheetDirectory`, `stylingClassScope: 'module'`,
   `stylingNesting: 'native'`, `add.ownership: 'partial'` and
   `bem.mode: 'runtime'`; each error names the key to change. An `html`
@@ -88,9 +118,10 @@ which checks them.
   a Tailwind utility, stays a plain string. The consumer's bundler resolves
   the modules, so the build compiles none of them and writes no
   `_index.scss`. A component and its stylesheet belong together, so
-  `module` needs a `stylesheetPlacement` every scripted target of the kit
-  writes CSS Modules under (`separate-file`; `in-file` too in a kit built
-  for vue alone) and the default `stylesheetLink` of `component`, and is an
+  `module` needs each scripted target's `stylesheetPlacement` to be one it
+  writes CSS Modules under (`separate-file`; `in-file` too for vue, whose
+  style block takes the `module` attribute) and the default
+  `stylesheetLink` of `component`, and is an
   error beside `packages`, `compiledStylesheetDirectory`,
   `stylesheetLink: 'both'` or `'none'`, `add.ownership: 'partial'` and
   `bem.mode: 'runtime'`; each error names the key to change and the value
@@ -114,7 +145,12 @@ which checks them.
   per-component imports, or a build of its own. `both` publishes each
   component linked and unlinked from one build (see
   [Linked and unlinked components](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/README.md#linked-and-unlinked-components)).
-  `none` and `both` need `stylesheetPlacement: 'separate-file'`.
+  It applies to the targets placed `separate-file`: a component whose
+  styles sit in its own file has no stylesheet to leave unlinked, so such a
+  target builds as under `component`. In a kit of React and Vue by their
+  defaults, `both` publishes each React component linked and unlinked and
+  each Vue component as it is. `none` and `both` need
+  `stylesheetPlacement: 'separate-file'` on at least one target.
 - `compiledStylesheetDirectory` (a directory relative to the kit root,
   default `dist/stylesheets`) - where the build writes each component's
   stylesheet compiled to CSS when it is the same on every target: the sheet
@@ -124,14 +160,18 @@ which checks them.
   [The kit manifest](kit-manifest.md)). A sheet that differs between
   targets is written per target instead: into `linked/` under
   `stylesheetLink: 'both'`, beside its source otherwise. Needs
-  `stylesheetPlacement: 'separate-file'` and `stylingLanguage: 'scss'`: only
+  `stylesheetPlacement: 'separate-file'` on at least one target, whose
+  sheets it holds, and `stylingLanguage: 'scss'`: only
   SCSS sheets are compiled, a `css` kit's sheets are already CSS, and a
   `less` kit's are compiled by its consumers, so the build refuses the key
   there rather than ignore it. In a kit built into
   packages it is relative to the styles package.
 - `packages` - builds each scripted target into a package of its own,
   beside a package of stylesheets (see
-  [One package per target](one-package-per-target.md)).
+  [One package per target](one-package-per-target.md)). Every target needs
+  `stylesheetPlacement: 'separate-file'`, set for the kit or in each
+  target's entry, since the styles package holds each component's
+  stylesheet.
 - `stylings` - delivers the kit in several stylings, each by a name of the
   kit's choosing with its own `styling` and styling keys; see
   [Several stylings](several-stylings.md).
@@ -208,8 +248,9 @@ which checks them.
   and `djui-Button` under SUIT CSS), and `root` (`named-components` |
   `always`, default `named-components`), when a component's root element is
   named without a `naming` of its own: in a component where some element
-  has a `naming` object, or in every component. A root that refers to
-  another component is never named this way. A name written under a
+  has a `naming` object, or in every component. Under either, a root one
+  of whose variant arms has a `modifier`, a `state` or a `style` is named
+  too, unless it or its arms are written in a convention's own keys. A root that refers to another component is never named this way. A name written under a
   convention's own `extensions` block is written as given and takes no
   namespace. A kit written in one convention's keys builds in the other
   with no setting: every naming convention of a build reads the names
@@ -230,7 +271,8 @@ which checks them.
   every member or in none ([Dark mode under a selector](https://github.com/djurnamn/js-template-engine/blob/main/packages/extension-tailwind/documentation/converting-utilities-to-css.md#dark-mode-under-a-selector)
   in the Tailwind extension's documentation has the details); and `convertStyles` (`true` | `false`, default `false`), the
   inverse of `output: 'styles'`, converting each component's authored
-  `style` into Tailwind utility classes; and `compiler` (`true`, or
+  `style` into Tailwind utility classes, a theme variable into its token's
+  utility (`var(--color-zinc-900)` into `bg-zinc-900`); and `compiler` (`true`, or
   `{ theme: 'src/styles/tokens.css' }`), which with `output: 'styles'`
   converts the utilities through the `tailwindcss` version 4 installed in
   the kit, in place of the built-in table. `theme` is the kit-relative path
@@ -273,7 +315,45 @@ which checks them.
   into `tailwind-theme.css` with the theme's other rules. The preview's
   html source converts through the same compiler. Add `tailwindcss` 4.1.18 or later to the kit's dev
   dependencies; the Tailwind extension's README lists how the compiler's
-  output differs from the table's.
+  output differs from the table's. With `convertStyles`, `compiler` is
+  loaded under every `output`. A style's variable of Tailwind's default
+  theme becomes its utility while the kit's theme leaves that utility
+  reading it, and a variable of the kit's theme becomes its token's
+  utility only where the theme stylesheet is a shared module of the
+  styling: `add` copies it to the consumer, whose Tailwind build can then
+  load it. The theme file and every local stylesheet it reaches through
+  `@import` each have to lie in a shared module (in `add.shared`, the
+  styling's own `shared`, or the `baseStylesheet`) that `add` copies whole:
+  the module that is the file, or a directory holding it that does not
+  exclude it, and in both cases not `copy: 'reached'`, which copies only
+  what the components import. A Tailwind build that
+  does not load the theme generates no rule for `bg-primary`, and the
+  style would be lost without an error, so otherwise the variable stays an
+  arbitrary value, `bg-[var(--color-primary)]`, which needs only the
+  variable at run time. No `tailwind-theme.css` is written under
+  `output: 'classes'`; give the shared theme a note telling consumers to
+  import it from their Tailwind entry:
+
+  <!-- example: scaffold-convert-styles-theme -->
+  ```ts
+  import { defineKit } from 'scaffold-ui-kit';
+
+  export default defineKit({
+    name: 'my-ui-kit',
+    targets: ['react'],
+    styling: ['tailwind'],
+    tailwind: {
+      convertStyles: true,
+      compiler: { theme: 'src/styles/theme.css' },
+    },
+    add: {
+      shared: [{ name: 'theme', source: 'src/styles/theme.css' }],
+      notes: [
+        'Import theme.css from your Tailwind v4 entry stylesheet, after @import "tailwindcss".',
+      ],
+    },
+  });
+  ```
 
   `output: 'apply'` gives the components semantic class names and
   stylesheets whose rules hold `@apply` statements, which the Tailwind
@@ -281,8 +361,8 @@ which checks them.
   project's theme. Nothing is converted, so the kit needs no `tailwindcss`
   and no theme of its own to build. It takes scripted targets and a
   stylesheet their build reads, so `targets` may not list `html`, and
-  `stylesheetPlacement` is `'separate-file'`, or `'in-file'` for a kit of
-  `vue` and `svelte` alone; `stylingClassScope` stays `global` and
+  each target's `stylesheetPlacement` is `'separate-file'`, or `'in-file'`
+  for `vue` and `svelte`; `stylingClassScope` stays `global` and
   `stylingLanguage` is `css`, `scss` or `less`, since CSS Modules would
   rename the classes Tailwind's `group-*` and arbitrary variants select;
   and `convertStyles` cannot be on beside it. Each is a configuration error

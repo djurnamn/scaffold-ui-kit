@@ -27,28 +27,44 @@ order decides which applies.
 import { oneOf } from '@scaffold-ui-kit/helpers/template';
 
 styles: {
-  ...oneOf(['--boxed', '--dense'], {
+  ...oneOf(['boxed', 'dense', '[hidden]'], {
     none: { padding: '0' },
-    '--boxed': { padding: '1rem 2rem' },
-    '--dense': { padding: '0 1rem', '&__title': { fontSize: '0.875rem' } },
+    boxed: { padding: '1rem 2rem' },
+    dense: { padding: '0 1rem', '&__title': { fontSize: '0.875rem' } },
+    '[hidden]': { display: 'none' },
   }),
 }
-// '&:where(:not(#{&}--boxed, #{&}--dense))': { padding: '0' }
-// '&--boxed:where(:not(#{&}--dense))':        { padding: '1rem 2rem' }
-// '&--dense':                                  { padding: '0 1rem' }
-// '&--dense > &__title':                       { fontSize: '0.875rem' }
+// '&:where(:not(&:--modifier(boxed), &:--modifier(dense), &[hidden]))': { padding: '0' }
+// '&:--modifier(boxed):where(:not(&:--modifier(dense), &[hidden]))':    { padding: '1rem 2rem' }
+// '&:--modifier(dense):where(:not(&[hidden]))':                         { padding: '0 1rem' }
+// '&:--modifier(dense):where(:not(&[hidden])) > :--part(title)':        { fontSize: '0.875rem' }
+// '&[hidden]':                                                          { display: 'none' }
 ```
 
-A member is any selector suffix: a modifier, a pseudo-class, an attribute.
-The keys are Sass, so they suit a kit that compiles its styles with Sass. An
-element of the block nested in a case is reached as the member's child, so a
-copy of the block nested inside keeps its own members. A key that starts
-with `& ` (`'& &__search'`) reaches the element as a descendant instead. It is
-for an element of this block that the block passes into a slot of a
+A member named bare (`dense`: letters, digits and hyphens) is a modifier,
+written as the naming token `:--modifier(dense)`, which the kit's naming
+convention turns into the modifier's class (see
+[Naming tokens](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#naming-tokens)),
+so the name must be a modifier the element declares. Any other member is a selector
+of the element, appended as written: a pseudo-class (`:checked`,
+`:has(:--part(description))`) or an attribute (`[hidden]`). The keys are
+plain nested CSS, so they work whatever language the kit writes its styles
+in, Sass included.
+
+An element of the block nested in a case (`'&__title'`, or
+`':--part(title)'`) is written as a part token and reached as the member's
+child, so a copy of the block nested inside keeps its own members. A key
+that starts with `& ` (`'& &__search'`) reaches the element as a descendant
+instead. It is for an element of this block that the block passes into a slot of a
 component it composes, where a child path would spell out that component's
 markup. It never reaches an element of another block. A pseudo-element is
 appended to the case's selector, and a selector list is joined one selector
 at a time.
+
+A member written as a BEM suffix (`'--dense'`) is deprecated and will be
+removed in 3.0.0; pass `'dense'` instead. A call with one still works and
+logs a warning once: it writes Sass keys (`'&--dense'`, guarded by
+`#{&}--dense`) and leaves element keys as written.
 
 ### `definePreamble({ always, modules })`
 

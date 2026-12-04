@@ -37,8 +37,16 @@ function subpathMap(exportsField: PackageExports): Record<string, unknown> {
  * Every file path a subpath's value can lead to, whatever conditions are
  * active: the strings of a conditions object or a fallback array, nested.
  * `null` leads nowhere.
+ *
+ * @param value - The value of one subpath of an `exports` map.
+ * @returns The target paths, without `./`.
+ * @example
+ * ```ts
+ * everyTargetOf({ types: './dist/*.d.ts', default: './dist/*.js' });
+ * // ['dist/*.d.ts', 'dist/*.js']
+ * ```
  */
-function everyTargetOf(value: unknown): string[] {
+export function everyTargetOf(value: unknown): string[] {
   if (typeof value === "string") {
     return value.startsWith("./") ? [value.slice("./".length)] : [];
   }

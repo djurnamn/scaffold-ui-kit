@@ -16,6 +16,8 @@ import {
   findConfigurationFile,
   loadConfiguration,
   resolveKitConfiguration,
+  stylesheetPlacementOf,
+  targetNames,
   validateConfiguration,
 } from "../src/configuration";
 
@@ -402,7 +404,14 @@ describe("validateConfiguration", () => {
     ).toEqual([
       "'tailwind.output' of 'apply' requires scripted targets: an @apply statement is resolved by a Tailwind build of the component's stylesheet, and the html target's output passes through none. Remove 'html' from 'targets'",
     ]);
-    expect(apply({ targets: ["react", "vue", "svelte"] })).toEqual([
+    // Each target's default placement writes a stylesheet its build reads.
+    expect(apply({ targets: ["react", "vue", "svelte"] })).toEqual([]);
+    expect(
+      apply({
+        targets: ["react", "vue", "svelte"],
+        stylesheetPlacement: "in-file",
+      }),
+    ).toEqual([
       "'tailwind.output' of 'apply' requires a stylesheet a Tailwind build reads: under 'stylesheetPlacement' of 'in-file' the react target writes none. Set 'stylesheetPlacement' to 'separate-file'",
     ]);
     expect(apply({ targets: ["vue", "svelte"] })).toEqual([]);
@@ -986,8 +995,14 @@ describe("validateConfiguration", () => {
     // Each problem names the key to change and the value to give it.
     const requires = "'stylingLanguage' of 'vanilla-extract' requires";
     const { stylesheetPlacement: _placement, ...unplaced } = vanillaExtract;
-    expect(validateConfiguration(unplaced)).toEqual([
+    expect(
+      validateConfiguration({ ...unplaced, stylesheetPlacement: "in-file" }),
+    ).toEqual([
       `${requires} 'stylesheetPlacement' of 'separate-file': each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and none is written under 'in-file'. Set 'stylesheetPlacement' to 'separate-file'`,
+    ]);
+    // By their defaults, vue and svelte keep their styles in their files.
+    expect(validateConfiguration(unplaced)).toEqual([
+      `${requires} 'stylesheetPlacement' of 'separate-file' on every scripted target: each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and the vue target's is 'in-file', the svelte target's is 'in-file', under which none is written. Set 'stylesheetPlacement' to 'separate-file', or set it per target in 'targets': { target: 'vue', stylesheetPlacement: 'separate-file' }, { target: 'svelte', stylesheetPlacement: 'separate-file' }`,
     ]);
     for (const stylesheetLink of ["both", "none"]) {
       expect(
@@ -1129,16 +1144,25 @@ describe("validateConfiguration", () => {
     [{ ...validConfiguration, bemImportSource: 9 }, "bemImportSource"],
     [{ ...validConfiguration, stylesheetLink: "never" }, "stylesheetLink"],
     [
-      { ...validConfiguration, stylesheetLink: "none" },
+      {
+        ...validConfiguration,
+        stylesheetPlacement: "in-file",
+        stylesheetLink: "none",
+      },
       "requires 'stylesheetPlacement' of 'separate-file'",
     ],
     [
-      { ...validConfiguration, stylesheetLink: "both" },
+      {
+        ...validConfiguration,
+        stylesheetPlacement: "in-file",
+        stylesheetLink: "both",
+      },
       "'stylesheetLink' of 'both' requires 'stylesheetPlacement' of 'separate-file'",
     ],
     [
       {
         ...validConfiguration,
+        stylesheetPlacement: "in-file",
         stylingLanguage: "scss",
         compiledStylesheetDirectory: "dist/components",
       },
@@ -1257,6 +1281,254 @@ describe("validateConfiguration", () => {
     const problems = validateConfiguration(value);
     expect(problems.length).toBeGreaterThan(0);
     expect(problems.join("\n")).toContain(messagePart);
+  });
+});
+
+describe("targets entries and per-target placement", () => {
+  const kit = {
+    name: "my-ui-kit",
+    targets: ["react", "vue", "svelte", "html"],
+    styling: ["bem"],
+  };
+
+  it("accepts a target's name or an entry of its settings", () => {
+    expect(
+      validateConfiguration({
+        ...kit,
+        targets: [
+          "react",
+          { target: "vue", stylesheetPlacement: "separate-file" },
+          { target: "svelte" },
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it("rejects an entry that is no target's, a key it does not take, a value that is no placement, and a target listed twice", () => {
+    expect(
+      validateConfiguration({
+        ...kit,
+        targets: [
+          "react",
+          { target: "angular" },
+          { target: "vue", stylesheetPlacement: "in-line", mode: "x" },
+          { target: "react" },
+          7,
+        ],
+      }),
+    ).toEqual([
+      "'targets[1].target' must be one of html, react, vue, svelte",
+      "unknown key 'targets[2].mode'; a target entry takes target, stylesheetPlacement",
+      "'targets[2].stylesheetPlacement' must be one of inline, in-file, separate-file",
+      "'targets' lists 'react' twice",
+      "'targets[4]' must be a target name or an object of the target's settings, such as { target: 'vue', stylesheetPlacement: 'in-file' }",
+    ]);
+    expect(
+      validateConfiguration({
+        ...kit,
+        stylesheetPlacement: { vue: "in-file" },
+      }),
+    ).toEqual([
+      "'stylesheetPlacement' must be one of inline, in-file, separate-file; to place one target's stylesheets, give the target an entry in 'targets', such as { target: 'vue', stylesheetPlacement: 'in-file' }",
+    ]);
+  });
+
+  it("links the separate-file targets alone, and needs one for a link other than component", () => {
+    // By their defaults react writes stylesheets beside its components, the
+    // others keep theirs in their files and build as under 'component'.
+    for (const stylesheetLink of ["none", "both"]) {
+      expect(validateConfiguration({ ...kit, stylesheetLink })).toEqual([]);
+    }
+    expect(
+      validateConfiguration({
+        ...kit,
+        targets: [{ target: "react", stylesheetPlacement: "in-file" }, "vue"],
+        stylesheetLink: "both",
+      }),
+    ).toEqual([
+      "'stylesheetLink' of 'both' requires 'stylesheetPlacement' of 'separate-file' on at least one target: it applies to the targets whose stylesheets sit beside their components, and the react target's is 'in-file', the vue target's is 'in-file'. Set it in 'targets': { target: 'react', stylesheetPlacement: 'separate-file' }",
+    ]);
+  });
+
+  it("takes a compiled stylesheet directory when at least one target writes a stylesheet of its own", () => {
+    const scss = {
+      ...kit,
+      targets: ["vue", "svelte"],
+      stylingLanguage: "scss",
+      compiledStylesheetDirectory: "dist/compiled",
+    };
+    expect(
+      validateConfiguration({
+        ...scss,
+        targets: [
+          { target: "vue", stylesheetPlacement: "separate-file" },
+          "svelte",
+        ],
+      }),
+    ).toEqual([]);
+    expect(validateConfiguration(scss)).toEqual([
+      "'compiledStylesheetDirectory' requires 'stylesheetPlacement' of 'separate-file' on at least one target: it holds compiled copies of the stylesheets the build writes beside the components, and the vue target's is 'in-file', the svelte target's is 'in-file'. Set 'stylesheetPlacement' to 'separate-file', or set it per target in 'targets': { target: 'vue', stylesheetPlacement: 'separate-file' }",
+    ]);
+  });
+
+  it("checks what Tailwind's @apply output needs of each target's placement", () => {
+    const apply = {
+      ...kit,
+      targets: ["react", "vue", "svelte"],
+      styling: ["tailwind"],
+      tailwind: { output: "apply" },
+    };
+    expect(validateConfiguration(apply)).toEqual([]);
+    expect(
+      validateConfiguration({
+        ...apply,
+        targets: [
+          { target: "react", stylesheetPlacement: "in-file" },
+          { target: "vue", stylesheetPlacement: "inline" },
+          "svelte",
+        ],
+      }),
+    ).toEqual([
+      "'tailwind.output' of 'apply' requires a stylesheet a Tailwind build reads: the react target's is 'in-file', the vue target's is 'inline', under which the react, vue targets write none. Set it in 'targets': { target: 'react', stylesheetPlacement: 'separate-file' }, { target: 'vue', stylesheetPlacement: 'separate-file' }",
+    ]);
+  });
+
+  it("checks each target's placement under CSS Modules against its own", () => {
+    const modules = {
+      ...kit,
+      targets: ["react", "vue"],
+      stylingClassScope: "module",
+    };
+    // Vue writes CSS Modules in its style block, React only beside it.
+    expect(validateConfiguration(modules)).toEqual([]);
+    expect(
+      validateConfiguration({
+        ...modules,
+        targets: [{ target: "react", stylesheetPlacement: "in-file" }, "vue"],
+      }),
+    ).toEqual([
+      "'stylingClassScope' of 'module' requires each target's 'stylesheetPlacement' to be one it writes CSS Modules under: the react target writes them under 'separate-file', and none under 'in-file'. Set it in 'targets': { target: 'react', stylesheetPlacement: 'separate-file' }",
+    ]);
+  });
+
+  it("requires every scripted target's vanilla-extract stylesheet in a file of its own", () => {
+    const vanillaExtract = {
+      ...kit,
+      stylingLanguage: "vanilla-extract",
+    };
+    // The html target is built in css, under any placement.
+    expect(
+      validateConfiguration({
+        ...vanillaExtract,
+        targets: [
+          "react",
+          { target: "html", stylesheetPlacement: "in-file" },
+          { target: "vue", stylesheetPlacement: "separate-file" },
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      validateConfiguration({
+        ...vanillaExtract,
+        stylesheetPlacement: "separate-file",
+        targets: ["react", { target: "vue", stylesheetPlacement: "in-file" }],
+      }),
+    ).toEqual([
+      "'stylingLanguage' of 'vanilla-extract' requires 'stylesheetPlacement' of 'separate-file' on every scripted target: each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and the vue target's is 'in-file', under which none is written. Set it in 'targets': { target: 'vue', stylesheetPlacement: 'separate-file' }",
+    ]);
+  });
+});
+
+describe("stylesheetPlacementOf", () => {
+  /** Resolves a configuration as the build reads it from its file. */
+  const resolveWritten = (configuration: object) => {
+    const kitDirectory = mkdtempSync(
+      join(tmpdir(), "scaffold-ui-kit-placement-"),
+    );
+    try {
+      writeFileSync(
+        join(kitDirectory, configurationFileName),
+        JSON.stringify(configuration),
+      );
+      return resolveKitConfiguration(kitDirectory);
+    } finally {
+      rmSync(kitDirectory, { recursive: true, force: true });
+    }
+  };
+
+  it("places a target by its entry, then the styling's or kit's key, then its default", () => {
+    // Defaults: react and html beside their components, vue and svelte in
+    // their files.
+    expect(
+      targetNames.map((target) => stylesheetPlacementOf({}, target)),
+    ).toEqual(["separate-file", "separate-file", "in-file", "in-file"]);
+    expect(
+      stylesheetPlacementOf({ stylesheetPlacement: "inline" }, "react"),
+    ).toBe("inline");
+    expect(
+      stylesheetPlacementOf(
+        {
+          stylesheetPlacement: "inline",
+          targetSettings: { react: { stylesheetPlacement: "in-file" } },
+        },
+        "react",
+      ),
+    ).toBe("in-file");
+  });
+
+  it("never reads target settings from the file, even where an unknown key is only a warning", () => {
+    const kitDirectory = mkdtempSync(
+      join(tmpdir(), "scaffold-ui-kit-placement-"),
+    );
+    try {
+      writeFileSync(
+        join(kitDirectory, "scaffold-ui-kit.config.json"),
+        JSON.stringify({
+          name: "kit",
+          targets: ["react"],
+          targetSettings: { react: { stylesheetPlacement: "inline" } },
+        }),
+      );
+      const { configuration, warnings } = resolveKitConfiguration(kitDirectory);
+      expect(configuration.targetSettings).toBeUndefined();
+      expect(stylesheetPlacementOf(configuration, "react")).toBe(
+        "separate-file",
+      );
+      expect(warnings.some((line) => line.includes("'targetSettings'"))).toBe(
+        true,
+      );
+    } finally {
+      rmSync(kitDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves a styling's placement between a target's entry and the kit's key", () => {
+    const { configuration } = resolveWritten({
+      name: "kit",
+      targets: [
+        { target: "vue", stylesheetPlacement: "separate-file" },
+        "react",
+        "svelte",
+      ],
+      stylesheetPlacement: "inline",
+      stylings: {
+        semantic: { styling: ["bem"], stylesheetPlacement: "in-file" },
+        utility: { styling: ["bem"] },
+      },
+    });
+    expect(configuration.targets).toEqual(["vue", "react", "svelte"]);
+    const semantic = configuration.stylings!.semantic;
+    const utility = configuration.stylings!.utility;
+    const placed = (styling: object) =>
+      (["vue", "react", "svelte"] as const).map((target) =>
+        stylesheetPlacementOf(
+          { ...styling, targetSettings: configuration.targetSettings },
+          target,
+        ),
+      );
+    // The entry, then the styling's own key, then the kit's.
+    expect(placed(semantic)).toEqual(["separate-file", "in-file", "in-file"]);
+    expect(placed(utility)).toEqual(["separate-file", "inline", "inline"]);
   });
 });
 

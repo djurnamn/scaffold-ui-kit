@@ -103,6 +103,19 @@ export default defineKit({
 - A styling with `tailwind.output: 'apply'` is checked against the kit's
   `targets` and its own `stylesheetPlacement`, and its note about the
   Tailwind build is printed for that styling alone.
+- A styling's `stylesheetPlacement` places every target that has no
+  placement in its entry of the kit's `targets`: an entry such as
+  `{ target: 'react', stylesheetPlacement: 'separate-file' }` places that
+  target in every styling. A styling takes no `targets` of its own. A target
+  that neither sets takes its convention: React and html beside each
+  component, Vue and Svelte in the component's own file.
+- A target's entry places it in every styling, so a styling that needs
+  `separate-file` (`vanilla-extract`, `compiledStylesheetDirectory`,
+  `tailwind.output: 'apply'`) is an error for a target whose entry places
+  it `in-file`. To keep Vue in-file under one styling and place it
+  separately under another, give Vue no placement in `targets` or at the
+  top level, and set `stylesheetPlacement: 'separate-file'` on the styling
+  that needs it: the other stylings give Vue its convention.
 
 `build` builds every styling for every target, each as a kit with that
 styling alone builds, one level down: `dist/<styling>/<target>/`, with the
@@ -125,8 +138,17 @@ compiled stylesheets in `dist/<styling>/stylesheets/`. Nothing is built at
 
 A consumer who installs the kit as a package imports
 `my-ui-kit/semantic/react` or `my-ui-kit/utility/react`. Under
-`add.ownership: 'partial'` a piece no export reaches fails the build with
-the export to add, per styling.
+`add.ownership: 'partial'` a piece no export reaches fails the build, and
+the build prints one block with every entry the kit's `exports` is missing,
+for every styling and target it checked. A styling and target the exports
+reach nothing of gets the entries `initialize` writes for one styling,
+under the styling's name, with the linked, unlinked and stylesheet entries
+its `stylesheetLink` calls for; any other piece gets the one entry that
+reaches it, such as one for a compiled stylesheet directory. Paste the
+block into `exports` and build again. Entries the kit already has are left
+out, an entry that leads to a file is never replaced, and the message names
+any key the block replaces. A styling whose build fails before its exports
+are checked is named, and its entries come with the next build.
 
 The manifest stays one file. Its own keys describe the default styling, as
 a kit with that styling alone records it, and it gains `defaultStyling`,
@@ -144,7 +166,8 @@ components. See the
 
 To add a second styling to a kit that has one: move `styling` and its `bem`
 and `tailwind` blocks into a first entry of `stylings`, add the second
-entry, and rewrite the `exports` so each names its styling's directory. The
+entry, and rewrite the `exports` so each names its styling's directory:
+the next build prints the entries to add. The
 built files move from `dist/<target>/` to `dist/<styling>/<target>/` and
 the import paths with them, so publish it as a breaking release of the kit.
 Copies its consumers made before keep working with `status` and `update`,

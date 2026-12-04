@@ -16,9 +16,12 @@ import type { BemOptions } from "@js-template-engine/extension-bem";
 import type { SuitOptions } from "@js-template-engine/extension-suit";
 import type { TailwindOptions } from "@js-template-engine/extension-tailwind";
 import type { StylesheetPlacement } from "@js-template-engine/types";
-import type {
-  ConfigurationLookupOptions,
-  ResolvedKitConfiguration,
+import {
+  stylesheetPlacementOf,
+  tailwindThemeShared,
+  type ConfigurationLookupOptions,
+  type KitTargetSettings,
+  type ResolvedKitConfiguration,
 } from "scaffold-ui-kit";
 import {
   ALL_TARGETS,
@@ -201,8 +204,10 @@ export interface PreviewContextStylings {
 export interface KitStyling {
   /** The styling extensions, in configuration order. */
   extensions: Array<"bem" | "suit" | "tailwind">;
-  /** Where each component's stylesheet is placed (the kit configuration's
-   *  `stylesheetPlacement`), `in-file` when it names none. */
+  /** Where each component's stylesheet is placed on the html target, whose
+   *  source the preview renders (the html entry of the kit configuration's
+   *  `targets`, else its `stylesheetPlacement`), `separate-file`, the html
+   *  target's default, when it names none. */
   placement: StylesheetPlacement;
   /** The BEM extension's options (the kit configuration's `bem` block). */
   bem?: BemOptions;
@@ -762,8 +767,9 @@ export function unresolvedApplyProblem(kitConfiguration: {
 
 /**
  * The compiler a kit configuration's `tailwind` block asks for, when its
- * utilities convert to styles through one or `classSource` asks it which
- * classes are utilities.
+ * utilities convert to styles through one, `convertStyles` writes a
+ * style's theme variables as the utilities of the kit's theme, or
+ * `classSource` asks it which classes are utilities.
  */
 function tailwindCompilerOf(
   block:
@@ -773,6 +779,7 @@ function tailwindCompilerOf(
   const requested = block?.compiler;
   if (
     (block?.output !== "styles" &&
+      block?.convertStyles !== true &&
       (block?.classSource === undefined || block.classSource === false)) ||
     requested === undefined ||
     requested === false
@@ -794,16 +801,25 @@ function tailwindCompilerOf(
       };
 }
 
+/** A kit configuration's shared modules, as the preview reads them. */
+type KitSharedModules = Array<{
+  source?: unknown;
+  specifier?: unknown;
+  copy?: unknown;
+  exclude?: unknown;
+}>;
+
 /** The kit configuration's keys the preview reads beside its block. */
 type KitConfigurationRead = Pick<KitStyling, "bem" | "suit" | "naming"> & {
   tailwind?: Omit<TailwindOptions, "compiler"> & { compiler?: unknown };
   name?: string;
   stylesheetPlacement?: StylesheetPlacement;
+  targetSettings?: KitTargetSettings;
   stylingLanguage?: unknown;
   targets?: unknown;
   styling?: Array<"bem" | "suit" | "tailwind">;
   preview?: unknown;
-  add?: { shared?: Array<{ source?: unknown; specifier?: unknown }> };
+  add?: { shared?: KitSharedModules };
   packages?: unknown;
   loadPaths?: unknown;
   baseStylesheet?: unknown;
@@ -817,10 +833,22 @@ type KitConfigurationRead = Pick<KitStyling, "bem" | "suit" | "naming"> & {
 /** The styling keys of a kit configuration, or of one entry of its `stylings`. */
 function kitStylingOf(
   configuration: Omit<KitConfigurationRead, "stylings">,
+  kitRoot: string,
+  kit?: Pick<KitConfigurationRead, "add" | "baseStylesheet">,
 ): KitStyling {
+  // A styling's own shared modules stand in place of the kit's, and the
+  // base stylesheet is one of them, as the build registers it.
+  const baseStylesheet = configuration.baseStylesheet ?? kit?.baseStylesheet;
+  const shared = [
+    ...((configuration as { shared?: KitSharedModules }).shared ??
+      configuration.add?.shared ??
+      kit?.add?.shared ??
+      []),
+    ...(typeof baseStylesheet === "string" ? [{ source: baseStylesheet }] : []),
+  ];
   return {
     extensions: configuration.styling ?? [],
-    placement: configuration.stylesheetPlacement ?? "in-file",
+    placement: stylesheetPlacementOf(configuration, "html"),
     ...(configuration.bem === undefined ? {} : { bem: configuration.bem }),
     ...(configuration.suit === undefined ? {} : { suit: configuration.suit }),
     ...(configuration.naming === undefined
@@ -828,7 +856,16 @@ function kitStylingOf(
       : { naming: configuration.naming }),
     ...(configuration.tailwind === undefined
       ? {}
-      : { tailwind: tailwindOptionsOf(configuration.tailwind) }),
+      : {
+          tailwind: {
+            ...tailwindOptionsOf(configuration.tailwind),
+            themeShared: tailwindThemeShared(
+              configuration.tailwind.compiler,
+              shared,
+              kitRoot,
+            ),
+          },
+        }),
     ...(configuration.styling?.includes("tailwind") === true &&
     tailwindCompilerOf(configuration.tailwind) !== undefined
       ? { tailwindCompiler: tailwindCompilerOf(configuration.tailwind) }
@@ -844,6 +881,7 @@ function kitStylingOf(
 function stylesheetStylingOf(
   kitConfiguration: KitConfigurationRead,
   stylingName: string | undefined,
+  kitRoot: string,
 ): { name: string; styling: KitStyling } | undefined {
   const name = kitConfiguration.stylesheetStyling;
   const stylings = kitConfiguration.stylings;
@@ -856,7 +894,18 @@ function stylesheetStylingOf(
   }
   const entry = (stylings as Record<string, unknown>)[name];
   return isPlainObject(entry)
-    ? { name, styling: kitStylingOf(entry as KitConfigurationRead) }
+    ? {
+        name,
+        styling: kitStylingOf(
+          {
+            ...(entry as KitConfigurationRead),
+            // A target's own entry places its stylesheets in every styling.
+            targetSettings: kitConfiguration.targetSettings,
+          },
+          kitRoot,
+          kitConfiguration,
+        ),
+      }
     : undefined;
 }
 
@@ -1350,13 +1399,15 @@ export function loadPreviewContext(
     ...(charcellShellAbsolute === undefined ? {} : { charcellShellAbsolute }),
     omitPattern,
     importModule,
-    styling: kitStylingOf(kitConfiguration),
-    ...(stylesheetStylingOf(kitConfiguration, resolved.styling) === undefined
+    styling: kitStylingOf(kitConfiguration, kitRoot),
+    ...(stylesheetStylingOf(kitConfiguration, resolved.styling, kitRoot) ===
+    undefined
       ? {}
       : {
           stylesheetStyling: stylesheetStylingOf(
             kitConfiguration,
             resolved.styling,
+            kitRoot,
           ),
         }),
     parts: partsOf(kitConfiguration.parts),

@@ -18,15 +18,19 @@ import {
   sep,
 } from "node:path";
 
+import type { StylesheetPlacement } from "@js-template-engine/types";
+
 import {
   CONFIGURATION_FILE_EXTENSIONS,
   CONFIGURATION_FILE_NAMES,
+  DEFAULT_STYLESHEET_PLACEMENTS,
   LEGACY_CONFIGURATION_FILE_NAME,
   type KitConfiguration,
   type StylingName,
   type TargetName,
 } from "./configuration";
 import { peerDependenciesOf } from "./extensions";
+import { kitExportsOf } from "./kit-exports";
 
 /** The choices an `initialize` run scaffolds a kit from. */
 export interface ScaffoldOptions {
@@ -226,12 +230,44 @@ function examplesOf(options: ScaffoldOptions): string {
 
 /**
  * Whether a kit's components have stylesheets to link: every kit but one
- * whose components are styled by Tailwind utility classes. Such a kit is
- * written with separate stylesheet files and each component published linked
- * and unlinked.
+ * whose components are styled by Tailwind utility classes. Such a kit
+ * publishes each component whose stylesheet sits beside it linked and
+ * unlinked (see publishesLinkedAndUnlinked).
  */
 function hasComponentStylesheets(options: ScaffoldOptions): boolean {
   return !usesTailwindClasses(options);
+}
+
+/**
+ * Whether a scaffolded kit publishes each component linked and unlinked
+ * (`stylesheetLink: 'both'`): a kit with stylesheets, other than a CSS
+ * Modules kit, whose components link their own, with a target that places
+ * its stylesheets beside its components, which the link applies to.
+ */
+function publishesLinkedAndUnlinked(options: ScaffoldOptions): boolean {
+  return (
+    hasComponentStylesheets(options) &&
+    options.stylingClassScope !== "module" &&
+    options.targets.some(
+      (target) => scaffoldedPlacementOf(options, target) === "separate-file",
+    )
+  );
+}
+
+/** The placement a CSS Modules kit writes, which every target takes. */
+const CSS_MODULES_PLACEMENT = "separate-file" as const;
+
+/**
+ * Where a scaffolded kit places a target's stylesheets: a CSS Modules kit
+ * beside every component, any other kit by the target's default.
+ */
+function scaffoldedPlacementOf(
+  options: ScaffoldOptions,
+  target: TargetName,
+): StylesheetPlacement {
+  return options.stylingClassScope === "module"
+    ? CSS_MODULES_PLACEMENT
+    : DEFAULT_STYLESHEET_PLACEMENTS[target];
 }
 
 /** The preview's Tailwind entry: the kit's built output and its story files
@@ -293,7 +329,25 @@ export interface ConsumerCliOptions {
   /** Called with a line saying each change made: a file written, or the
    *  dependency set and what it was before. */
   report?: (line: string) => void;
+  /**
+   * The lowest release of the consumer CLI the kit's manifest needs, such
+   * as {@link PER_TARGET_PLACEMENT_CONSUMER_CLI} for a manifest whose targets
+   * place their stylesheets differently. A range that admits an earlier
+   * release is raised to it.
+   */
+  minimumVersion?: string;
+  /** Called with a warning the kit's author should act on, such as an
+   *  exact version pinned below `minimumVersion`. */
+  warn?: (line: string) => void;
 }
+
+/**
+ * The first release of the consumer CLI that reads a manifest's
+ * `targetStylesheetPlacements`: an earlier one links every target's copies
+ * by the kit's one `stylesheetLink`, which a target that keeps its styles in
+ * its components' own files does not follow.
+ */
+export const PER_TARGET_PLACEMENT_CONSUMER_CLI = "2.5.0";
 
 /**
  * Writes the consumer CLI shim (`bin/add.mjs`) into a kit and makes the kit
@@ -303,10 +357,12 @@ export interface ConsumerCliOptions {
  * is written only when the kit has none, or when its range is one this
  * package's version does not satisfy. A spec that is not a plain version
  * range - an exact version, `file:`, `link:`, `workspace:`, a tag or a URL -
- * is the kit's own choice and is left alone.
+ * is the kit's own choice and is left alone. Under a `minimumVersion`, a
+ * range that admits a release before it is raised to it as well.
  *
  * @param kitDirectory - The kit root directory.
- * @param options - Where to report each change.
+ * @param options - Where to report each change, and the lowest release the
+ *   kit needs.
  * @returns The written paths, relative to the kit directory.
  */
 export function writeConsumerCli(
@@ -332,12 +388,42 @@ export function writeConsumerCli(
     dependencies?: Record<string, string>;
   };
   const version = ownVersion();
+  const minimum = options.minimumVersion;
   // The consumer CLI package and this one are published together at one
   // version, so a caret range on this package's own version always names a
-  // published release of the consumer CLI.
-  const range = `^${version}`;
+  // published release of the consumer CLI; a kit that needs a later one
+  // names that.
+  const lowest =
+    minimum !== undefined &&
+    compareVersions(versionNumbers(minimum), versionNumbers(version)) > 0
+      ? minimum
+      : version;
+  const range = `^${lowest}`;
   const current = manifest.dependencies?.[CONSUMER_CLI_PACKAGE];
-  if (current === undefined || rangeSatisfies(current, version) === false) {
+  // A range that admits the release just before the minimum admits one
+  // that cannot read the manifest.
+  const admitsEarlier =
+    minimum !== undefined &&
+    current !== undefined &&
+    rangeSatisfies(current, versionBefore(minimum)) === true;
+  // An exact pin is the kit's own choice and stays, but one below the
+  // minimum is said: its consumers run a CLI that misreads the manifest.
+  const pinned = /^=?v?(\d+\.\d+\.\d+)$/.exec(current?.trim() ?? "")?.[1];
+  if (
+    minimum !== undefined &&
+    pinned !== undefined &&
+    compareVersions(versionNumbers(pinned), versionNumbers(minimum)) < 0
+  ) {
+    options.warn?.(
+      `package.json: warning: ${CONSUMER_CLI_PACKAGE} is pinned to ${current}, which links every target's copies by the kit's one stylesheetLink; this kit's targets place their stylesheets differently, so its consumers need ${minimum} or later: pin ${minimum} or a later release, or set the range to ^${minimum}`,
+    );
+  }
+  if (
+    current !== range &&
+    (current === undefined ||
+      rangeSatisfies(current, version) === false ||
+      admitsEarlier)
+  ) {
     // Sorted by name, the order npm and pnpm write dependencies in.
     manifest.dependencies = Object.fromEntries(
       Object.entries({
@@ -383,6 +469,26 @@ function compareVersions(left: VersionNumbers, right: VersionNumbers): number {
     if (left[i] !== right[i]) return left[i] - right[i];
   }
   return 0;
+}
+
+/** A `major.minor.patch` version's numbers. */
+function versionNumbers(version: string): VersionNumbers {
+  const [major = 0, minor = 0, patch = 0] = version
+    .split("-")[0]
+    .split(".")
+    .map(Number);
+  return [major, minor, patch];
+}
+
+/**
+ * A version just before the given one, as a range admitting any earlier
+ * release admits it: `2.4.1` → `2.4.0`, `2.4.0` → `2.3.999999`.
+ */
+function versionBefore(version: string): string {
+  const [major, minor, patch] = versionNumbers(version);
+  if (patch > 0) return `${major}.${minor}.${patch - 1}`;
+  if (minor > 0) return `${major}.${minor - 1}.999999`;
+  return major > 0 ? `${major - 1}.999999.999999` : "0.0.0";
 }
 
 /** The version after the given parts' last one: `2.1` → `2.2.0`. */
@@ -535,8 +641,13 @@ function kitPackageJson(
   );
   // A component of a CSS Modules kit links its own stylesheet, so the kit
   // publishes no unlinked form.
-  const linksBoth =
-    hasComponentStylesheets(options) && options.stylingClassScope !== "module";
+  const linksBoth = publishesLinkedAndUnlinked(options);
+  // Each target's stylesheets are placed by its default (see
+  // kitConfigurationFile), and only one placed beside its components has a
+  // stylesheet to publish, linked or not: the others keep theirs in the
+  // component's own file.
+  const separateFile = (target: TargetName): boolean =>
+    scaffoldedPlacementOf(options, target) === "separate-file";
   // The framework each scripted target's output needs, as its extension
   // declares it; `add` prints these ranges to a consumer. A consumer of a kit
   // with several scripted targets uses one of them, so each peer is optional
@@ -562,31 +673,23 @@ function kitPackageJson(
           ]),
         )
       : undefined;
-  const kitExports: Record<string, string> = Object.fromEntries(
-    scriptedTargets.flatMap((target) => {
-      // A React module is imported without its extension; an SFC with it.
-      const modules =
-        target === "react" ? "./dist/react/*.tsx" : `./dist/${target}/*`;
-      return [
-        [`./${target}`, `./dist/${target}/index.ts`],
-        ...(linksBoth
-          ? [
-              [`./${target}/unlinked`, `./dist/${target}/unlinked/index.ts`],
-              [`./${target}/unlinked/*`, modules],
-              [`./${target}/*`, `./dist/${target}/linked/*.ts`],
-              [`./${target}/*.css`, `./dist/${target}/*.css`],
-            ]
-          : [
-              [`./${target}/*`, modules],
-              // A kit whose utilities convert to CSS (`tailwind.output:
-              // 'styles'`) gives each component a stylesheet, which a
-              // consumer who owns only the component imports from the kit.
-              ...(usesTailwindClasses(options)
-                ? [[`./${target}/*.css`, `./dist/${target}/*.css`]]
-                : []),
-            ]),
-      ];
-    }),
+  // Each target's entries by its own placement: a target that keeps its
+  // styles in its components' files publishes no linked or unlinked form
+  // and no stylesheet.
+  const kitExports: Record<string, string> = Object.assign(
+    {},
+    ...scriptedTargets.map((target) =>
+      kitExportsOf({
+        targets: [target],
+        linksBoth: linksBoth && separateFile(target),
+        // A kit that links both ways compiles each component's stylesheet,
+        // and a kit whose utilities convert to CSS (`tailwind.output:
+        // 'styles'`) gives each component one, which a consumer who owns
+        // only the component imports from the kit.
+        stylesheets:
+          (linksBoth || usesTailwindClasses(options)) && separateFile(target),
+      }),
+    ),
   );
   return `${JSON.stringify(
     {
@@ -682,18 +785,16 @@ function kitConfigurationFile(
     targets: options.targets,
     styling: options.styling,
     // A CSS Modules kit links each stylesheet from its own component, which
-    // reads its classes from it; any other kit with stylesheets publishes
-    // each component linked and unlinked.
+    // reads its classes from it; any other kit with stylesheets places each
+    // target's by its default and publishes each component whose stylesheet
+    // sits beside it linked and unlinked.
     ...(cssModules
       ? {
-          stylesheetPlacement: "separate-file" as const,
+          stylesheetPlacement: CSS_MODULES_PLACEMENT,
           stylingClassScope: "module" as const,
         }
-      : hasComponentStylesheets(options)
-        ? {
-            stylesheetPlacement: "separate-file" as const,
-            stylesheetLink: "both" as const,
-          }
+      : publishesLinkedAndUnlinked(options)
+        ? { stylesheetLink: "both" as const }
         : {}),
     // The kit exports each piece (see its package.json), so a consumer can
     // own part of a component, and a piece left unexported fails the build.

@@ -111,6 +111,291 @@ export type KitStylesheetLink = (typeof kitStylesheetLinks)[number];
 /** Where a component's stylesheet is placed, as `stylesheetPlacement` takes it. */
 const stylesheetPlacements = ["inline", "in-file", "separate-file"];
 
+/**
+ * Where each target places a component's stylesheet when nothing in the
+ * configuration says: React in a stylesheet beside the component, since an
+ * in-file React component renders its `<style>` element with every
+ * instance; html in a stylesheet beside the page, which links it as the
+ * stylesheets it links ahead of its own are linked; Vue and Svelte in the
+ * component's own style block.
+ */
+export const DEFAULT_STYLESHEET_PLACEMENTS: Readonly<
+  Record<TargetName, StylesheetPlacement>
+> = {
+  html: "separate-file",
+  react: "separate-file",
+  vue: "in-file",
+  svelte: "in-file",
+};
+
+/**
+ * An entry of `targets` that gives a target settings of its own: the
+ * target's name, and where its components' stylesheets are placed, in place
+ * of the kit's `stylesheetPlacement`.
+ *
+ * @example
+ * { target: 'vue', stylesheetPlacement: 'in-file' }
+ */
+export interface KitTargetConfiguration {
+  /** The target. */
+  target: TargetName;
+  /**
+   * Where this target's stylesheets are placed; takes precedence over a
+   * styling's and the kit's `stylesheetPlacement`.
+   */
+  stylesheetPlacement?: StylesheetPlacement;
+}
+
+/** An entry of `targets`: a target's name, or an object of its settings. */
+export type KitTarget = TargetName | KitTargetConfiguration;
+
+/** The keys an entry of `targets` takes. */
+const targetConfigurationKeys = [
+  "target",
+  "stylesheetPlacement",
+] as const satisfies readonly (keyof KitTargetConfiguration)[];
+
+/** Each target's own settings, as reading the configuration resolves them. */
+export type KitTargetSettings = Partial<
+  Record<TargetName, Omit<KitTargetConfiguration, "target">>
+>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Splits a valid `targets` list into the target names and each target's
+ * own settings, from the entries that give some.
+ */
+function normalizedTargets(targets: readonly unknown[]): {
+  targets: TargetName[];
+  targetSettings?: KitTargetSettings;
+} {
+  const names: TargetName[] = [];
+  const settings: KitTargetSettings = {};
+  for (const entry of targets) {
+    if (typeof entry === "string") {
+      names.push(entry as TargetName);
+      continue;
+    }
+    const { target, ...own } = entry as KitTargetConfiguration;
+    names.push(target);
+    if (Object.keys(own).length > 0) {
+      settings[target] = own;
+    }
+  }
+  return Object.keys(settings).length === 0
+    ? { targets: names }
+    : { targets: names, targetSettings: settings };
+}
+
+/**
+ * The placement of one target's stylesheets, most specific first: the
+ * target's entry in `targets`, the configuration's `stylesheetPlacement` (a
+ * styling's, else the kit's), else the target's default: `separate-file`
+ * in a kit built into `packages`, which writes every stylesheet into its
+ * styles package, and {@link DEFAULT_STYLESHEET_PLACEMENTS} otherwise.
+ *
+ * @param configuration - The kit configuration, or one styling's, as reading
+ *   it resolves it.
+ * @param target - The target whose placement is read.
+ * @returns The target's placement.
+ * @example
+ * stylesheetPlacementOf({ targets: ['react', 'vue'] }, 'react'); // 'separate-file'
+ */
+export function stylesheetPlacementOf(
+  configuration: {
+    stylesheetPlacement?: unknown;
+    stylingStrategy?: unknown;
+    targetSettings?: KitTargetSettings;
+    packages?: unknown;
+  },
+  target: TargetName,
+): StylesheetPlacement {
+  return (configuration.targetSettings?.[target]?.stylesheetPlacement ??
+    configuration.stylesheetPlacement ??
+    configuration.stylingStrategy ??
+    (configuration.packages === undefined
+      ? DEFAULT_STYLESHEET_PLACEMENTS[target]
+      : "separate-file")) as StylesheetPlacement;
+}
+
+/**
+ * How a kit links a target's components to their stylesheets: the kit's
+ * `stylesheetLink` on a target whose stylesheets sit beside its components,
+ * and `'component'` on one that keeps them in the components' own files,
+ * which have no stylesheet to leave unlinked.
+ *
+ * @param configuration - The kit configuration, or one styling's.
+ * @param target - The target.
+ * @returns The target's stylesheet link.
+ */
+export function stylesheetLinkOf(
+  configuration: Pick<
+    KitConfiguration,
+    "stylesheetLink" | "stylesheetPlacement" | "targetSettings"
+  >,
+  target: TargetName,
+): KitStylesheetLink {
+  return stylesheetPlacementOf(configuration, target) === "separate-file"
+    ? (configuration.stylesheetLink ?? "component")
+    : "component";
+}
+
+/**
+ * Whether a configuration places its targets' stylesheets one by one: by
+ * their defaults, which differ, or by an entry of `targets`, rather than by
+ * one `stylesheetPlacement` for the whole kit. A message then names each
+ * target and the entry that sets it.
+ */
+function placesEachTarget(configuration: Record<string, unknown>): boolean {
+  const settings = configuration.targetSettings as
+    | KitTargetSettings
+    | undefined;
+  return (
+    (configuration.stylesheetPlacement === undefined &&
+      configuration.stylingStrategy === undefined) ||
+    Object.values(settings ?? {}).some(
+      (own) => own?.stylesheetPlacement !== undefined,
+    )
+  );
+}
+
+/** The kit's targets, from a normalized configuration: none when not a list. */
+function targetsOf(configuration: Record<string, unknown>): TargetName[] {
+  return Array.isArray(configuration.targets)
+    ? (configuration.targets as unknown[]).filter(
+        (target): target is TargetName =>
+          (targetNames as readonly unknown[]).includes(target),
+      )
+    : [];
+}
+
+/**
+ * The targets of a kit whose placement is not `'separate-file'`, each with
+ * its placement, in the order `targets` lists them.
+ */
+function targetsNotSeparate(
+  configuration: Record<string, unknown>,
+  targets: readonly TargetName[] = targetsOf(configuration),
+): Array<{ target: TargetName; placement: StylesheetPlacement }> {
+  return targets
+    .map((target) => ({
+      target,
+      placement: stylesheetPlacementOf(configuration, target),
+    }))
+    .filter(({ placement }) => placement !== "separate-file");
+}
+
+/** The targets whose placement fails a rule, each with its placement. */
+function failingPlacements(
+  failing: Array<{ target: TargetName; placement: StylesheetPlacement }>,
+): string {
+  return failing
+    .map(({ target, placement }) => `the ${target} target's is '${placement}'`)
+    .join(", ");
+}
+
+/**
+ * What to set to meet a rule: the kit's `stylesheetPlacement` when one
+ * value places every target, else an entry of `targets` for each target
+ * that fails it.
+ */
+function placementFix(
+  configuration: Record<string, unknown>,
+  failing: Array<{ target: TargetName }>,
+  wanted: StylesheetPlacement = "separate-file",
+): string {
+  if (!placesEachTarget(configuration)) {
+    return `Set 'stylesheetPlacement' to '${wanted}'`;
+  }
+  const entries = failing
+    .map(
+      ({ target }) =>
+        `{ target: '${target}', stylesheetPlacement: '${wanted}' }`,
+    )
+    .join(", ");
+  const settings = configuration.targetSettings as
+    | KitTargetSettings
+    | undefined;
+  // The kit's key places a target whose entry places nothing.
+  return failing.some(
+    ({ target }) => settings?.[target]?.stylesheetPlacement !== undefined,
+  )
+    ? `Set it in 'targets': ${entries}`
+    : `Set 'stylesheetPlacement' to '${wanted}', or set it per target in 'targets': ${entries}`;
+}
+
+/**
+ * Validates `targets`: a list of at least one target, each a target name or
+ * an entry of the target's settings, and none listed twice.
+ */
+function validateTargets(value: unknown): string[] {
+  if (value === undefined) {
+    return ["'targets' is required"];
+  }
+  if (!Array.isArray(value)) {
+    return ["'targets' must be an array"];
+  }
+  if (value.length === 0) {
+    return [`'targets' must name at least one of ${targetNames.join(", ")}`];
+  }
+  const problems: string[] = [];
+  const unknownNames = value.filter(
+    (entry) =>
+      typeof entry === "string" &&
+      !(targetNames as readonly string[]).includes(entry),
+  );
+  if (unknownNames.length > 0) {
+    problems.push(
+      `'targets' contains unknown ${unknownNames.map((entry) => `'${String(entry)}'`).join(", ")}; allowed are ${targetNames.join(", ")}`,
+    );
+  }
+  const seen = new Set<unknown>();
+  value.forEach((entry, index) => {
+    const label = `targets[${index}]`;
+    if (typeof entry === "string") {
+      if (seen.has(entry)) problems.push(`'targets' lists '${entry}' twice`);
+      seen.add(entry);
+      return;
+    }
+    if (!isRecord(entry)) {
+      problems.push(
+        `'${label}' must be a target name or an object of the target's settings, such as { target: 'vue', stylesheetPlacement: 'in-file' }`,
+      );
+      return;
+    }
+    problems.push(
+      ...unknownKeyProblems(
+        entry,
+        targetConfigurationKeys,
+        label,
+        "a target entry",
+      ),
+    );
+    if (!(targetNames as readonly unknown[]).includes(entry.target)) {
+      problems.push(
+        `'${label}.target' must be one of ${targetNames.join(", ")}`,
+      );
+    } else {
+      if (seen.has(entry.target)) {
+        problems.push(`'targets' lists '${String(entry.target)}' twice`);
+      }
+      seen.add(entry.target);
+    }
+    if (
+      entry.stylesheetPlacement !== undefined &&
+      !stylesheetPlacements.includes(entry.stylesheetPlacement as string)
+    ) {
+      problems.push(
+        `'${label}.stylesheetPlacement' must be one of ${stylesheetPlacements.join(", ")}`,
+      );
+    }
+  });
+  return problems;
+}
+
 /** How much of a shared module the consumer CLI copies when it is owned. */
 export const sharedModuleCopies = ["all", "reached"] as const;
 
@@ -263,8 +548,19 @@ export interface KitConfiguration {
    * (`'acme-ui'` gives `acme-ui.json` and `acme-ui-react`).
    */
   name: string;
-  /** The targets every component is built for, e.g. `['react', 'vue']`. */
+  /**
+   * The targets every component is built for, e.g. `['react', 'vue']`. In
+   * the configuration file an entry may also be an object of the target's
+   * own settings, `{ target: 'vue', stylesheetPlacement: 'in-file' }` (see
+   * {@link KitTargetConfiguration}); reading the configuration lists the
+   * names here and the settings under {@link targetSettings}.
+   */
   targets: TargetName[];
+  /**
+   * Each target's own settings, from its entry in the file's `targets`,
+   * filled in by reading the configuration; not a key the file takes.
+   */
+  targetSettings?: KitTargetSettings;
   /**
    * Builds each scripted target into a package of its own, beside a
    * package holding every component stylesheet once; left out, the kit is
@@ -389,7 +685,10 @@ export interface KitConfiguration {
    * with `&` is used as written, with the specificity it spells; a list has
    * `&` in every member or in none) and `convertStyles` (`true` converts each
    * component's authored `style` into utility classes, the inverse of
-   * `output: 'styles'`; default `false`) and `compiler` (under
+   * `output: 'styles'`; default `false`; with a `compiler` whose theme is
+   * a shared module of the styling, a style's variables of the kit's
+   * theme become the utilities of its tokens) and
+   * `compiler` (under
    * `output: 'styles'`, `true` or `{ theme }` converts the utilities through
    * the `tailwindcss` version 4 the kit has installed, in place of the
    * built-in table; `theme` is the kit-relative path of the theme stylesheet
@@ -410,8 +709,8 @@ export interface KitConfiguration {
    * writes each component's utilities as `@apply` statements in the rules of
    * its own classes, for the Tailwind build of the project a component is
    * copied into; it takes scripted targets and a stylesheet their build
-   * reads (`stylesheetPlacement: 'separate-file'`, or `'in-file'` for Vue
-   * and Svelte alone), and `reference` names the stylesheet the statements
+   * reads (each target placed `'separate-file'`, or `'in-file'` for Vue and
+   * Svelte), and `reference` names the stylesheet the statements
    * resolve against (`'tailwindcss'` by default, `false` for none).
    * `unconvertible` (`'error'`, the default, `'keep-class'` or `'apply'`)
    * says what `output: 'styles'` does with a utility it cannot convert, and
@@ -459,14 +758,21 @@ export interface KitConfiguration {
   svelte?: SvelteOptions;
   /**
    * Where each component's stylesheet is placed: `'inline'` in `style`
-   * attributes, `'in-file'` (the default) in the component's own file, as a
+   * attributes, `'in-file'` in the component's own file, as a
    * `<style>` element or an SFC style block, or `'separate-file'` in a
-   * stylesheet beside the component.
+   * stylesheet beside the component. Left out, each target takes its
+   * convention: `'separate-file'` for react, whose in-file component renders
+   * its `<style>` element with every instance, and for html; `'in-file'`
+   * for vue and svelte. An entry of `targets` places one target's stylesheets
+   * in place of this; each rule that depends on the placement applies to
+   * each target by its own.
    */
   stylesheetPlacement?: StylesheetPlacement;
   /**
    * Whether each component links the stylesheet `stylesheetPlacement:
-   * 'separate-file'` emits; defaults to `'component'`. `'none'` emits
+   * 'separate-file'` emits; defaults to `'component'`. It applies to the
+   * targets placed `'separate-file'`: a target whose styles stay in its
+   * components' own files builds as under `'component'`. `'none'` emits
    * `<Name>.css` exactly as before and links it from nowhere, so a kit can
    * ship per-component stylesheets its consumer loads however it likes - as
    * one bundle, one at a time, or through its own build. `'both'` publishes
@@ -476,7 +782,7 @@ export interface KitConfiguration {
    * everything it renders, and `dist/<target>/unlinked/index.ts` exports the
    * components as they are. The `html` target has no modules to import:
    * each page links its compiled stylesheet. `'none'` and `'both'` require
-   * the `separate-file` placement.
+   * the `separate-file` placement on at least one target.
    */
   stylesheetLink?: KitStylesheetLink;
   /**
@@ -489,7 +795,8 @@ export interface KitConfiguration {
    * links each sheet beside its component, and naming the directory there
    * is an error, and a `less` kit's sheets are compiled by its consumers'
    * own Less build, so naming it there is an error too. Requires
-   * `stylesheetPlacement: 'separate-file'` and `stylingLanguage: 'scss'`.
+   * `stylesheetPlacement: 'separate-file'` on at least one target and
+   * `stylingLanguage: 'scss'`.
    */
   compiledStylesheetDirectory?: string;
   /**
@@ -529,7 +836,8 @@ export interface KitConfiguration {
    * `<Name>.css.ts`, beside its component, which imports it and reads each
    * class from its exports. A consumer builds the kit with a vanilla-extract
    * bundler integration and `@vanilla-extract/css` installed; the kit's
-   * build runs none. Requires `stylesheetPlacement: 'separate-file'` and the
+   * build runs none. Requires `stylesheetPlacement: 'separate-file'` on every
+   * scripted target and the
    * default `stylesheetLink` of `'component'`, and takes no `packages`,
    * `compiledStylesheetDirectory`, `stylingClassScope: 'module'`,
    * `stylingNesting: 'native'`, `add.ownership: 'partial'` or
@@ -550,9 +858,9 @@ export interface KitConfiguration {
    * CSS Modules: each stylesheet is `<Name>.module.css` (or `.module.scss`,
    * `.module.less`) beside its component, which reads every class the
    * stylesheet defines from it, and the consumer's bundler resolves the
-   * module. Requires a `stylesheetPlacement` every scripted target of the
-   * kit writes CSS Modules under (`'separate-file'`; `'in-file'` too in a
-   * kit built for vue alone) and the default `stylesheetLink` of
+   * module. Requires each scripted target's `stylesheetPlacement` to be one
+   * it writes CSS Modules under (`'separate-file'`; `'in-file'` too for
+   * vue) and the default `stylesheetLink` of
    * `'component'`, and takes no `packages`, `compiledStylesheetDirectory`,
    * `add.ownership: 'partial'` or `bem.mode: 'runtime'`. The `html` target,
    * which has no build step to resolve a module, is built under the global
@@ -737,14 +1045,19 @@ const sharedModuleKeys = [
  * The Tailwind extension's options as a kit configuration spells them: the
  * factory's own, with `compiler` naming what the build loads.
  */
-export interface KitTailwindOptions extends Omit<TailwindOptions, "compiler"> {
+export interface KitTailwindOptions
+  extends Omit<TailwindOptions, "compiler" | "themeShared"> {
   /**
    * Under `output: 'styles'`, converts the utilities through the
    * `tailwindcss` version 4 installed in the kit, in place of the built-in
    * table: `true` compiles against Tailwind's default theme, `{ theme }`
-   * against the theme stylesheet at that kit-relative path as well. Under
-   * the other outputs it is loaded for `classSource` alone, which asks it
-   * whether a class is a utility.
+   * against the theme stylesheet at that kit-relative path as well. With
+   * `convertStyles`, under every output, a style's theme variables become
+   * the utilities of that theme's tokens (`var(--color-primary)` as
+   * `bg-primary`) where the theme stylesheet is a shared module of the
+   * styling, which `add` copies to the consumer; otherwise they stay
+   * arbitrary values. Under the other outputs it is otherwise loaded for
+   * `classSource` alone, which asks it whether a class is a utility.
    */
   compiler?: boolean | KitTailwindCompiler;
 }
@@ -1099,15 +1412,26 @@ export function validateConfiguration(
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return ["configuration must be an object"];
   }
-  const configuration = value as Record<string, unknown>;
-  if (configuration.stylings !== undefined) {
+  const authored = value as Record<string, unknown>;
+  if (authored.stylings !== undefined) {
     // Each styling is validated as the configuration it amounts to.
-    return validateStylings(configuration, (styling) =>
+    return validateStylings(authored, (styling) =>
       validateConfiguration(styling, { unknownTopLevelKeys }),
     );
   }
   const problems: string[] =
-    unknownTopLevelKeys === "error" ? topLevelKeyProblems(configuration) : [];
+    unknownTopLevelKeys === "error" ? topLevelKeyProblems(authored) : [];
+  // The rest is checked against the targets by name, each with its own
+  // settings, as every reader sees them.
+  const targetProblems = validateTargets(authored.targets);
+  const configuration: Record<string, unknown> =
+    targetProblems.length === 0
+      ? {
+          ...authored,
+          targetSettings: undefined,
+          ...normalizedTargets(authored.targets as unknown[]),
+        }
+      : authored;
   for (const key of ["defaultStyling", "stylesheetStyling"]) {
     if (configuration[key] !== undefined) {
       problems.push(
@@ -1121,9 +1445,7 @@ export function validateConfiguration(
   }
 
   problems.push(
-    ...validateNameList(configuration.targets, "targets", targetNames, {
-      required: true,
-    }),
+    ...targetProblems,
     ...validateNameList(configuration.styling, "styling", stylingNames, {
       required: false,
     }),
@@ -1146,7 +1468,9 @@ export function validateConfiguration(
       !stylesheetPlacements.includes(placement as string)
     ) {
       problems.push(
-        `'${key}' must be one of ${stylesheetPlacements.join(", ")}`,
+        key === "stylesheetPlacement"
+          ? `'${key}' must be one of ${stylesheetPlacements.join(", ")}; to place one target's stylesheets, give the target an entry in 'targets', such as { target: 'vue', stylesheetPlacement: 'in-file' }`
+          : `'${key}' must be one of ${stylesheetPlacements.join(", ")}`,
       );
     }
   }
@@ -1158,10 +1482,9 @@ export function validateConfiguration(
       "'stylingStrategy' and 'stylesheetPlacement' are both set; keep stylesheetPlacement",
     );
   }
-  const stylesheetPlacement =
-    configuration.stylesheetPlacement ??
-    configuration.stylingStrategy ??
-    "in-file";
+  // The targets whose stylesheets are not in a file of their own, which
+  // every rule that needs one names.
+  const notSeparate = targetsNotSeparate(configuration);
 
   const stylesheetLink = configuration.stylesheetLink;
   if (
@@ -1174,10 +1497,16 @@ export function validateConfiguration(
   } else if (
     stylesheetLink !== undefined &&
     stylesheetLink !== "component" &&
-    stylesheetPlacement !== "separate-file"
+    targetsOf(configuration).length > 0 &&
+    notSeparate.length === targetsOf(configuration).length
   ) {
+    // The link applies to the targets whose stylesheets sit beside their
+    // components; a target that keeps them in its own files builds as under
+    // 'component', so the key needs at least one target it applies to.
     problems.push(
-      `'stylesheetLink' of '${stylesheetLink}' requires 'stylesheetPlacement' of 'separate-file'`,
+      placesEachTarget(configuration)
+        ? `'stylesheetLink' of '${stylesheetLink}' requires 'stylesheetPlacement' of 'separate-file' on at least one target: it applies to the targets whose stylesheets sit beside their components, and ${failingPlacements(notSeparate)}. ${placementFix(configuration, notSeparate.slice(0, 1))}`
+        : `'stylesheetLink' of '${stylesheetLink}' requires 'stylesheetPlacement' of 'separate-file'`,
     );
   }
 
@@ -1192,9 +1521,14 @@ export function validateConfiguration(
       problems.push(
         "'compiledStylesheetDirectory' must be a directory inside the kit, relative to its root",
       );
-    } else if (stylesheetPlacement !== "separate-file") {
+    } else if (
+      targetsOf(configuration).length > 0 &&
+      notSeparate.length === targetsOf(configuration).length
+    ) {
       problems.push(
-        "'compiledStylesheetDirectory' requires 'stylesheetPlacement' of 'separate-file'",
+        placesEachTarget(configuration)
+          ? `'compiledStylesheetDirectory' requires 'stylesheetPlacement' of 'separate-file' on at least one target: it holds compiled copies of the stylesheets the build writes beside the components, and ${failingPlacements(notSeparate)}. ${placementFix(configuration, notSeparate.slice(0, 1))}`
+          : "'compiledStylesheetDirectory' requires 'stylesheetPlacement' of 'separate-file'",
       );
     } else if (configuration.stylingLanguage === "less") {
       problems.push(
@@ -1379,26 +1713,30 @@ function validateTailwindApply(
       `${requires} scripted targets: an @apply statement is resolved by a Tailwind build of the component's stylesheet, and the html target's output passes through none. Remove 'html' from 'targets'`,
     );
   }
-  const placement =
-    configuration.stylesheetPlacement ??
-    configuration.stylingStrategy ??
-    "in-file";
-  const unread =
-    placement === "inline"
-      ? targets.filter((target) => target !== "html")
-      : placement === "in-file"
-        ? everyTargetExtension()
-            .filter(
-              (extension) =>
-                targets.includes(extension.key) &&
-                (extension as TargetExtension).compilesInDocumentStyles !==
-                  true,
-            )
-            .map((extension) => extension.key)
-        : [];
+  // Each scripted target writes a stylesheet a Tailwind build reads under
+  // 'separate-file', and under 'in-file' when it compiles its style blocks.
+  const unread = everyTargetExtension()
+    .filter((extension) => targets.includes(extension.key))
+    .map((extension) => ({
+      target: extension.key as TargetName,
+      placement: stylesheetPlacementOf(
+        configuration,
+        extension.key as TargetName,
+      ),
+      compiles:
+        (extension as TargetExtension).compilesInDocumentStyles === true,
+    }))
+    .filter(
+      ({ placement, compiles }) =>
+        placement === "inline" || (placement === "in-file" && !compiles),
+    );
   if (unread.length > 0) {
+    const named = unread.map(({ target }) => target).join(", ");
+    const writes = unread.length === 1 ? " writes" : "s write";
     problems.push(
-      `${requires} a stylesheet a Tailwind build reads: under 'stylesheetPlacement' of '${String(placement)}' the ${unread.join(", ")} target${unread.length === 1 ? " writes" : "s write"} none. Set 'stylesheetPlacement' to 'separate-file'`,
+      placesEachTarget(configuration)
+        ? `${requires} a stylesheet a Tailwind build reads: ${failingPlacements(unread)}, under which the ${named} target${writes} none. ${placementFix(configuration, unread)}`
+        : `${requires} a stylesheet a Tailwind build reads: under 'stylesheetPlacement' of '${unread[0].placement}' the ${named} target${writes} none. ${placementFix(configuration, unread)}`,
     );
   }
   if (
@@ -1929,8 +2267,15 @@ function baseStylesheetEntryIndex(
   });
 }
 
-/** A kit-relative path with forward slashes and no trailing one. */
-function normalizedSource(path: string): string {
+/**
+ * A kit-relative path with forward slashes and no trailing one.
+ *
+ * @param path - The path.
+ * @returns The path, normalized.
+ * @example
+ * normalizedSource('./src\\styles/'); // 'src/styles'
+ */
+export function normalizedSource(path: string): string {
   return posix.normalize(path.replace(/\\/g, "/")).replace(/\/+$/, "");
 }
 
@@ -2173,6 +2518,18 @@ function validatePackages(configuration: Record<string, unknown>): string[] {
       "'packages' requires 'stylesheetLink' of 'both' or 'none': the stylesheets are written into the styles package, so a component cannot link its own beside it",
     );
   }
+  // A target that keeps its styles in its components' own files has no
+  // stylesheet for the styles package, and its package would publish
+  // linked and unlinked modules the build never writes.
+  const notSeparate = targetsNotSeparate(
+    configuration,
+    targetsOf(configuration).filter((target) => target !== "html"),
+  );
+  if (notSeparate.length > 0) {
+    problems.push(
+      `'packages' requires 'stylesheetPlacement' of 'separate-file' on every target: the components' stylesheets are written into the styles package, and ${failingPlacements(notSeparate)}. ${placementFix(configuration, notSeparate)}`,
+    );
+  }
   return problems;
 }
 
@@ -2221,11 +2578,14 @@ function validateStylingClassScope(
   const targets: readonly unknown[] = Array.isArray(configuration.targets)
     ? configuration.targets
     : [];
-  const placement = configuration.stylesheetPlacement ?? "in-file";
   const scripted = everyTargetExtension()
     .filter((extension) => targets.includes(extension.key))
     .map((extension) => ({
       key: extension.key,
+      placement: stylesheetPlacementOf(
+        configuration,
+        extension.key as TargetName,
+      ),
       placements: [
         ...linkPlacementsOf(
           classScopeOf({ stylingClassScope: classScope }),
@@ -2234,9 +2594,23 @@ function validateStylingClassScope(
       ] as unknown[],
     }));
   const unsupported = scripted.filter(
-    (target) => !target.placements.includes(placement),
+    (target) => !target.placements.includes(target.placement),
   );
-  if (unsupported.length > 0) {
+  if (unsupported.length > 0 && placesEachTarget(configuration)) {
+    // Each target is placed on its own, so each needs a placement of its
+    // own scope's.
+    for (const target of unsupported) {
+      const wanted = stylesheetPlacements.filter((candidate) =>
+        target.placements.includes(candidate),
+      );
+      problems.push(
+        wanted.length === 0
+          ? `${requires} targets that write CSS Modules, and the ${target.key} target writes none`
+          : `${requires} each target's 'stylesheetPlacement' to be one it writes CSS Modules under: the ${target.key} target writes them under ${wanted.map((candidate) => `'${candidate}'`).join(" or ")}, and none under '${target.placement}'. ${placementFix(configuration, [{ target: target.key as TargetName }], wanted[wanted.length - 1] as StylesheetPlacement)}`,
+      );
+    }
+  } else if (unsupported.length > 0) {
+    const placement = unsupported[0].placement;
     // The placements every scripted target of the kit writes the scope under.
     const shared = stylesheetPlacements.filter((candidate) =>
       scripted.every((target) => target.placements.includes(candidate)),
@@ -2305,11 +2679,24 @@ function validateVanillaExtract(
   }
   const problems: string[] = [];
   const requires = "'stylingLanguage' of 'vanilla-extract' requires";
-  const placement = configuration.stylesheetPlacement ?? "in-file";
-  if (placement !== "separate-file") {
-    problems.push(
-      `${requires} 'stylesheetPlacement' of 'separate-file': each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and none is written under '${String(placement)}'. Set 'stylesheetPlacement' to 'separate-file'`,
+  if (placesEachTarget(configuration)) {
+    // The html target is built in css, under any placement.
+    const failing = targetsNotSeparate(
+      configuration,
+      targetsOf(configuration).filter((target) => target !== "html"),
     );
+    if (failing.length > 0) {
+      problems.push(
+        `${requires} 'stylesheetPlacement' of 'separate-file' on every scripted target: each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and ${failingPlacements(failing)}, under which none is written. ${placementFix(configuration, failing)}`,
+      );
+    }
+  } else {
+    const placement = configuration.stylesheetPlacement ?? "in-file";
+    if (placement !== "separate-file") {
+      problems.push(
+        `${requires} 'stylesheetPlacement' of 'separate-file': each stylesheet is a module of its own, '<Name>.css.ts', beside its component, and none is written under '${String(placement)}'. Set 'stylesheetPlacement' to 'separate-file'`,
+      );
+    }
   }
   const stylesheetLink = configuration.stylesheetLink ?? "component";
   if (stylesheetLink === "both" || stylesheetLink === "none") {
@@ -2478,8 +2865,8 @@ function validateNameList(
  * });
  * ```
  */
-export function defineKit(configuration: KitDefinition): KitConfiguration {
-  return configuration as KitConfiguration;
+export function defineKit(configuration: KitDefinition): KitDefinition {
+  return configuration;
 }
 
 /**
@@ -2488,8 +2875,14 @@ export function defineKit(configuration: KitDefinition): KitConfiguration {
  * `stylings` for a kit delivered in several.
  */
 export type KitDefinition =
-  | KitConfiguration
-  | (Omit<KitConfiguration, "styling" | "stylings"> & {
+  | (Omit<KitConfiguration, "targets" | "targetSettings"> & {
+      targets: KitTarget[];
+    })
+  | (Omit<
+      KitConfiguration,
+      "styling" | "stylings" | "targets" | "targetSettings"
+    > & {
+      targets: KitTarget[];
       styling?: never;
       stylings: Record<string, KitStylingConfiguration>;
     });
@@ -2828,10 +3221,15 @@ export function resolveKitConfiguration(
       `${file.name} is invalid:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`,
     );
   }
-  const authored = {
-    ...(parsed as KitConfiguration),
+  // Every reader sees the targets by name, each entry's settings apart;
+  // `targetSettings` comes from the entries alone, never from the file,
+  // where `scaffold-ui-kit.config.json` would otherwise let it through.
+  const { targetSettings: _written, ...written } = parsed as KitConfiguration;
+  const authored: KitConfiguration = {
+    ...written,
     // `styling` is optional in the file; a kit without it applies none.
-    styling: (parsed as KitConfiguration).styling ?? [],
+    styling: written.styling ?? [],
+    ...normalizedTargets((parsed as { targets: unknown[] }).targets),
   };
   // A kit delivered in several stylings reads as its default one at the top
   // level, each styling beside it under `stylings`.

@@ -17,6 +17,8 @@ import type { StylesheetPlacement } from "@js-template-engine/types";
 import {
   baseStylesheetModuleName,
   sharedModuleNames,
+  stylesheetLinkOf,
+  stylesheetPlacementOf,
   type AddOwnership,
   type BemMode,
   type KitConfiguration,
@@ -35,9 +37,11 @@ import {
 } from "./extensions";
 import {
   directoryImportOf,
+  everyTargetOf,
   importOf,
   type PackageExports,
 } from "./package-exports";
+import { kitExportsOf } from "./kit-exports";
 import { packageOfPath, type KitLayout } from "./kit-packages";
 import {
   resolveRelativeImport,
@@ -140,8 +144,19 @@ export interface KitManifest {
     binding?: { form: "default" | "namespace"; name: string };
     styleBlockAttribute?: string;
   };
-  /** Where the build placed each component's stylesheet. */
+  /**
+   * Where the build placed each component's stylesheet. When the targets'
+   * placements differ, {@link targetStylesheetPlacements} gives each one's,
+   * and this is the first target's.
+   */
   stylesheetPlacement: StylesheetPlacement;
+  /**
+   * Each target's placement, by target, recorded when the targets'
+   * placements differ, such as `{ react: 'separate-file', vue: 'in-file' }`.
+   * A reader takes a target's placement from here when it is present, and
+   * from {@link stylesheetPlacement} otherwise.
+   */
+  targetStylesheetPlacements?: Partial<Record<TargetName, StylesheetPlacement>>;
   /**
    * The Sass load paths the kit's stylesheets compile against, relative to
    * the kit root, which a copied stylesheet may still need; one in another
@@ -328,8 +343,9 @@ export interface KitManifestTailwind {
   classMerge?: { importSource: string; name: string };
   /**
    * What the kit's utilities were compiled with, recorded when the kit
-   * converts through the installed `tailwindcss` or asks it which classes
-   * are utilities: the theme stylesheet's kit-relative path when it has
+   * converts through the installed `tailwindcss`, reads its styles' theme
+   * variables through it, or asks it which classes are utilities: the
+   * theme stylesheet's kit-relative path when it has
    * one, and whether each element carries a reset from Tailwind's
    * preflight.
    */
@@ -510,6 +526,45 @@ export interface KitManifestInput {
    * styling's directory in a kit delivered in several.
    */
   distDirectory?: string;
+  /**
+   * Hands the pieces no export reaches back as
+   * {@link KitManifestResult.exportGaps} instead of reporting them as
+   * errors, for a build of several stylings to report every styling's
+   * together with {@link exportGapErrors}.
+   */
+  deferExportGaps?: boolean;
+}
+
+/** Pieces no export of one `package.json` reaches, and an export that would. */
+export interface ExportGap {
+  /** The `package.json`, relative to the kit root. */
+  label: string;
+  /** An export that reaches the pieces, as its key and its value. */
+  suggestion: [string, string];
+  /** The pieces, relative to the package. */
+  paths: string[];
+}
+
+/**
+ * What a declared `add.ownership: 'partial'` finds missing from a kit's
+ * exports, for one build of its components.
+ */
+export interface ExportGaps {
+  /** The `package.json` holding the manifest, relative to the kit root. */
+  label: string;
+  /** Its package's name. */
+  packageName: string;
+  /** Its directory, absolute. */
+  directory: string;
+  /** Its `exports`, as written. */
+  exportsField: PackageExports;
+  /** The pieces no export reaches, by the export that would. */
+  gaps: ExportGap[];
+  /**
+   * Each target's pieces in the kit root package, and the entries the
+   * scaffolder publishes them under; none for a kit built into packages.
+   */
+  targets: Array<{ pieces: string[]; exports: Record<string, string> }>;
 }
 
 /** The manifest, or the problems that keep the build from writing it. */
@@ -518,6 +573,11 @@ export interface KitManifestResult {
   errors: string[];
   /** What the build warns of without failing. */
   warnings: string[];
+  /**
+   * Under {@link KitManifestInput.deferExportGaps}, the pieces no export
+   * reaches, which fail the build as errors do.
+   */
+  exportGaps?: ExportGaps;
 }
 
 /** The fields of a kit's `package.json` the manifest reads. */
@@ -622,7 +682,10 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
     configuration.stylingLanguage === "vanilla-extract"
       ? "full"
       : undefined);
-  const linksBoth = configuration.stylesheetLink === "both";
+  // A target that keeps its styles in its components' own files publishes
+  // them as under 'component'.
+  const linksBothOn = (target: TargetName): boolean =>
+    stylesheetLinkOf(configuration, target) === "both";
   const packageJsonLabel = (entry: ManifestPackage): string =>
     toPosixPath(relative(kitDirectory, join(entry.directory, "package.json")));
   // A file's package and path there; one outside every package is an error.
@@ -667,15 +730,22 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   };
   // The leavable pieces no export reaches, grouped by the package.json
   // that would publish them and an export that would.
-  const gaps = new Map<string, Set<string>>();
+  const gaps = new Map<string, ExportGap>();
   const recordGap = (
     entry: ManifestPackage,
     path: string,
-    suggestion: string,
+    suggestion: [string, string],
   ): void => {
-    const key = `${packageJsonLabel(entry)}\u0000${suggestion}`;
-    gaps.set(key, (gaps.get(key) ?? new Set()).add(path));
+    const label = packageJsonLabel(entry);
+    const key = `${label}\u0000${suggestion.join("\u0000")}`;
+    const gap = gaps.get(key) ?? { label, suggestion, paths: [] };
+    if (!gap.paths.includes(path)) gap.paths.push(path);
+    gaps.set(key, gap);
   };
+  // The pieces of each target the kit root package holds, and the
+  // directories its compiled stylesheets were written into.
+  const rootPieces = new Map<TargetName, string[]>();
+  const stylesheetDirectories = new Map<TargetName, Set<string>>();
   const packageNamed = (name: string | undefined): ManifestPackage =>
     packages.find((entry) => entry.name === name) ?? own;
   // Component stylesheets the build did not compile for consumers.
@@ -760,8 +830,20 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
         const componentExport = suggestedExport(
           entry.component.path,
           target,
-          linksBoth && layout === undefined,
+          linksBothOn(target) && layout === undefined,
         );
+        if (layout === undefined) {
+          const pieces = rootPieces.get(target) ?? [];
+          pieces.push(entry.component.path);
+          if (entry.css !== undefined) {
+            pieces.push(entry.css.path);
+            const directories =
+              stylesheetDirectories.get(target) ?? new Set<string>();
+            directories.add(posix.dirname(entry.css.path));
+            stylesheetDirectories.set(target, directories);
+          }
+          rootPieces.set(target, pieces);
+        }
         if (entry.component.import === undefined) {
           recordGap(componentPackage, entry.component.path, componentExport);
         }
@@ -781,7 +863,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
               : suggestedExport(
                   entry.css.path,
                   target,
-                  linksBoth && layout === undefined,
+                  linksBothOn(target) && layout === undefined,
                 ),
           );
         } else if (entry.stylesheet !== undefined && entry.css === undefined) {
@@ -883,17 +965,46 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
   const ownership: AddOwnership =
     declared ?? (gaps.size === 0 && uncompiled.size === 0 ? "partial" : "full");
   const failsOnGaps = declared === "partial";
-  const reportsGaps = declared === undefined || failsOnGaps;
-  if (reportsGaps) {
-    for (const [key, pathSet] of gaps) {
-      const [label, suggestion] = key.split("\u0000");
-      const paths = [...pathSet];
-      const listed =
-        paths.length > 3
-          ? `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more`
-          : paths.join(", ");
-      (failsOnGaps ? errors : warnings).push(
-        `${label}: ${failsOnGaps ? "error" : "warning"}: no export reaches ${listed}; for example, add ${suggestion} to "exports"`,
+  let exportGaps: ExportGaps | undefined;
+  if (failsOnGaps && gaps.size > 0) {
+    // Each target's pieces in the kit root and the entries the scaffolder
+    // publishes them under; a kit built into packages has the build write
+    // its target packages' exports, so only the gaps are named.
+    const distDirectory = input.distDirectory ?? "dist";
+    const styling = distDirectory.replace(/^dist\/?/, "");
+    exportGaps = {
+      label: packageJsonLabel(own),
+      packageName: own.name,
+      directory: own.directory,
+      exportsField: own.packageJson.exports,
+      gaps: [...gaps.values()],
+      targets: [...rootPieces].map(([target, pieces]) => {
+        const directories = stylesheetDirectories.get(target);
+        return {
+          pieces,
+          exports: kitExportsOf({
+            targets: [target],
+            linksBoth: linksBothOn(target),
+            // Only stylesheets written beside the components are reached
+            // through the target's own entry; others, such as a shared
+            // compiled directory, take the export suggested for them.
+            stylesheets:
+              directories !== undefined &&
+              [...directories].every(
+                (directory) => directory === `${distDirectory}/${target}`,
+              ),
+            ...(styling === "" ? {} : { styling }),
+          }),
+        };
+      }),
+    };
+    if (!input.deferExportGaps) {
+      errors.push(...exportGapErrors([exportGaps]));
+    }
+  } else if (declared === undefined) {
+    for (const { label, suggestion, paths } of gaps.values()) {
+      warnings.push(
+        `${label}: warning: no export reaches ${listedPaths(paths)}; for example, add ${formatExport(suggestion)} to "exports"`,
       );
     }
   }
@@ -903,14 +1014,9 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
       `${configurationName}: warning: ${paths.length} component stylesheet${paths.length === 1 ? " is" : "s are"} not compiled to CSS for consumers (${paths.slice(0, 3).join(", ")}${paths.length > 3 ? " and more" : ""}); the build compiles them under stylesheetLink "both" or a declared add.ownership of "partial"`,
     );
   }
-  if (
-    reportsGaps &&
-    (gaps.size > 0 || (declared === undefined && uncompiled.size > 0))
-  ) {
-    (failsOnGaps ? errors : warnings).push(
-      failsOnGaps
-        ? 'package.json: note: under add.ownership "partial" a consumer who copies only part of a component imports the rest from the package, by its exports. A kit that exports nothing per piece builds only for full ownership: set add.ownership to "full" to have its consumers copy every piece instead.'
-        : 'package.json: note: not every piece a consumer could leave in the package is exported, so the manifest records ownership "full" and the kit\'s consumers copy every piece of a component. Export each piece and set add.ownership to "partial" to let a consumer own part of one, or set "full" to say so and silence these warnings.',
+  if (declared === undefined && (gaps.size > 0 || uncompiled.size > 0)) {
+    warnings.push(
+      'package.json: note: not every piece a consumer could leave in the package is exported, so the manifest records ownership "full" and the kit\'s consumers copy every piece of a component. Export each piece and set add.ownership to "partial" to let a consumer own part of one, or set "full" to say so and silence these warnings.',
     );
   }
 
@@ -1031,7 +1137,7 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
       stylingNesting: configuration.stylingNesting ?? "flat",
       stylingClassScope: configuration.stylingClassScope ?? "global",
       ...classScopeLinkOf(configuration),
-      stylesheetPlacement: configuration.stylesheetPlacement ?? "in-file",
+      ...stylesheetPlacementEntries(configuration, manifestTargets),
       loadPaths,
       consumerConfiguration:
         configuration.add?.consumerConfiguration ??
@@ -1045,6 +1151,34 @@ export function createKitManifest(input: KitManifestInput): KitManifestResult {
     },
     errors,
     warnings,
+    ...(input.deferExportGaps && exportGaps !== undefined
+      ? { exportGaps }
+      : {}),
+  };
+}
+
+/**
+ * The manifest's `stylesheetPlacement`, and under it each target's when the
+ * targets' placements differ: the placement they share, or else the first
+ * target's.
+ */
+function stylesheetPlacementEntries(
+  configuration: KitConfiguration,
+  targets: readonly TargetName[],
+): Pick<KitManifest, "stylesheetPlacement" | "targetStylesheetPlacements"> {
+  const placements = targets.map(
+    (target) => [target, stylesheetPlacementOf(configuration, target)] as const,
+  );
+  const distinct = new Set(placements.map(([, placement]) => placement));
+  if (distinct.size <= 1) {
+    return {
+      stylesheetPlacement:
+        placements[0]?.[1] ?? stylesheetPlacementOf(configuration, "html"),
+    };
+  }
+  return {
+    stylesheetPlacement: placements[0][1],
+    targetStylesheetPlacements: Object.fromEntries(placements),
   };
 }
 
@@ -1088,7 +1222,9 @@ function manifestCompilerOptions(
     tailwind.classSource !== undefined && tailwind.classSource !== false;
   const requested = tailwind.compiler;
   const loads =
-    requested !== undefined && requested !== false && (converts || reads);
+    requested !== undefined &&
+    requested !== false &&
+    (converts || reads || tailwind.convertStyles === true);
   return {
     ...(loads
       ? {
@@ -1482,18 +1618,18 @@ function kebabCase(name: string): string {
 }
 
 /**
- * An export that would reach a built file and its siblings, as a
- * `"key": "target"` pair: the module's directory without `dist/`, with the
- * extension a consumer leaves off (a `.ts`/`.tsx` module) dropped from the
- * key, and a stylesheet's kept. Under `stylesheetLink: 'both'` a scripted
- * target's component module, rendered unlinked, is suggested under an
- * `/unlinked/` subpath, beside the linked module the target's barrel exports.
+ * An export that would reach a built file and its siblings, as its key and
+ * its target: the module's directory without `dist/`, with the extension a
+ * consumer leaves off (a `.ts`/`.tsx` module) dropped from the key, and a
+ * stylesheet's kept. Under `stylesheetLink: 'both'` a scripted target's
+ * component module, rendered unlinked, is suggested under an `/unlinked/`
+ * subpath, beside the linked module the target's barrel exports.
  */
 function suggestedExport(
   path: string,
   target: TargetName,
   linksBoth: boolean,
-): string {
+): [string, string] {
   const directory = posix.dirname(path);
   const extension = extname(path);
   let keyDirectory = directory.replace(/^dist(\/|$)/, "");
@@ -1508,31 +1644,227 @@ function suggestedExport(
   }
   const keyBase = keyDirectory === "" ? "." : `./${keyDirectory}`;
   if (extension === ".ts" || extension === ".tsx") {
-    return `"${keyBase}/*": "./${directory}/*${extension}"`;
+    return [`${keyBase}/*`, `./${directory}/*${extension}`];
   }
   if (extension === ".vue" || extension === ".svelte") {
-    return `"${keyBase}/*": "./${directory}/*"`;
+    return [`${keyBase}/*`, `./${directory}/*`];
   }
-  return `"${keyBase}/*${extension}": "./${directory}/*${extension}"`;
+  return [`${keyBase}/*${extension}`, `./${directory}/*${extension}`];
 }
 
-/** The export that would reach a shared module. */
+/** The export that would reach a shared module, as its key and its target. */
 function suggestedSharedExport(
   name: string,
   source: string,
   isDirectory: boolean,
   files: string[],
-): string {
+): [string, string] {
   if (!isDirectory) {
-    return `"./${name}${extname(source)}": "./${source}"`;
+    return [`./${name}${extname(source)}`, `./${source}`];
   }
   const extensions = new Set(files.map((file) => extname(file)));
   const extension = extensions.size === 1 ? [...extensions][0] : "";
-  return `"./${name}/*": "./${source}/*${extension === ".ts" || extension === ".js" ? extension : ""}"`;
+  return [
+    `./${name}/*`,
+    `./${source}/*${extension === ".ts" || extension === ".js" ? extension : ""}`,
+  ];
 }
 
-/** Every file under a directory, absolute, sorted. */
-function filesUnder(directory: string): string[] {
+/** An `exports` entry as it is written in `package.json`. */
+function formatExport([key, target]: [string, string]): string {
+  return `${JSON.stringify(key)}: ${JSON.stringify(target)}`;
+}
+
+/** The first three paths, and how many more. */
+function listedPaths(paths: string[]): string {
+  return paths.length > 3
+    ? `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more`
+    : paths.join(", ");
+}
+
+/**
+ * Whether an `exports` value leads to a file the package holds: a target
+ * that names one, or a pattern one matches. Directories named
+ * `node_modules` are not searched.
+ */
+function reachesAFile(directory: string, value: unknown): boolean {
+  return everyTargetOf(value).some((target) => {
+    const [prefix, suffix, ...rest] = target.split("*");
+    if (suffix === undefined) {
+      return existsSync(join(directory, target));
+    }
+    if (rest.length > 0) return false;
+    // The pattern's files lie under the directory its prefix ends in.
+    const base = join(directory, posix.dirname(`${prefix}x`));
+    if (!existsSync(base) || !statSync(base).isDirectory()) return false;
+    return filesUnder(base, ["node_modules"]).some((path) => {
+      const relativePath = toPosixPath(relative(directory, path));
+      return (
+        relativePath.length >= prefix.length + suffix.length + 1 &&
+        relativePath.startsWith(prefix) &&
+        relativePath.endsWith(suffix)
+      );
+    });
+  });
+}
+
+/**
+ * The entries a kit root's `exports` is missing, as one block that reaches
+ * every piece once pasted: for a target none of whose pieces the exports
+ * reach, every entry the scaffolder writes for it, and then the suggestion
+ * of each gap still unreached. An entry the kit has under the same key is
+ * replaced only when its value leads to no file; a working one is kept.
+ * `undefined` when no such block reaches every piece, or for an `exports`
+ * that is not a map of subpaths, which a pasted entry cannot join.
+ */
+function missingExports(
+  list: ExportGaps[],
+  gaps: ExportGap[],
+): { entries: Record<string, string>; replaced: string[] } | undefined {
+  const { exportsField, packageName, directory } = list[0];
+  if (
+    exportsField !== undefined &&
+    (typeof exportsField !== "object" ||
+      exportsField === null ||
+      Array.isArray(exportsField) ||
+      !Object.keys(exportsField).every((key) => key.startsWith(".")))
+  ) {
+    return undefined;
+  }
+  const current = (exportsField ?? {}) as Record<string, unknown>;
+  const reached = (exports: Record<string, unknown>, path: string): boolean =>
+    importOf(packageName, exports, path) !== undefined;
+  const entries: Record<string, string> = {};
+  const replaced: string[] = [];
+  const add = (key: string, target: string): void => {
+    if (current[key] === target || entries[key] !== undefined) return;
+    const has = Object.prototype.hasOwnProperty.call(current, key);
+    if (has && reachesAFile(directory, current[key])) return;
+    entries[key] = target;
+    if (has) replaced.push(key);
+  };
+  const targets = list.flatMap((each) => each.targets);
+  for (const { pieces, exports } of targets) {
+    if (pieces.every((path) => !reached(current, path))) {
+      for (const [key, target] of Object.entries(exports)) add(key, target);
+    }
+  }
+  for (const gap of gaps) {
+    const merged = { ...current, ...entries };
+    if (gap.paths.some((path) => !reached(merged, path))) {
+      add(...gap.suggestion);
+    }
+  }
+  // Pasted, the block reaches every piece, those reached before included.
+  const merged = { ...current, ...entries };
+  const pieces = [
+    ...targets.flatMap((each) => each.pieces),
+    ...gaps.flatMap((gap) => gap.paths),
+  ];
+  if (!pieces.every((path) => reached(merged, path))) return undefined;
+  return { entries, replaced };
+}
+
+/**
+ * The errors a declared `add.ownership: 'partial'` reports for the pieces
+ * no export reaches, from one build of a kit's components or from each
+ * styling's of a kit delivered in several. When the kit root's
+ * `package.json` lacks more than one entry, they are reported together:
+ * one error naming the pieces, followed by every missing entry, ready to
+ * paste into `exports`. A styling and target the exports reach nothing of
+ * gets every entry the scaffolder writes for it; any other gap gets the
+ * export suggested for it. An entry the kit has that leads to a file is
+ * never replaced. One missing entry, a gap no such block closes, or a gap
+ * in a package of a kit built into packages, is reported per export that
+ * would reach it.
+ *
+ * @param list - What each build found missing, for one kit.
+ * @param failedStylings - The stylings of a kit of several whose builds
+ *   failed before their exports were checked, named in the report.
+ * @returns The errors, the note on partial ownership last; none when
+ *   nothing is missing.
+ * @example
+ * ```ts
+ * for (const line of exportGapErrors(gapsOfEachStyling)) console.error(line);
+ * ```
+ */
+export function exportGapErrors(
+  list: ExportGaps[],
+  failedStylings: string[] = [],
+): string[] {
+  // The gaps of every build, one per package.json and export.
+  const merged = new Map<string, ExportGap>();
+  for (const { gaps } of list) {
+    for (const gap of gaps) {
+      const key = `${gap.label}\u0000${gap.suggestion.join("\u0000")}`;
+      const known = merged.get(key);
+      if (known === undefined) {
+        merged.set(key, { ...gap, paths: [...gap.paths] });
+      } else {
+        for (const path of gap.paths) {
+          if (!known.paths.includes(path)) known.paths.push(path);
+        }
+      }
+    }
+  }
+  if (merged.size === 0) return [];
+  const gaps = [...merged.values()];
+  const perExport = (each: ExportGap[]): string[] =>
+    each.map(
+      ({ label, suggestion, paths }) =>
+        `${label}: error: no export reaches ${listedPaths(paths)}; for example, add ${formatExport(suggestion)} to "exports"`,
+    );
+  const root = list[0];
+  const rootGaps = gaps.filter((gap) => gap.label === root.label);
+  const missing = list.every((each) => each.targets.length === 0)
+    ? undefined
+    : missingExports(list, rootGaps);
+  const leftOut =
+    failedStylings.length === 0
+      ? undefined
+      : `the ${failedStylings.map((name) => `'${name}'`).join(", ")} styling${failedStylings.length === 1 ? "" : "s"} failed to build before ${failedStylings.length === 1 ? "its" : "their"} exports were checked, so ${failedStylings.length === 1 ? "it is" : "they are"} not covered here`;
+  const errors: string[] = [];
+  if (missing === undefined || Object.keys(missing.entries).length < 2) {
+    errors.push(...perExport(gaps));
+    if (leftOut !== undefined) {
+      errors.push(`${root.label}: note: ${leftOut}`);
+    }
+  } else {
+    const paths = [...new Set(rootGaps.flatMap((gap) => gap.paths))];
+    const named = paths.slice(0, 3);
+    const listed =
+      named.length === 1
+        ? named[0]
+        : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+    const unreached =
+      paths.length > 3 ? `${paths.length} pieces, such as ${listed}` : listed;
+    const entries = Object.entries(missing.entries);
+    const replaced =
+      missing.replaced.length === 0
+        ? ""
+        : `, in place of its ${missing.replaced.map((key) => JSON.stringify(key)).join(", ")}, which lead${missing.replaced.length === 1 ? "s" : ""} to no file`;
+    errors.push(
+      [
+        `${root.label}: error: no export reaches ${unreached}; add these ${entries.length} entries to "exports"${replaced}:`,
+        ...entries.map(
+          (entry, index) =>
+            `  ${formatExport(entry)}${index < entries.length - 1 ? "," : ""}`,
+        ),
+      ].join("\n"),
+    );
+    if (leftOut !== undefined) {
+      errors.push(`${root.label}: note: ${leftOut}`);
+    }
+    errors.push(...perExport(gaps.filter((gap) => gap.label !== root.label)));
+  }
+  errors.push(
+    'package.json: note: under add.ownership "partial" a consumer who copies only part of a component imports the rest from the package, by its exports. A kit that exports nothing per piece builds only for full ownership: set add.ownership to "full" to have its consumers copy every piece instead.',
+  );
+  return errors;
+}
+
+/** Every file under a directory, absolute, sorted, skipping directories by name. */
+function filesUnder(directory: string, skipped: string[] = []): string[] {
   const files: string[] = [];
   const visit = (current: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true }).sort(
@@ -1540,6 +1872,7 @@ function filesUnder(directory: string): string[] {
     )) {
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
+        if (skipped.includes(entry.name)) continue;
         visit(path);
       } else if (entry.isFile()) {
         files.push(path);

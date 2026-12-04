@@ -10,7 +10,9 @@ stylings the components are built with (each styling extension's name and
 its `classKind`, `semantic` for BEM and SUIT CSS and `utility` for Tailwind), the `bem`,
 `tailwind` and `svelte` blocks of the extensions in use with every default
 filled in, the kit's `stylesheetLink`, `stylingLanguage`, `stylingNesting`,
-`stylingClassScope`, `stylesheetPlacement` and `loadPaths`, and per component its kebab-case
+`stylingClassScope`, `stylesheetPlacement` (and, when the targets' placements
+differ, `targetStylesheetPlacements`, each target's by name, with
+`stylesheetPlacement` then the first target's) and `loadPaths`, and per component its kebab-case
 name, its compound membership, and its built files per target: the
 component module (or the html page), the stylesheet the build emitted, that
 stylesheet compiled to CSS, under `stylesheetLink: 'both'` its linked
@@ -63,6 +65,14 @@ with its owner.
   only a stylesheet imports the package's component, which loads the kit's
   sheet beside their copy. `"both"` lets them import the component
   unlinked.
+
+  When the kit's `exports` lacks more than one entry, as after a move to
+  [several stylings](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/documentation/several-stylings.md),
+  the build reports them in one error instead, with the entries to paste
+  into `exports`: for a target the exports reach nothing of, every entry
+  `initialize` would write for it, each styling's under its name, and for
+  any other piece the entry that reaches it. An entry that leads to a file
+  is never replaced.
 
 - `"full"` - its consumers copy every piece of a component, and the build
   requires no export per piece, as for a kit that exports only its barrels.

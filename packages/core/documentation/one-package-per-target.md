@@ -105,4 +105,7 @@ the author adds one: `"./react/_index.css": "./dist/react/_index.css"`, or
 `@acme/styles/react/_index.css`. A shared module's `source` and a load path
 may lie in any of the packages. `packages` covers the scripted targets: it
 needs `stylesheetLink` of `both` or `none`, and a kit with the `html` target
-stays one package.
+stays one package. Every target places its stylesheets `separate-file`,
+since the styles package holds them: a kit built into packages takes that
+placement for any target nothing places, and a target placed `in-file` or
+`inline` is an error naming it.

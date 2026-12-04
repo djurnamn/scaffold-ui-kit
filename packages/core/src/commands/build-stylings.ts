@@ -5,8 +5,10 @@ import type { Template } from "@js-template-engine/types";
 
 import type { ResolvedKitConfiguration } from "../configuration";
 import {
+  exportGapErrors,
   KIT_MANIFEST_KIT_KEYS,
   KIT_MANIFEST_PATH,
+  type ExportGaps,
   type KitManifest,
 } from "../kit-manifest";
 import { stylingDeliveriesOf, type StylingDelivery } from "../stylings";
@@ -26,6 +28,13 @@ export interface StylingBuild<Loaded = unknown> {
   writtenPaths: Set<string>;
   /** The manifest lines already printed, each printed once. */
   printed: Set<string>;
+  /**
+   * What each styling's build found missing from the kit's exports,
+   * reported once for every styling after the last is built.
+   */
+  exportGaps: ExportGaps[];
+  /** Whether the styling's build got as far as checking its exports. */
+  exportsChecked: boolean;
   /** The kit's templates, loaded by the first styling's build for them all. */
   loaded?: Loaded;
   /**
@@ -252,6 +261,9 @@ export async function buildStylings<Loaded>(
   const deliveries = stylingDeliveriesOf(resolved.configuration);
   const writtenPaths = new Set<string>();
   const printed = new Set<string>();
+  const exportGaps: ExportGaps[] = [];
+  // The stylings whose builds failed before their exports were checked.
+  const unchecked: string[] = [];
   const manifests: Array<{ name: string; manifest: KitManifest }> = [];
   const excludedByStyling = new Map<string, Set<string>>();
   const componentNames = new Set<string>();
@@ -267,6 +279,8 @@ export async function buildStylings<Loaded>(
       resolved,
       writtenPaths,
       printed,
+      exportGaps,
+      exportsChecked: false,
       loaded,
       failed: false,
       select: selection.select,
@@ -274,6 +288,9 @@ export async function buildStylings<Loaded>(
     };
     await build(styling);
     loaded = styling.loaded;
+    if (!styling.exportsChecked) {
+      unchecked.push(delivery.name);
+    }
     for (const name of seen) componentNames.add(name);
     excludedByStyling.set(delivery.name, excluded);
 
@@ -307,6 +324,12 @@ export async function buildStylings<Loaded>(
     if (styling.manifest !== undefined) {
       manifests.push({ name: delivery.name, manifest: styling.manifest });
     }
+  }
+
+  // Every styling's missing exports, as one block to paste.
+  for (const line of exportGapErrors(exportGaps, unchecked)) {
+    failed = true;
+    console.error(line);
   }
 
   for (const name of [...componentNames].sort()) {

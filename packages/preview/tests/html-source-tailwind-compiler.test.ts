@@ -32,23 +32,26 @@ function write(path: string, content: string): void {
   writeFileSync(join(kitRoot, path), content);
 }
 
-function configure(tailwind: string): void {
+function configure(tailwind: string, rest = ""): void {
   const configurationPath = join(kitRoot, "scaffold-ui-kit.ts");
   writeFileSync(
     configurationPath,
     readFileSync(join(fixture, "scaffold-ui-kit.ts"), "utf8").replace(
       "styling: [],",
-      `styling: ['tailwind'],\n  stylesheetPlacement: 'inline',\n  tailwind: ${tailwind},`,
+      `styling: ['tailwind'],\n  stylesheetPlacement: 'inline',\n  tailwind: ${tailwind},${rest}`,
     ),
   );
 }
 
-async function tagMarkup(context: PreviewContext): Promise<string> {
+async function tagMarkup(
+  context: PreviewContext,
+  name = "Tag",
+): Promise<string> {
   const components: EnumeratedComponent[] = (
     await loadKit(context)
   ).components.map((entry) => entry.component);
   const result = await printHtmlSource(context, components, {
-    component: components.find((component) => component.name === "Tag")!,
+    component: components.find((component) => component.name === name)!,
     props: {},
     named: {},
   });
@@ -66,6 +69,15 @@ beforeAll(() => {
   type: 'component',
   name: 'Tag',
   children: [{ type: 'element', tag: 'span', attributes: { class: 'tag' }, extensions: { tailwind: { classes: ['bg-brand', 'p-4', 'p-2'] } } }],
+};
+`,
+  );
+  write(
+    "src/components/chip.ts",
+    `export default {
+  type: 'component',
+  name: 'Chip',
+  children: [{ type: 'element', tag: 'span', attributes: { class: 'chip', style: { backgroundColor: 'var(--color-brand)', color: 'var(--color-zinc-900)' } } }],
 };
 `,
   );
@@ -118,6 +130,54 @@ describe("the html source of a kit converting through the Tailwind compiler", ()
     expect(await tagMarkup(context)).toBe(
       '<span class="tag bg-brand p-4 p-2"></span>\n',
     );
+  });
+
+  it("loads it for convertStyles when the utilities pass through as classes", async () => {
+    configure("{ convertStyles: true, compiler: { theme: 'src/tokens.css' } }");
+    const context = loadPreviewContext(kitRoot);
+    expect(context.styling.tailwindCompiler).toEqual({
+      theme: "src/tokens.css",
+    });
+    // The theme is no shared module, so its variable stays an arbitrary
+    // value, as in the build; the default theme's converts.
+    expect(await tagMarkup(context, "Chip")).toBe(
+      '<span class="chip bg-[var(--color-brand)] text-zinc-900"></span>\n',
+    );
+
+    // Shared, the theme's variable becomes its token's utility.
+    configure(
+      "{ convertStyles: true, compiler: { theme: 'src/tokens.css' } }",
+      "\n  add: { shared: [{ source: 'src/tokens.css' }] },",
+    );
+    expect(await tagMarkup(loadPreviewContext(kitRoot), "Chip")).toBe(
+      '<span class="chip bg-brand text-zinc-900"></span>\n',
+    );
+  });
+
+  it("reads a base stylesheet that is the theme as shared, as the build does", async () => {
+    configure(
+      "{ convertStyles: true, compiler: { theme: 'src/tokens.css' } }",
+      "\n  baseStylesheet: 'src/tokens.css',",
+    );
+    expect(await tagMarkup(loadPreviewContext(kitRoot), "Chip")).toBe(
+      '<span class="chip bg-brand text-zinc-900"></span>\n',
+    );
+  });
+
+  it("keeps the theme's variables arbitrary values where a stylesheet it imports is not shared", async () => {
+    write("src/tokens.css", '@import "./palette.css";');
+    write("src/palette.css", "@theme { --color-brand: #123456; }");
+    try {
+      configure(
+        "{ convertStyles: true, compiler: { theme: 'src/tokens.css' } }",
+        "\n  add: { shared: [{ source: 'src/tokens.css' }] },",
+      );
+      expect(await tagMarkup(loadPreviewContext(kitRoot), "Chip")).toBe(
+        '<span class="chip bg-[var(--color-brand)] text-zinc-900"></span>\n',
+      );
+    } finally {
+      write("src/tokens.css", "@theme { --color-brand: #123456; }");
+    }
   });
 
   it("loads none when the utilities pass through as classes", async () => {

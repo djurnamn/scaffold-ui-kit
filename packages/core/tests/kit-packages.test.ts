@@ -136,6 +136,44 @@ afterEach(() => {
 });
 
 describe("a kit built into packages", () => {
+  it("places every target's stylesheets separately when nothing sets a placement", async () => {
+    const { stylesheetPlacement: _placement, ...byDefault } = configuration;
+    writeFile(
+      "core/scaffold-ui-kit.json",
+      JSON.stringify({ ...byDefault }, null, 2),
+    );
+    await buildCommand(kitDirectory);
+    expect(messages().filter((line) => line.includes("error"))).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    expect(existsSync(at("vue", "dist"))).toBe(true);
+  });
+
+  it("refuses a target that keeps its styles in its components' own files, naming it", async () => {
+    const { stylesheetPlacement: _placement, ...byDefault } = configuration;
+    writeFile(
+      "core/scaffold-ui-kit.json",
+      JSON.stringify(
+        {
+          ...byDefault,
+          targets: ["react", { target: "vue", stylesheetPlacement: "in-file" }],
+        },
+        null,
+        2,
+      ),
+    );
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.map(([message]) => String(message))
+        .join("\n"),
+    ).toContain(
+      "'packages' requires 'stylesheetPlacement' of 'separate-file' on every target: the components' stylesheets are written into the styles package, and the vue target's is 'in-file'. Set it in 'targets': { target: 'vue', stylesheetPlacement: 'separate-file' }",
+    );
+    expect(existsSync(at("vue", "dist"))).toBe(false);
+  });
+
   it("copies an _index.scss driver into the target package, the styles package taking the target's index", async () => {
     writeFile("core/src/drivers/react/_index.scss", "// a driver\n");
     await buildCommand(kitDirectory);

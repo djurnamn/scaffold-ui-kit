@@ -8,6 +8,124 @@ this file. The five release together at the same version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-04
+
+Built on js-template-engine 2.5.0. Each target can place its
+stylesheets its own way, and a target with no placement set takes its
+framework's convention. A kit's components change as the engine's 2.5.0
+output does, and as the placement defaults below do. Read these before
+upgrading, each under Added or Changed:
+
+- A kit that sets no `stylesheetPlacement` places React and html stylesheets
+  `separate-file` and Vue and Svelte `in-file`. A kit that builds React now
+  gets a stylesheet beside each component where it got an in-file `<style>`
+  element, and an html page links a stylesheet beside it where it carried a
+  `<style>` element. Set `stylesheetPlacement` to keep the former placement.
+- A kit created by an earlier `initialize` sets `stylesheetPlacement:
+  "separate-file"` and builds as before. Removing that line to take the
+  conventions moves Vue and Svelte styles into the components, which
+  removes their stylesheets and unlinked modules (`./vue/*.css`,
+  `./vue/unlinked/*`) from the kit's exports: a breaking change for
+  consumers who import them.
+- A kit that sets no placement and declares `add.ownership: "partial"` can
+  fail its build, since its React and html stylesheets are new pieces no
+  export reaches; the error prints the entries to add, such as
+  `"./react/*.css": "./dist/react/*.css"`.
+- A `packages` kit needs every target `separate-file`, and places every
+  target there when nothing sets its placement; a target placed `in-file`
+  is a configuration error naming it.
+- A kit whose targets place their stylesheets differently raises its
+  `@scaffold-ui-kit/add` range to at least `^2.5.0`, since an earlier `add`
+  links every target's copies by the kit-wide `stylesheetLink`. A kit that
+  pins `add` to an exact version below 2.5.0 keeps its pin, with a build
+  warning.
+- A kit with `tailwind.output: "classes"`, `convertStyles` and `compiler`
+  set now loads the compiler, so its build fails without `tailwindcss`
+  installed.
+- `defineKit` returns `KitDefinition`, the configuration as written, in
+  place of `KitConfiguration`. Code that annotated its result as
+  `KitConfiguration` annotates it as `KitDefinition`, or reads the resolved
+  form from `resolveKitConfiguration`.
+- The error for a kit whose `exports` lack several entries has new text.
+- A kit with `stylingLanguage: "scss"` reads a `.styles.scss` source as
+  SCSS: its `@include` and `@use` lines reach the delivered SCSS, where
+  they were compiled away. A source holding a mixin or function
+  definition, control flow, `@extend` or a placeholder selector now fails
+  with its source line.
+
+### Added
+
+- **Compiled stylesheets write naming tokens from your Sass mixins.** A
+  kit's shared Sass mixin can use `:--part()`, `:--modifier()` and
+  `:--state()`; the compiled component stylesheets under
+  `compiledStylesheetDirectory` write them as the kit's classes, and a
+  token that cannot be written is a build error naming the sheet. The
+  delivered SCSS keeps the tokens for the consumer's own Sass build,
+  where use-naming's PostCSS plugin resolves them.
+
+- **`oneOf` takes modifier names.** `oneOf(['boxed', 'dense'], cases)`
+  writes naming tokens (`&:--modifier(boxed)`, `:--part(title)`), so its
+  keys need no Sass and hold under any naming convention. The `'--dense'`
+  form (`'--size_large'` included) still works and warns once; it is
+  removed in 3.0.0. An axis of
+  selector members only (`'[hidden]'`, `':first-child'`) is written the new
+  way too: its guards use `&` where they used `#{&}`, and an element key in
+  its cases becomes `:--part(...)`, which the build writes as the part's
+  full class. The compiled CSS is the same; delivered SCSS spells it
+  differently.
+
+- **Per-target settings in `targets`.** An entry of `targets` is a target
+  name, as before, or `{ target, stylesheetPlacement }`. A target's
+  placement is, most specific first, its entry, its styling's
+  `stylesheetPlacement`, the kit's, then its default. Every
+  placement-dependent rule applies per target: the stylesheet indexes and
+  the layer order module, the manifest's files, the suggested exports,
+  `stylingClassScope: "module"`, `tailwind.output: "apply"` and
+  `compiledStylesheetDirectory`. `stylesheetLink` stays one kit-wide value
+  for the separate-file targets: a target that keeps its styles in its own
+  files builds as under `"component"`, and `"none"` or `"both"` needs at
+  least one separate-file target. The manifest gains
+  `targetStylesheetPlacements` when the targets' placements differ.
+  scaffold-ui-kit exports `resolveKitConfiguration`,
+  `stylesheetPlacementOf`, `stylesheetLinkOf` and
+  `DEFAULT_STYLESHEET_PLACEMENTS`.
+- **A kit's own Tailwind tokens convert when its theme is shared.** Under
+  `convertStyles`, a variable of the kit's theme converts to its named
+  utility only when the theme, and every local stylesheet it imports, lies
+  in a shared module with `copy: "all"`, so it reaches the consumer's
+  Tailwind build; otherwise it stays arbitrary. scaffold-ui-kit exports
+  `tailwindThemeShared`, and the preview reads the same.
+- **`update` follows a target's styles between placements.** When a kit
+  moves a target's styles from a stylesheet into the component file,
+  `update` says so and that the stylesheet is no longer read, and reports an
+  edited stylesheet as a conflict so the edits are not lost. When a
+  component keeps separate files but has no styles any more, it says the
+  stylesheet can be removed, and once the consumer removes a file the kit no
+  longer writes, `update` forgets it. `add` links each target's copies by
+  the stylesheet link that target was built with.
+
+### Changed
+
+- **Conventional stylesheet placement by default.** See the first entries
+  above. `initialize` writes no `stylesheetPlacement` (the CSS Modules kit
+  keeps `separate-file`), writes `stylesheetLink: "both"` only when a target
+  is separate-file, and writes the linked, unlinked and `*.css` exports for
+  those targets alone, so a React and Vue kit gets React linked both ways
+  and Vue's style blocks.
+- **Every missing export prints as one block to paste.** Under
+  `add.ownership: "partial"`, a kit whose `exports` lack more than one entry
+  fails with one error that names the unreached pieces, then lists every
+  missing entry, one per line, ready to paste into `exports`. A key the kit
+  has is replaced only when its value leads to no file, and the replaced
+  keys are named. Under `stylings` the build reports every styling's gaps
+  once, after the last styling. One missing entry keeps its own message.
+- **Tailwind's compiler loads whenever `convertStyles` is on**, under any
+  output, in the build, the manifest and the preview's html pane. No
+  `tailwind-theme.css` is written under `output: "classes"`; ship the theme
+  stylesheet as a shared module for the consumer's Tailwind entry to import.
+- **`defineKit` returns `KitDefinition`.**
+- **The preview's html pane takes the html target's placement.**
+
 ## [2.4.0] - 2026-12-01
 
 A minor release on js-template-engine 2.4.0. A kit can be delivered in

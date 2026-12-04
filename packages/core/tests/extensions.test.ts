@@ -1,8 +1,16 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
 import { process, validateTemplate } from "@js-template-engine/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { KitConfiguration } from "../src/configuration";
-import { buildExtensions, everyTargetExtension } from "../src/extensions";
+import {
+  buildExtensions,
+  everyTargetExtension,
+  tailwindThemeShared,
+} from "../src/extensions";
 
 const baseConfiguration: KitConfiguration = {
   name: "kit",
@@ -252,5 +260,75 @@ describe("everyTargetExtension", () => {
       validateTemplate(template, { extensions: everyTargetExtension() }),
     ).toThrowError("in Vue, which camelizes a prop's name");
     expect(() => validateTemplate(template)).not.toThrow();
+  });
+});
+
+describe("tailwindThemeShared", () => {
+  let kitDirectory: string;
+  const compiler = { theme: "src/styles/theme.css" };
+  const write = (path: string, content: string): void => {
+    mkdirSync(dirname(join(kitDirectory, path)), { recursive: true });
+    writeFileSync(join(kitDirectory, path), content);
+  };
+  beforeEach(() => {
+    kitDirectory = mkdtempSync(join(tmpdir(), "theme-shared-"));
+    write("src/styles/theme.css", "@theme { --color-primary: #123456; }");
+  });
+  afterEach(() => {
+    rmSync(kitDirectory, { recursive: true, force: true });
+  });
+  const shared = (modules: Array<Record<string, unknown>> | undefined) =>
+    tailwindThemeShared(compiler, modules, kitDirectory);
+
+  it("reads a shared module that is the theme, or a directory copied whole holding it", () => {
+    expect(shared([{ source: "src/styles/theme.css" }])).toBe(true);
+    expect(shared([{ source: "./src/styles/" }])).toBe(true);
+    expect(shared([{ source: "src" }])).toBe(true);
+  });
+
+  it("is false without a theme, without a module holding it, or where add does not copy it", () => {
+    expect(tailwindThemeShared(true, [{ source: "src" }], kitDirectory)).toBe(
+      false,
+    );
+    expect(shared(undefined)).toBe(false);
+    expect(shared([{ source: "src/lib" }])).toBe(false);
+    expect(shared([{ source: "src/styles/theme" }])).toBe(false);
+    // Only the modules the components import are copied, of a directory
+    // and of a single file alike.
+    expect(shared([{ source: "src/styles", copy: "reached" }])).toBe(false);
+    expect(shared([{ source: "src/styles/theme.css", copy: "reached" }])).toBe(
+      false,
+    );
+    expect(shared([{ source: "src", exclude: ["styles"] }])).toBe(false);
+    expect(shared([{ source: "src/styles", exclude: ["theme.css"] }])).toBe(
+      false,
+    );
+  });
+
+  it("takes every local stylesheet the theme imports to be shared too", () => {
+    write(
+      "src/styles/theme.css",
+      '/* @import "./ignored.css"; */\n@import "tailwindcss";\n@import "tw-animate-css";\n@import "./tokens/colors.css";\n@theme { --radius-card: 12px; }',
+    );
+    write("src/styles/tokens/colors.css", "@import url(../../palette.css);");
+    write("src/palette.css", "@theme { --color-primary: #123456; }");
+    // The theme alone is shared; its imports are not.
+    expect(shared([{ source: "src/styles/theme.css" }])).toBe(false);
+    expect(
+      shared([
+        { source: "src/styles/theme.css" },
+        { source: "src/styles/tokens/colors.css" },
+      ]),
+    ).toBe(false);
+    expect(
+      shared([
+        { source: "src/styles/theme.css" },
+        { source: "src/styles/tokens/colors.css" },
+        { source: "src/palette.css" },
+      ]),
+    ).toBe(true);
+    // A directory module holding them all.
+    expect(shared([{ source: "src" }])).toBe(true);
+    expect(shared([{ source: "src", exclude: ["palette.css"] }])).toBe(false);
   });
 });

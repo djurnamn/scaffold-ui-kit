@@ -20,8 +20,10 @@ const tailwindCompilers = new WeakMap<
  * The kit's styling as the kit's build has it: as the context reads it,
  * with the Tailwind compiler the kit's `tailwind.compiler` asks for loaded
  * from the kit, once per context. The html source converts through it, so
- * the markup's styles are the ones the build converts to, and the sibling
- * stylesheets are attached by the classes the build gives the nodes.
+ * the markup's styles are the ones the build converts to, a style's theme
+ * variables become the utilities the build writes under `convertStyles`,
+ * and the sibling stylesheets are attached by the classes the build gives
+ * the nodes.
  *
  * @param context - The preview context of the kit.
  * @returns The styling, with `tailwind.compiler` set where the kit asks

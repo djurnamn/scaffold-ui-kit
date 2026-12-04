@@ -21,6 +21,7 @@ import {
   rangeSatisfies,
   scaffoldKit,
   typeScriptLiteral,
+  PER_TARGET_PLACEMENT_CONSUMER_CLI,
   writeConsumerCli,
   type ScaffoldOptions,
 } from "../src/scaffold";
@@ -119,12 +120,15 @@ describe("scaffoldKit", () => {
     });
   });
 
-  it("writes separate stylesheets linked both ways for a kit with stylesheets", () => {
+  it("places each target's stylesheets by its default, linked both ways where they sit beside a component", () => {
     for (const styling of [["bem"], []] as ScaffoldOptions["styling"][]) {
       const configuration = readConfiguration(
         scaffold({ styling, includePreview: false }),
       );
-      expect(configuration.stylesheetPlacement).toBe("separate-file");
+      // React writes its stylesheets beside its components by default, Vue
+      // keeps them in its style blocks.
+      expect(configuration.targets).toEqual(["react", "vue"]);
+      expect(configuration.stylesheetPlacement).toBeUndefined();
       expect(configuration.stylesheetLink).toBe("both");
       expect(configuration.add).toEqual({ ownership: "partial" });
       rmSync(parentDirectory, { recursive: true, force: true });
@@ -134,6 +138,13 @@ describe("scaffoldKit", () => {
     );
     expect(tailwind.stylesheetPlacement).toBeUndefined();
     expect(tailwind.stylesheetLink).toBeUndefined();
+    rmSync(parentDirectory, { recursive: true, force: true });
+    // No target of a Vue and Svelte kit writes a stylesheet to link.
+    const inFile = readConfiguration(
+      scaffold({ targets: ["vue", "svelte"], includePreview: false }),
+    );
+    expect(inFile.stylesheetPlacement).toBeUndefined();
+    expect(inFile.stylesheetLink).toBeUndefined();
   });
 
   it("exports each component unlinked in a kit with stylesheets, and the stylesheets a Tailwind kit gets once its utilities convert to CSS", () => {
@@ -149,11 +160,9 @@ describe("scaffoldKit", () => {
       "./react/unlinked/*": "./dist/react/*.tsx",
       "./react/*": "./dist/react/linked/*.ts",
       "./react/*.css": "./dist/react/*.css",
+      // Vue keeps its styles in its components' own files.
       "./vue": "./dist/vue/index.ts",
-      "./vue/unlinked": "./dist/vue/unlinked/index.ts",
-      "./vue/unlinked/*": "./dist/vue/*",
-      "./vue/*": "./dist/vue/linked/*.ts",
-      "./vue/*.css": "./dist/vue/*.css",
+      "./vue/*": "./dist/vue/*",
     });
     rmSync(parentDirectory, { recursive: true, force: true });
     const classes = manifestOf(
@@ -166,7 +175,6 @@ describe("scaffoldKit", () => {
       "./react/*.css": "./dist/react/*.css",
       "./vue": "./dist/vue/index.ts",
       "./vue/*": "./dist/vue/*",
-      "./vue/*.css": "./dist/vue/*.css",
     });
   });
 
@@ -479,6 +487,63 @@ describe("consumer CLI", () => {
     expect(writeConsumerCli(kitDirectory)).toEqual([]);
   });
 
+  it("raises a range that admits a release before the one the kit's manifest needs", () => {
+    const lines: string[] = [];
+    const kitAt = (spec: string): string => {
+      parentDirectory = mkdtempSync(
+        join(tmpdir(), "scaffold-ui-kit-scaffold-"),
+      );
+      const kitDirectory = join(parentDirectory, "kit");
+      mkdirSync(kitDirectory, { recursive: true });
+      writeFileSync(
+        join(kitDirectory, "package.json"),
+        JSON.stringify({
+          name: "kit",
+          dependencies: { [CONSUMER_CLI_PACKAGE]: spec },
+        }),
+      );
+      return kitDirectory;
+    };
+    const dependencyOf = (kitDirectory: string): string =>
+      JSON.parse(readFileSync(join(kitDirectory, "package.json"), "utf8"))
+        .dependencies[CONSUMER_CLI_PACKAGE];
+    const minimum = PER_TARGET_PLACEMENT_CONSUMER_CLI;
+    const raised = kitAt("^2.4.0");
+    writeConsumerCli(raised, {
+      report: (line) => lines.push(line),
+      minimumVersion: minimum,
+    });
+    // At least the release that reads each target's placement, and this
+    // package's own when it is later.
+    const expected = `^${[minimum, version].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))[1]}`;
+    expect(dependencyOf(raised)).toBe(expected);
+    expect(lines).toContain(
+      `set ${CONSUMER_CLI_PACKAGE} to ${expected} in package.json (was ^2.4.0)`,
+    );
+    // Rerun, nothing changes.
+    expect(writeConsumerCli(raised, { minimumVersion: minimum })).toEqual([]);
+    rmSync(parentDirectory, { recursive: true, force: true });
+    // A kit's own spec stays its own; a pin below the minimum is said.
+    const warnings: string[] = [];
+    const linked = kitAt("workspace:^");
+    writeConsumerCli(linked, {
+      minimumVersion: minimum,
+      warn: (line) => warnings.push(line),
+    });
+    expect(dependencyOf(linked)).toBe("workspace:^");
+    expect(warnings).toEqual([]);
+    rmSync(parentDirectory, { recursive: true, force: true });
+    const pinned = kitAt("2.4.0");
+    writeConsumerCli(pinned, {
+      minimumVersion: minimum,
+      warn: (line) => warnings.push(line),
+    });
+    expect(dependencyOf(pinned)).toBe("2.4.0");
+    expect(warnings).toEqual([
+      `package.json: warning: ${CONSUMER_CLI_PACKAGE} is pinned to 2.4.0, which links every target's copies by the kit's one stylesheetLink; this kit's targets place their stylesheets differently, so its consumers need ${minimum} or later: pin ${minimum} or a later release, or set the range to ^${minimum}`,
+    ]);
+  });
+
   /** A kit whose consumer CLI dependency is `spec`, and the CLI run on it. */
   function runWithSpec(spec: string): {
     dependency: string;
@@ -653,7 +718,6 @@ describe("preview", () => {
         '  name: "test-kit",',
         '  targets: ["react", "vue"],',
         '  styling: ["bem"],',
-        '  stylesheetPlacement: "separate-file",',
         '  stylesheetLink: "both",',
         '  add: { ownership: "partial" },',
         "});",
@@ -747,11 +811,9 @@ describe("preview", () => {
       "./react/unlinked/*": "./dist/react/*.tsx",
       "./react/*": "./dist/react/linked/*.ts",
       "./react/*.css": "./dist/react/*.css",
+      // Svelte keeps its styles in its components' own files.
       "./svelte": "./dist/svelte/index.ts",
-      "./svelte/unlinked": "./dist/svelte/unlinked/index.ts",
-      "./svelte/unlinked/*": "./dist/svelte/*",
-      "./svelte/*": "./dist/svelte/linked/*.ts",
-      "./svelte/*.css": "./dist/svelte/*.css",
+      "./svelte/*": "./dist/svelte/*",
     });
     expect(readFileSync(join(kitDirectory, ".gitignore"), "utf8")).toBe(
       "node_modules/\ndist/\n.preview-generated/\n.preview-static/\n",
@@ -900,7 +962,7 @@ describe("the files a new kit is written with", () => {
       join("src", "components", "card.ts"),
       "tsconfig.json",
     ]);
-  });
+  }, 30_000);
 
   it("writes literals as Prettier does: one line where it fits in 80 columns", async () => {
     const values: unknown[] = [
