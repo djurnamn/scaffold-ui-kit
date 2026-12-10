@@ -19,6 +19,17 @@ export default defineKit({
       notes: [
         'These components carry Tailwind utility classes: make sure your Tailwind build scans the directory you copied them into.',
       ],
+      // The preview shows this styling through a Tailwind build of its own,
+      // preview/tailwind.css, compiled by `npm run preview:css`.
+      preview: {
+        themes: [
+          {
+            id: 'default',
+            label: 'Default',
+            css: 'preview/tailwind.generated.css',
+          },
+        ],
+      },
     },
     // The same templates named by SUIT CSS: mk-Checkbox, mk-Checkbox-icon,
     // mk-Button--filled. The stylesheets beside the templates are written
@@ -36,6 +47,7 @@ export default defineKit({
     shared: [{ name: 'themes', source: 'themes' }],
     notes: [
       'Import themes/default.css once at your app root: every component reads its --mk-* variables.',
+      'Beside Tailwind, state the layer order before both imports: @layer theme, base, mk.theme, mk.components, mk.owned, components, utilities;',
     ],
   },
   svelte: { mode: 'runes' },

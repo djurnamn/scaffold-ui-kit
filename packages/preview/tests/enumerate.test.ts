@@ -68,6 +68,47 @@ const templates: Record<string, unknown> = {
     },
     children: [{ type: "element", tag: "div" }],
   },
+  // A prop typed by an alias the template imports on its top-level
+  // `imports`, and one typed by an alias the template declares there.
+  "data-table.ts": {
+    name: "DataTable",
+    props: {
+      sortDirection: { type: "SortDirection" },
+      density: { type: "Density" },
+    },
+    imports: [
+      "import type { SortDirection } from '../scripts/sort';",
+      "type Density = 'compact' | 'comfortable';",
+    ],
+    children: [{ type: "element", tag: "table" }],
+  },
+  "sort-toggle.ts": {
+    name: "SortToggle",
+    props: { direction: { type: "SortDirection" } },
+    imports: ["export type SortDirection = 'asc' | 'desc';"],
+    children: [{ type: "element", tag: "button" }],
+  },
+  "sort-label.ts": {
+    name: "SortLabel",
+    props: {
+      direction: { type: "SortDirection" },
+      tone: { type: "Tone" },
+    },
+    extensions: {
+      // A component in React's block whose JSX text holds a backtick, and a
+      // Vue block with a template literal: neither hides the aliases.
+      react: {
+        imports: [
+          "const Hint = () => <span>press ` to sort</span>;\ntype Tone = 'calm' | 'loud';",
+          "import type { SortDirection } from '../scripts/sort';",
+        ],
+      },
+      vue: {
+        imports: ["const hint = `press ${'`'} to sort`;"],
+      },
+    },
+    children: [{ type: "element", tag: "span" }],
+  },
   "popover.ts": {
     name: "Popover",
     children: [
@@ -180,6 +221,10 @@ beforeAll(() => {
       "",
     ].join("\n"),
   );
+  writeFileSync(
+    join(root, "scripts", "sort.ts"),
+    "export type SortDirection = 'asc' | 'desc';\n",
+  );
   for (const file of Object.keys(templates))
     writeFileSync(join(directory, file), "");
 });
@@ -253,6 +298,56 @@ describe("enumerateComponents", () => {
     expect(propTypeForProp("Stack", "frame", stack!.props.frame).include).toBe(
       false,
     );
+  });
+
+  it("expands a named type the template imports or declares on its top-level imports", async () => {
+    const components = await enumerateComponents(directory, importModule);
+    const table = components.find(
+      (component) => component.name === "DataTable",
+    );
+    expect(table?.props.sortDirection).toEqual({
+      type: "SortDirection",
+      resolvedType: "'asc' | 'desc'",
+    });
+    expect(table?.props.density).toEqual({
+      type: "Density",
+      resolvedType: "'compact' | 'comfortable'",
+    });
+    expect(
+      propTypeForProp("DataTable", "sortDirection", table!.props.sortDirection),
+    ).toMatchObject({
+      control: "select",
+      options: [undefined, "asc", "desc"],
+      include: true,
+    });
+    const toggle = components.find(
+      (component) => component.name === "SortToggle",
+    );
+    expect(toggle?.props.direction).toEqual({
+      type: "SortDirection",
+      resolvedType: "'asc' | 'desc'",
+    });
+    expect(
+      propTypeForProp("SortToggle", "direction", toggle!.props.direction),
+    ).toMatchObject({ control: "select", include: true });
+  });
+
+  it("reads each target's imports as that target's module does, so JSX text in React's does not hide a type", async () => {
+    const components = await enumerateComponents(directory, importModule);
+    const label = components.find(
+      (component) => component.name === "SortLabel",
+    );
+    expect(label?.props.direction).toEqual({
+      type: "SortDirection",
+      resolvedType: "'asc' | 'desc'",
+    });
+    expect(label?.props.tone).toEqual({
+      type: "Tone",
+      resolvedType: "'calm' | 'loud'",
+    });
+    expect(
+      propTypeForProp("SortLabel", "direction", label!.props.direction),
+    ).toMatchObject({ control: "select", include: true });
   });
 
   it("reads only the shared props when the root is not a single conditional", async () => {

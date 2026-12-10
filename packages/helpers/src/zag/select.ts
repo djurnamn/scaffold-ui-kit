@@ -26,9 +26,9 @@ export function selectLabelId(triggerId: unknown): string {
 /** The elements that name a Select's trigger, by id. */
 export interface TriggerNaming {
   /** The Select's visible label, when it renders one. */
-  labelId?: string;
+  labelId?: string | undefined;
   /** The element showing the chosen value, {@link selectValueId}. */
-  valueId?: string;
+  valueId?: string | undefined;
 }
 
 /**

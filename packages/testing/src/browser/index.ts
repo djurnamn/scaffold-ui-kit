@@ -33,6 +33,8 @@ export {
   type SweepState,
 } from "./sweep.js";
 export {
+  excludesComponent,
   readPreviewManifest,
   type PreviewManifestComponent,
+  type PreviewManifestComponentStylings,
 } from "@scaffold-ui-kit/preview/testing";

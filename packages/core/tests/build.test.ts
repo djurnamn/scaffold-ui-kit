@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
@@ -612,9 +613,15 @@ describe("a kit placing each target's stylesheets on their own", () => {
       readFileSync(join(directory, "package.json"), "utf8"),
     ).dependencies["@scaffold-ui-kit/add"];
     expect(rangeSatisfies(dependency, "2.4.0")).toBe(false);
+    // The range starts at this release, published beside the consumer CLI,
+    // which reads each target's placement from the minimum on.
+    const { version } = createRequire(import.meta.url)("../package.json") as {
+      version: string;
+    };
+    expect(rangeSatisfies(dependency, version)).toBe(true);
     expect(
-      rangeSatisfies(dependency, PER_TARGET_PLACEMENT_CONSUMER_CLI),
-    ).not.toBe(false);
+      rangeSatisfies(`>=${PER_TARGET_PLACEMENT_CONSUMER_CLI}`, version),
+    ).toBe(true);
   });
 
   it("places a target by its entry in targets ahead of the kit's key", async () => {
@@ -3349,6 +3356,374 @@ describe("the kit manifest", () => {
   });
 });
 
+describe("the naming module", () => {
+  const writeConfiguration = (configuration: Record<string, unknown>): void => {
+    writeFileSync(
+      join(kitDirectory, "scaffold-ui-kit.json"),
+      JSON.stringify({
+        name: "built-kit",
+        targets: ["react", "vue", "svelte", "html"],
+        ...configuration,
+      }),
+    );
+  };
+  const writeFile = (path: string, content: string): void => {
+    mkdirSync(join(kitDirectory, path, ".."), { recursive: true });
+    writeFileSync(join(kitDirectory, path), content);
+  };
+  const built = (...parts: string[]): string =>
+    readFileSync(join(kitDirectory, "dist", ...parts), "utf8");
+  const messages = (): string[] =>
+    vi.mocked(console.error).mock.calls.map(([message]) => String(message));
+  /**
+   * The `naming` a built naming module exports, run against the package it
+   * imports, as resolved from the extension that spells the build's classes.
+   */
+  const namingOf = (
+    source: string,
+  ): ((component: string) => (part?: string, ...rest: unknown[]) => string) => {
+    const match = /^import \{ (\w+) \} from '([\w-]+)';$/m.exec(source)!;
+    const extension =
+      match[2] === "use-bem" ? "extension-bem" : "extension-suit";
+    const library = createRequire(
+      join(packageDirectory, "..", extension, "package.json"),
+    )(match[2]);
+    const body = source
+      .replace(match[0], "")
+      .replace("export const naming =", "return");
+    return new Function(match[1], body)(library[match[1]]);
+  };
+  const driver =
+    "import { naming } from './naming';\nimport { Button } from './Button';\n\nconst button = naming('Button');\n\nexport function Fancy() { return <Button label={button(undefined, { wide: true })} />; }\n";
+  /** A helper module of each target's drivers that imports the module. */
+  const importNamingIn = (...targets: string[]): void => {
+    for (const target of targets) {
+      writeFile(
+        `src/drivers/${target}/classes.ts`,
+        "import { naming } from './naming';\nexport const button = naming('Button');\n",
+      );
+    }
+  };
+
+  it("writes a BEM instance into each scripted target, spelling the classes the build gives", async () => {
+    writeConfiguration({
+      styling: ["bem"],
+      naming: { namespace: "acme" },
+      bem: { casing: { block: "pascal" }, state: "class" },
+    });
+    importNamingIn("react", "vue", "svelte");
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    for (const target of ["react", "vue", "svelte"]) {
+      expect(built(target, "naming.ts")).toBe(
+        [
+          "import { createBemNaming } from 'use-bem';",
+          "",
+          "/**",
+          " * The kit's class names, spelled as its components spell them.",
+          " * `naming(component)` returns the component's class name generator:",
+          " * called with a part, modifiers and states, it returns their classes,",
+          " * and its `selector(...)` returns the selector of the same node.",
+          " *",
+          " * @example",
+          " * const scrollArea = naming('ScrollArea');",
+          " * scrollArea(undefined, { scrolling: true }); // the root's classes",
+          " * scrollArea('grip', undefined, { dragging: true }); // a part's classes",
+          " * element.closest(scrollArea.selector('grip'));",
+          " */",
+          "export const naming = createBemNaming({",
+          "  elementSeparator: '__',",
+          "  modifierSeparator: '--',",
+          "  state: 'class',",
+          "  statePrefix: 'is-',",
+          "  casing: {",
+          "    block: 'pascal',",
+          "    element: 'kebab',",
+          "    modifier: 'kebab',",
+          "    state: 'kebab',",
+          "  },",
+          "  namespace: 'acme',",
+          "}).createBem;",
+          "",
+        ].join("\n"),
+      );
+    }
+    expect(existsSync(join(kitDirectory, "dist", "html", "naming.ts"))).toBe(
+      false,
+    );
+    // The barrel re-exports components, not the module.
+    expect(built("react", "index.ts")).not.toContain("naming");
+    const button = namingOf(built("react", "naming.ts"))("Button");
+    expect(button()).toBe("AcmeButton");
+    expect(built("html", "Button.html")).toContain(
+      `class="button ${button()}"`,
+    );
+    expect(button(undefined, "primary")).toBe(
+      `${button()} ${button()}--primary`,
+    );
+    expect(button("label", "wide", { open: true })).toBe(
+      "AcmeButton__label AcmeButton__label--wide is-open",
+    );
+  });
+
+  it("writes a SUIT CSS instance under suit", async () => {
+    writeConfiguration({
+      targets: ["react", "html"],
+      styling: ["suit"],
+      naming: { namespace: "acme" },
+    });
+    importNamingIn("react");
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    const source = built("react", "naming.ts");
+    expect(source).toContain("import { createSuitNaming } from 'use-suit';");
+    expect(source).toContain(
+      [
+        "export const naming = createSuitNaming({",
+        "  casing: {",
+        "    componentName: 'pascal',",
+        "    descendantName: 'camel',",
+        "    modifier: 'camel',",
+        "    state: 'camel',",
+        "  },",
+        "  namespace: 'acme',",
+        "}).createSuit;",
+      ].join("\n"),
+    );
+    const button = namingOf(source)("Button");
+    expect(built("html", "Button.html")).toContain(
+      `class="button ${button()}"`,
+    );
+    expect(button(undefined, "primary")).toBe(
+      `${button()} ${button()}--primary`,
+    );
+    expect(button("icon-label", undefined, { open: true })).toBe(
+      "acme-Button-iconLabel is-open",
+    );
+  });
+
+  it("copies a driver importing it, and the manifest has a copy take it as a helper", async () => {
+    writeConfiguration({ targets: ["react"], styling: ["bem"] });
+    writeFile("src/drivers/react/Fancy.tsx", driver);
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    expect(built("react", "Fancy.tsx")).toBe(driver);
+    const manifest = JSON.parse(built("scaffold-ui-kit-manifest.json"));
+    expect(manifest.components.Fancy.files.react.helpers).toEqual([
+      { path: "dist/react/naming.ts", imports: ["use-bem"] },
+    ]);
+    expect(manifest.components.Button.files.react.helpers).toBeUndefined();
+  });
+
+  for (const [convention, packageName] of [
+    ["bem", "use-bem"],
+    ["suit", "use-suit"],
+  ] as const) {
+    it(`warns once when the kit's dependencies and peerDependencies lack ${packageName}, until either lists it`, async () => {
+      writeConfiguration({ targets: ["react", "vue"], styling: [convention] });
+      importNamingIn("react", "vue");
+      const warning = `package.json: warning: lists no '${packageName}' in its dependencies or peerDependencies, and the naming.ts the build writes imports it; a consumer who copies a driver or component that imports naming.ts copies it too, so add '${packageName}' to dependencies or peerDependencies`;
+      const packagePath = join(kitDirectory, "package.json");
+      const kitPackage = JSON.parse(readFileSync(packagePath, "utf8"));
+      kitPackage.devDependencies = {
+        ...kitPackage.devDependencies,
+        [packageName]: "^2.2.0",
+      };
+      writeFileSync(packagePath, JSON.stringify(kitPackage, null, 2));
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBeUndefined();
+      expect(messages().filter((message) => message === warning)).toHaveLength(
+        1,
+      );
+
+      for (const field of ["peerDependencies", "dependencies"]) {
+        vi.mocked(console.error).mockClear();
+        writeFileSync(
+          packagePath,
+          JSON.stringify(
+            {
+              ...kitPackage,
+              [field]: { ...kitPackage[field], [packageName]: "^2.2.0" },
+            },
+            null,
+            2,
+          ),
+        );
+        await buildCommand(kitDirectory);
+        expect(process.exitCode).toBeUndefined();
+        expect(messages().join("\n")).not.toContain(packageName);
+      }
+    });
+  }
+
+  /** A template whose react component imports the module. */
+  const cardImportingNaming =
+    "export default { type: 'component', name: 'Card', extensions: { react: { imports: [\"import { naming } from './naming';\"], script: \"const card = naming('Card');\" } }, children: [{ type: 'element', tag: 'div', children: [{ type: 'slot' }] }] };\n";
+
+  for (const convention of ["bem", "suit"] as const) {
+    it(`is written under ${convention} where only a generated component's template imports it, and the component takes it as a helper`, async () => {
+      writeConfiguration({ targets: ["react"], styling: [convention] });
+      writeFile("src/components/card.ts", cardImportingNaming);
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBeUndefined();
+      expect(built("react", "Card.tsx")).toContain(
+        "import { naming } from './naming';",
+      );
+      expect(built("react", "naming.ts")).toContain(`from 'use-${convention}'`);
+      const manifest = JSON.parse(built("scaffold-ui-kit-manifest.json"));
+      expect(manifest.components.Card.files.react.helpers).toEqual([
+        { path: "dist/react/naming.ts", imports: [`use-${convention}`] },
+      ]);
+    });
+  }
+
+  it("fails the build, naming the template and the styling, when a generated component imports it under no naming convention", async () => {
+    writeConfiguration({ targets: ["react"], styling: ["tailwind"] });
+    writeFile("src/components/card.ts", cardImportingNaming);
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(existsSync(join(kitDirectory, "dist", "react", "naming.ts"))).toBe(
+      false,
+    );
+    expect(messages()).toContain(
+      "src/components/card.ts: error: the component this template generates imports './naming', the naming module the build writes only under a naming convention (bem or suit), which the kit's styling (tailwind) does not apply; under this styling the component takes its classes some other way, such as from a prop or a constant of its own",
+    );
+  });
+
+  it("fails the build when a generated component imports it under CSS Modules", async () => {
+    writeConfiguration({
+      targets: ["react"],
+      styling: ["bem"],
+      stylingClassScope: "module",
+    });
+    writeFile("src/components/card.ts", cardImportingNaming);
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(messages()).toContain(
+      "src/components/card.ts: error: the component this template generates imports './naming', the naming module the build does not write under the kit's styling (bem): its classes are scoped by CSS Modules (stylingClassScope: 'module'), so no naming convention spells them; read them from the stylesheet the component imports",
+    );
+  });
+
+  it("is written under no styling without a naming convention, and a driver importing it fails the build", async () => {
+    writeConfiguration({ targets: ["react", "vue"], styling: ["tailwind"] });
+    writeFile("src/drivers/react/Fancy.tsx", driver);
+    writeFile(
+      "src/drivers/vue/fancy/classes.ts",
+      "import { naming } from '../naming';\nexport const fancy = naming('Fancy');\n",
+    );
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(existsSync(join(kitDirectory, "dist", "react", "naming.ts"))).toBe(
+      false,
+    );
+    expect(existsSync(join(kitDirectory, "dist", "react", "Fancy.tsx"))).toBe(
+      false,
+    );
+    expect(messages()).toContain(
+      "drivers/react/Fancy.tsx: error: imports './naming', the naming module the build writes only under a naming convention (bem or suit), which the kit's styling (tailwind) does not apply; under this styling the driver takes its classes some other way, such as from a prop or a constant of its own",
+    );
+    expect(messages()).toContain(
+      "drivers/vue/fancy/classes.ts: error: imports '../naming', the naming module the build writes only under a naming convention (bem or suit), which the kit's styling (tailwind) does not apply; under this styling the driver takes its classes some other way, such as from a prop or a constant of its own",
+    );
+  });
+
+  it("is written under no CSS Modules styling, and a driver importing it fails the build", async () => {
+    writeConfiguration({
+      targets: ["react"],
+      styling: ["bem"],
+      stylingClassScope: "module",
+    });
+    writeFile("src/drivers/react/Fancy.tsx", driver);
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(existsSync(join(kitDirectory, "dist", "react", "naming.ts"))).toBe(
+      false,
+    );
+    expect(messages()).toContain(
+      "drivers/react/Fancy.tsx: error: imports './naming', the naming module the build does not write under the kit's styling (bem): its classes are scoped by CSS Modules (stylingClassScope: 'module'), so no naming convention spells them; read them from the stylesheet the component imports",
+    );
+  });
+
+  it("leads a driver's import to the kit's own naming module where the build writes none", async () => {
+    writeConfiguration({ targets: ["react"], styling: ["tailwind"] });
+    writeFile("src/drivers/react/Fancy.tsx", driver);
+    writeFile(
+      "src/drivers/react/naming.ts",
+      "export const naming = (name: string) => () => name;\n",
+    );
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    expect(built("react", "naming.ts")).toContain("export const naming = (");
+  });
+
+  it("is not written into a bem kit whose drivers do not import it, where a component named Naming builds", async () => {
+    writeConfiguration({ targets: ["react"], styling: ["bem"] });
+    writeFile(
+      "src/drivers/react/Fancy.tsx",
+      "import { Button } from './Button';\n\nexport function Fancy() { return <Button label=\"x\" />; }\n",
+    );
+    writeFile(
+      "src/components/naming.ts",
+      "export default { type: 'component', name: 'Naming', children: [{ type: 'element', tag: 'span' }] };\n",
+    );
+    await buildCommand(kitDirectory);
+    expect(messages().filter((line) => line.includes("error"))).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    expect(existsSync(join(kitDirectory, "dist", "react", "naming.ts"))).toBe(
+      false,
+    );
+    expect(built("react", "Naming.tsx")).toContain("export function Naming");
+  });
+
+  it("is written only into the targets whose drivers import it", async () => {
+    writeConfiguration({ targets: ["react", "vue"], styling: ["bem"] });
+    importNamingIn("vue");
+    // No react driver imports it, so the kit's own module is copied there.
+    writeFile("src/drivers/react/naming.ts", "export const naming = 1;\n");
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    expect(built("react", "naming.ts")).toBe("export const naming = 1;\n");
+    expect(built("vue", "naming.ts")).toContain("from 'use-bem'");
+  });
+
+  it("fails on a driver or a component sharing its name", async () => {
+    writeConfiguration({ targets: ["react", "vue"], styling: ["bem"] });
+    importNamingIn("react", "vue");
+    writeFile("src/drivers/react/naming.ts", "export const naming = 1;\n");
+    writeFile("src/drivers/vue/Naming.vue", "<template><span /></template>\n");
+    writeFile(
+      "src/components/naming.ts",
+      "export default { type: 'component', name: 'naming', children: [{ type: 'element', tag: 'span' }] };\n",
+    );
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(messages()).toContain(
+      "drivers/react/naming.ts: error: shares its name with the naming module the build writes at dist/react/naming.ts, which drivers import as './naming'; rename the driver",
+    );
+    expect(messages()).toContain(
+      "drivers/vue/Naming.vue: error: shares its name with the naming module the build writes at dist/vue/naming.ts, which drivers import as './naming'; rename the driver",
+    );
+    expect(messages()).toContain(
+      "dist/react/naming.tsx: error: shares its name with the naming module the build writes at dist/react/naming.ts, which drivers import as './naming'; rename the component",
+    );
+  });
+
+  it("is removed once no driver imports it", async () => {
+    writeConfiguration({ targets: ["react"], styling: ["bem"] });
+    importNamingIn("react");
+    await buildCommand(kitDirectory);
+    expect(existsSync(join(kitDirectory, "dist", "react", "naming.ts"))).toBe(
+      true,
+    );
+    rmSync(join(kitDirectory, "src", "drivers", "react", "classes.ts"));
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    expect(existsSync(join(kitDirectory, "dist", "react", "naming.ts"))).toBe(
+      false,
+    );
+  });
+});
+
 describe("a kit's own pkg: URLs", () => {
   const writeKit = (configuration: Record<string, unknown>): void => {
     writeFileSync(
@@ -3848,6 +4223,26 @@ describe("the kit manifest: ownership, shared modules and recorded settings", ()
     expect(
       readManifest().components.Button.files.react.helpers,
     ).toBeUndefined();
+  });
+
+  it("records a CSS file a driver's stylesheet imports by a bare name as a helper when it lies beside it, never a package's", async () => {
+    writeFile(
+      "src/drivers/react/Toast.tsx",
+      "import './Toast.css';\nexport function Toast() { return null; }\n",
+    );
+    writeFile(
+      "src/drivers/react/Toast.css",
+      '@import "tokens.css";\n@import "tw-animate-css";\n@import "missing.css";\n.toast { color: var(--accent); }\n',
+    );
+    writeFile("src/drivers/react/tokens.css", ":root { --accent: red; }\n");
+    writeConfiguration({ targets: ["react"] });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    const toast = readManifest().components.Toast.files.react;
+    expect(toast.helpers.map((file: { path: string }) => file.path)).toEqual([
+      "dist/react/Toast.css",
+      "dist/react/tokens.css",
+    ]);
   });
 
   it("counts a directory layer exported file by file as reached, an scss index as its index", async () => {

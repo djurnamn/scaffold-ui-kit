@@ -115,17 +115,34 @@ export function stylingsOfCopies(kit, entries) {
 
 /**
  * A styling as a question lists it: its name, and the styling extensions
- * it is built with.
+ * it is built with, each described by what the copies get from it.
+ * Tailwind's utilities reach the copies as classes, as stylesheet rules or
+ * as `@apply` statements, as its `output` says.
  *
  * @param {import('./kit.mjs').Kit} kit
  * @param {string} name
  * @returns {string} Such as `utility (tailwind: utility classes)`.
  */
 export function describeStyling(kit, name) {
-  const extensions = (kit.forStyling(name)?.manifest.styling ?? []).map(
-    (extension) => `${extension.name}: ${extension.classKind} classes`,
+  const manifest = kit.forStyling(name)?.manifest;
+  const extensions = (manifest?.styling ?? []).map(
+    (extension) =>
+      `${extension.name}: ${describeExtension(extension, manifest)}`,
   );
   return extensions.length === 0 ? name : `${name} (${extensions.join(", ")})`;
+}
+
+/** What one styling extension writes into a styling's copies. */
+function describeExtension(extension, manifest) {
+  if (extension.name === "tailwind") {
+    switch (manifest.tailwind?.output) {
+      case "styles":
+        return "utilities written as stylesheet rules";
+      case "apply":
+        return "utilities written as @apply statements";
+    }
+  }
+  return `${extension.classKind} classes`;
 }
 
 /**

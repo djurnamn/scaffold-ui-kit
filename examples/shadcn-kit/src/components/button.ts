@@ -41,10 +41,6 @@ export default defineTemplate({
   type: 'component',
   name: 'Button',
   description: 'Displays a button or a component that looks like a button.',
-  imports: [
-    "import { consumerClass, withoutClass } from '@scaffold-ui-kit/helpers/runtime';",
-  ],
-  rest: { tag: 'button' },
   props: {
     ...buttonVariants.props,
     as: {
@@ -61,11 +57,10 @@ export default defineTemplate({
         default: 'button',
         componentValued: true,
       },
-      attributes: {
-        'data-slot': 'button',
-        $spread: { $expression: 'withoutClass(rest)' },
-        class: [{ $expression: 'consumerClass(rest)' }],
-      },
+      // The root takes the consumer's attributes, class and style; in the
+      // utility styling the class passes through twMerge with the root's own.
+      passthrough: true,
+      attributes: { 'data-slot': 'button' },
       naming: {},
       ...buttonVariants.node,
       children: [{ type: 'slot' }],

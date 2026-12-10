@@ -72,7 +72,10 @@ The build then:
 A target package depends on the kit root's package at its exact version and
 on every other package its components import, at the range the kit root's
 `package.json` lists for it (in `dependencies`, `devDependencies` or
-`peerDependencies`); an import it does not list fails the build. Its peers
+`peerDependencies`); an import it does not list fails the build. The
+[`naming.ts`](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/README.md#spelling-classes-in-a-driver)
+the build writes into a target package's `dist` when a driver there imports
+it makes `use-bem` or `use-suit` a dependency of that package. A target package's peers
 are its framework, at the range the generated components need (React 19,
 Vue 3.5, Svelte 5, or Svelte 5.20 in runes mode), and the styles package at
 the exact version, so one copy of the stylesheets is installed beside every

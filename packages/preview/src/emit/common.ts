@@ -64,10 +64,10 @@ export function vueText(value: string): string {
 }
 
 /**
- * Text as a printed Vue template keeps it: {@link vueText}, or one string
- * interpolation for a text with whitespace at an edge, a run of it or a
- * line break, which Vue condenses and a printed element's line breaks
- * replace.
+ * Text as a Vue template keeps it, printed or mounted: {@link vueText}, or
+ * one string interpolation for a text with whitespace at an edge, a run of
+ * it or a line break, which Vue condenses and a printed element's line
+ * breaks replace.
  *
  * @param value - The text as the story gives it.
  * @returns The text as Vue template content.
@@ -77,8 +77,11 @@ export function vueText(value: string): string {
  */
 export function vueSourceText(value: string): string {
   if (hasFragileWhitespace(value)) {
-    // A `}}` inside the string would close the interpolation.
-    return `{{ ${JSON.stringify(value).replace(/\}\}/g, "}\\u007d")} }}`;
+    // A `}}` inside the string would close the interpolation, and Vue decodes
+    // a character reference inside one, so each `&` is escaped as well.
+    return `{{ ${JSON.stringify(value)
+      .replace(/\}\}/g, "}\\u007d")
+      .replace(/&/g, "\\u0026")} }}`;
   }
   return vueText(value);
 }

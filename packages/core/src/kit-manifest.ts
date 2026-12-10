@@ -1276,8 +1276,12 @@ export function tailwindWritesApply(configuration: KitConfiguration): boolean {
  * applies a naming convention, `svelte` when the
  * manifest's targets include it, each option filled with the default its
  * extension takes when the configuration leaves it out.
+ *
+ * @param configuration - The kit configuration, or one styling's.
+ * @param targets - The targets the manifest describes.
+ * @returns The blocks.
  */
-function extensionBlocksOf(
+export function extensionBlocksOf(
   configuration: KitConfiguration,
   targets: readonly TargetName[],
 ): Pick<KitManifest, "bem" | "suit" | "naming" | "tailwind" | "svelte"> {
@@ -1495,9 +1499,10 @@ function describeSharedModule(
 }
 
 /**
- * The files a component reaches through relative imports that are no
- * component's own piece, followed transitively, each before the files it
- * imports are followed: a hand-written driver's helper modules.
+ * The files a component reaches through relative imports, and a CSS
+ * file's bare import of a file beside it, that are no component's own
+ * piece, followed transitively, each before the files it imports are
+ * followed: a hand-written driver's helper modules.
  *
  * @param componentPath - The component module, absolute.
  * @param targetDirectory - The directory the target's modules are built
@@ -1518,11 +1523,22 @@ function helpersOf(
   const seen = new Set<string>([resolve(componentPath)]);
   const visit = (path: string): void => {
     for (const specifier of importsOf(path)) {
-      if (!/^\.\.?\//.test(specifier)) continue;
+      // A CSS file's bare `@import "tokens.css"` is a URL relative to the
+      // file, as CSS reads it: it names the file beside it when there is
+      // one, and a package otherwise.
+      const relativeForm = /^\.\.?\//.test(specifier)
+        ? specifier
+        : extname(path) === ".css" &&
+            specifier.endsWith(".css") &&
+            !specifier.startsWith("/") &&
+            !/^[a-z][a-z0-9+.-]*:/i.test(specifier)
+          ? `./${specifier}`
+          : undefined;
+      if (relativeForm === undefined) continue;
       const resolved = resolveRelativeImport(
         targetDirectory,
         toPosixPath(relative(targetDirectory, path)),
-        specifier,
+        relativeForm,
       );
       if (resolved === undefined) continue;
       const resolvedPath = resolve(targetDirectory, resolved);
@@ -1909,7 +1925,8 @@ export interface ImportsOfOptions {
   /**
    * Leaves out the imports and re-exports that only bring in types -
    * `import type`, `export type`, and a braced list whose every name is
-   * marked `type` - which the compiled module does not load.
+   * marked `type` - and those in a comment of a module, which the compiled
+   * module does not load.
    */
   runtimeOnly?: boolean;
   /** Reads only the `@use`, `@forward` and `@import` rules. */
@@ -1949,6 +1966,50 @@ function isTypeOnlySpecifier(name: string): boolean {
     return false;
   }
   return !(words[1] === "as" && words.length === 3);
+}
+
+/**
+ * A module's text with each `//` and `/* *\/` comment written as spaces,
+ * its line breaks kept, so a commented-out import is not read. Strings and
+ * template literals are passed over whole, so a `//` or `/*` in one is no
+ * comment.
+ */
+function withoutScriptComments(content: string): string {
+  let written = "";
+  let i = 0;
+  const spaces = (from: number, to: number): string =>
+    content.slice(from, to).replace(/[^\n]/g, " ");
+  while (i < content.length) {
+    const character = content[i];
+    const next = content[i + 1];
+    if (character === "/" && next === "*") {
+      const close = content.indexOf("*/", i + 2);
+      const end = close === -1 ? content.length : close + 2;
+      written += spaces(i, end);
+      i = end;
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      const close = content.indexOf("\n", i);
+      const end = close === -1 ? content.length : close;
+      written += spaces(i, end);
+      i = end;
+      continue;
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      let end = i + 1;
+      while (end < content.length && content[end] !== character) {
+        end += content[end] === "\\" ? 2 : 1;
+      }
+      end = Math.min(end + 1, content.length);
+      written += content.slice(i, end);
+      i = end;
+      continue;
+    }
+    written += character;
+    i += 1;
+  }
+  return written;
 }
 
 /**
@@ -1999,8 +2060,19 @@ export function importsOf(
   }
   const content = readFileSync(path, "utf8");
   const found: Array<{ index: number; specifier: string }> = [];
+  // A commented-out import of a module loads nothing.
+  const read =
+    options.runtimeOnly !== true || !code.includes(extension)
+      ? content
+      : extension === ".vue" || extension === ".svelte"
+        ? content.replace(
+            /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g,
+            (_, open: string, script: string, close: string) =>
+              `${open}${withoutScriptComments(script)}${close}`,
+          )
+        : withoutScriptComments(content);
   for (const pattern of patterns) {
-    for (const match of content.matchAll(pattern)) {
+    for (const match of read.matchAll(pattern)) {
       if (options.runtimeOnly === true && isTypeOnlyStatement(match[0])) {
         continue;
       }

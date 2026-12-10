@@ -11,7 +11,7 @@ import {
   joinVue,
   namedSlots,
   vueBoundAttribute,
-  vueText,
+  vueSourceText,
   type DefaultSlot,
 } from "./common.js";
 import { storyRegistryId } from "../lib/scenario-story.js";
@@ -55,7 +55,7 @@ function htmlVue(fill: Extract<SlotFill, { kind: "html" }>): string {
 }
 
 function slotVue(fill: SlotFill): string {
-  if (fill.kind === "text") return vueText(fill.value);
+  if (fill.kind === "text") return vueSourceText(fill.value);
   if (fill.kind === "raw") return fill.vue;
   // A call to a part: a component among the story's own.
   if (fill.kind === "part") return `<${fill.name}${vueProps(fill.props)} />`;

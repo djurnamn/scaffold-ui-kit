@@ -1,0 +1,16 @@
+/* The utility styling's components carry Tailwind classes: this is the
+   Tailwind build the preview loads for that styling, as a consumer's would,
+   with the kit's theme ahead of it.
+
+   The first layer statement fixes the order of both sets of layers.
+   Tailwind's base comes before the kit's layers, so its preflight
+   (`border: 0 solid` among it) does not override the kit's rules, and
+   Tailwind's components and utilities come after them, so a utility class
+   still wins over a kit rule. */
+@layer theme, base, mk.theme, mk.components, mk.owned, components, utilities;
+
+@import "../themes/default.css";
+@import "tailwindcss";
+
+@source "../dist/utility";
+@source "./stories";

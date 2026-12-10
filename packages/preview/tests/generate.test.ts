@@ -411,6 +411,23 @@ describe("generatePreview - themes", () => {
       `theme 'light' stylesheet not found: ${join(kitRoot, "themes/light.css")}`,
     );
   });
+
+  it("fails naming the theme and its key when its css is not a single path", async () => {
+    const kitRoot = copyFixture();
+    reconfigure(kitRoot, (configuration) => {
+      // A list where a path belongs, as a kit configuration in JSON can give.
+      configuration.preview.themes = [
+        {
+          id: "light",
+          label: "Light",
+          css: ["themes/light.css", "themes/extra.css"] as unknown as string,
+        },
+      ];
+    });
+    await expect(generatePreview(loadPreviewContext(kitRoot))).rejects.toThrow(
+      "preview.themes[0] ('light'): css must be the path of one stylesheet, relative to the kit root; it is a list",
+    );
+  });
 });
 
 describe("generatePreview - html sources", () => {

@@ -15,8 +15,9 @@ import { findSpecifiers, isRelative } from "./specifiers.mjs";
  * compile `pkg:` URLs when any appear. An import of the kit's package that
  * names nothing the kit publishes is a warning: it would not resolve.
  *
- * @param {Array<{ path: string, content: string | Buffer }>} files - The
- *   files written, by consumer path.
+ * @param {Array<{ path: string, source?: string, content: string | Buffer }>} files -
+ *   The files written, by consumer path, with the kit file each was made
+ *   from.
  * @param {import('./kit.mjs').Kit} kit
  * @param {string} target
  * @param {string} consumerRoot
@@ -58,7 +59,7 @@ export function reportDependencies(
   // importing it.
   if (scriptedTargets.includes(target) && files.length > 0) record(target);
 
-  for (const { path, content } of files) {
+  for (const { path, source, content } of files) {
     if (typeof content !== "string") continue;
     for (const { specifier, kind } of findSpecifiers(content, path)) {
       if (kind === "url") continue;
@@ -74,11 +75,23 @@ export function reportDependencies(
         record(specifier);
         continue;
       }
-      // A stylesheet names a package only through a `pkg:` URL: a bare
-      // `@use "styles/color"` is a load-path URL and `sass:` a built-in.
+      // A Sass stylesheet names a package only through a `pkg:` URL: a
+      // bare `@use "styles/color"` is a load-path URL and `sass:` a
+      // built-in. A CSS file's bare `@import "tw-animate-css"` names a
+      // package, which the bundler resolves; a bare `@import "tokens.css"`
+      // that names a file beside the kit's file is a URL relative to it,
+      // as CSS reads it, and no package.
       if (specifier.startsWith("pkg:")) {
         loadsSassPackages = true;
         record(specifier.slice("pkg:".length));
+      } else if (
+        extname(path) === ".css" &&
+        !isRelative(specifier) &&
+        !specifier.startsWith("/") &&
+        !/^[a-z][a-z0-9+.-]*:/i.test(specifier) &&
+        !namesFileBeside(kit, source, specifier)
+      ) {
+        record(specifier);
       }
     }
     if (extname(path) === ".vue") {
@@ -109,6 +122,22 @@ export function reportDependencies(
       "The copied stylesheets load packages through pkg: URLs. Sass resolves them with its NodePackageImporter: pass importers: [new NodePackageImporter()] (from 'sass') beside loadPaths, or set it in your bundler's sass options.",
     );
   }
+}
+
+/**
+ * Whether a CSS file's bare `.css` import names a file beside the kit file
+ * the copy was made from.
+ *
+ * @param {import('./kit.mjs').Kit} kit
+ * @param {string | undefined} source - The kit file's path.
+ * @param {string} specifier - The bare specifier.
+ */
+function namesFileBeside(kit, source, specifier) {
+  return (
+    source !== undefined &&
+    specifier.endsWith(".css") &&
+    kit.resolveRelative(source, `./${specifier}`, "style") !== undefined
+  );
 }
 
 /** Every specifier the kit's manifest says its package publishes. */

@@ -54,7 +54,9 @@ the page once per test and sets stories as it goes:
   for a test that scopes its queries to the story.
 - `readPreviewManifest(kitRoot)` reads the components of
   `.preview-generated/manifest.json`, which the preview writes when it
-  starts, typed `PreviewManifestComponent`.
+  starts, typed `PreviewManifestComponent`. For a kit delivered in
+  several stylings, a component a styling leaves out carries `stylings`,
+  which `excludesComponent(component, styling)` reads.
 
 `props` are the story's whole prop set: the story file's `defaultProps` and
 scenarios are not applied, so pass every prop the story needs, such as a
@@ -66,6 +68,10 @@ Paths are relative, resolved against the test runner's base URL, or pass
 `baseUrl` to name the server. Serve the preview with `dev` or the static
 build. For a kit delivered in several stylings, `gotoPreview` and
 `openStory` take `styling`, the name of the styling whose components the
-page loads, and load the one the preview opens on without it. A story the
-styling leaves out is not among the page's stories, and `openStory` says
-so.
+page loads, and load the one the preview opens on without it. A name the
+kit lacks fails, naming the kit's stylings, for a kit with one styling
+too. The page of a kit with several stylings also fails when its address
+names one it lacks; the page of a kit with one styling reads no styling
+from its address and loads as usual, so the refusal there comes from
+`gotoPreview` and `openStory` alone. A story the styling leaves out is not among
+the page's stories, and `openStory` says so.

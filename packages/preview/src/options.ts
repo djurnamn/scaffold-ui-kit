@@ -436,3 +436,84 @@ export function optionDefaults(
 export function themeHref(themeId: string, baseUrl = "/"): string {
   return `${baseUrl}themes/${themeId}/theme.css`;
 }
+
+/** What a value is, for a line saying it is not the one a key takes. */
+function describeValue(value: unknown): string {
+  if (value === undefined) return "missing";
+  if (value === "") return "empty";
+  if (Array.isArray(value)) return "a list";
+  if (value === null) return "null";
+  return typeof value === "object" ? "an object" : `a ${typeof value}`;
+}
+
+/**
+ * The problems with a kit's themes, each naming the theme and its key: an
+ * entry that is not an object, a missing or repeated id, a label that is not
+ * a string, and a `css` or `assets` that is not a single path, which the
+ * build copies from relative to the kit root. Empty when every theme is
+ * sound.
+ *
+ * @param themes - The preview block's `themes`.
+ * @returns One message per problem.
+ * @example
+ * ```ts
+ * themeProblems([{ id: 'light', label: 'Light', css: ['a.css', 'b.css'] }]);
+ * // ["preview.themes[0] ('light'): css must be the path of one stylesheet, relative to the kit root; it is a list"]
+ * ```
+ */
+export function themeProblems(themes: unknown): string[] {
+  if (!Array.isArray(themes)) return ["preview.themes must be a list"];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  themes.forEach((candidate: unknown, index) => {
+    if (
+      !candidate ||
+      typeof candidate !== "object" ||
+      Array.isArray(candidate)
+    ) {
+      problems.push(
+        `preview.themes[${index}] must be an object of id, label, css and assets`,
+      );
+      return;
+    }
+    const theme = candidate as Record<string, unknown>;
+    const name =
+      typeof theme.id === "string" && theme.id
+        ? `preview.themes[${index}] ('${theme.id}')`
+        : `preview.themes[${index}]`;
+    if (typeof theme.id !== "string" || !theme.id) {
+      problems.push(`${name}: id must be a non-empty string`);
+    } else if (seen.has(theme.id)) {
+      problems.push(`${name}: another theme has the id '${theme.id}'`);
+    } else {
+      seen.add(theme.id);
+    }
+    if (typeof theme.label !== "string")
+      problems.push(`${name}: label must be a string`);
+    if (typeof theme.css !== "string" || !theme.css)
+      problems.push(
+        `${name}: css must be the path of one stylesheet, relative to the kit root; it is ${describeValue(theme.css)}`,
+      );
+    if (
+      theme.assets !== undefined &&
+      (typeof theme.assets !== "string" || !theme.assets)
+    )
+      problems.push(
+        `${name}: assets must be the path of one file or directory, relative to the kit root; it is ${describeValue(theme.assets)}`,
+      );
+  });
+  return problems;
+}
+
+/**
+ * A kit's themes when they are sound, else none: what a reader that lists
+ * or serves the themes of a styling other than the one it reports on takes,
+ * so an unsound entry (such as `null`) does not stop it while that
+ * styling's own generation reports the problem.
+ *
+ * @param themes - The preview block's `themes`.
+ * @returns The themes, or `[]` when {@link themeProblems} finds any problem.
+ */
+export function soundThemes<Theme>(themes: Theme[]): Theme[] {
+  return themeProblems(themes).length === 0 ? themes : [];
+}

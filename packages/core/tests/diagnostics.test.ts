@@ -62,4 +62,21 @@ describe("createDiagnosticLog", () => {
       "Single.ts (vue): error: one (at children[1])",
     ]);
   });
+
+  it("prints a note once for the kit, after the templates' diagnostics, naming each template that reported it", () => {
+    const log = createDiagnosticLog();
+    for (const target of ["react", "vue"]) {
+      log.record("Heading.ts", "note", "reset by tag", target);
+      log.record("Heading.ts", "warning", "w", target);
+      log.record("Button.ts", "note", "reset by tag", target);
+    }
+    expect(log.lines(["react", "vue"])).toEqual([
+      "Heading.ts: warning: w",
+      "Heading.ts, Button.ts: note: reset by tag",
+    ]);
+    expect(log.entries(["react", "vue"])).toEqual([
+      { severity: "warning", line: "Heading.ts: w" },
+      { severity: "note", line: "Heading.ts, Button.ts: reset by tag" },
+    ]);
+  });
 });

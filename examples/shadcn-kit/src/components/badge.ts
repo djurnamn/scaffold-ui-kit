@@ -29,20 +29,15 @@ export default defineTemplate({
   type: 'component',
   name: 'Badge',
   description: 'Displays a badge or a component that looks like a badge.',
-  imports: [
-    "import { consumerClass, withoutClass } from '@scaffold-ui-kit/helpers/runtime';",
-  ],
-  rest: { tag: 'span' },
   props: { ...badgeVariants.props },
   children: [
     {
       type: 'element',
       tag: 'span',
-      attributes: {
-        'data-slot': 'badge',
-        $spread: { $expression: 'withoutClass(rest)' },
-        class: [{ $expression: 'consumerClass(rest)' }],
-      },
+      // The root takes the consumer's attributes, class and style; in the
+      // utility styling the class passes through twMerge with the root's own.
+      passthrough: true,
+      attributes: { 'data-slot': 'badge' },
       naming: {},
       ...badgeVariants.node,
       children: [{ type: 'slot' }],

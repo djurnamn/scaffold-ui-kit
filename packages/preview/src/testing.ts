@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ManifestComponent } from "./emit/manifest.js";
+import type { Manifest, ManifestComponent } from "./emit/manifest.js";
 import type { OptionValue } from "./options.js";
 import {
   componentFrameUrl,
@@ -20,6 +20,8 @@ import {
   PREVIEW_RENDER_ERROR_FLAG,
   PREVIEW_SCRIPTED_TARGETS,
   PREVIEW_STORIES_FLAG,
+  PREVIEW_STYLING_ERROR_FLAG,
+  PREVIEW_STYLINGS_FLAG,
   propsMessage,
   setStoryMessage,
   type PreviewListedOption,
@@ -49,12 +51,55 @@ export type PreviewManifestComponent = Pick<ManifestComponent, "id" | "name"> &
           "label" | "props" | "content" | "story"
         >
       >)[];
+    /** For a kit delivered in several stylings, the stylings that leave the
+     *  component out, by name, and the styling the preview opens on, which
+     *  a page loads when its address names none. Absent where no styling
+     *  leaves the component out. */
+    stylings?: PreviewManifestComponentStylings;
   };
+
+/** The stylings that leave a component out, as {@link readPreviewManifest}
+ *  reads them from the manifest. */
+export interface PreviewManifestComponentStylings {
+  /** The stylings that leave the component out, in the kit's order. */
+  excludedBy: string[];
+  /** The styling the preview opens on. */
+  shown: string;
+}
+
+/**
+ * Whether a styling leaves a component out, so a page loaded in it has no
+ * story of the component's.
+ *
+ * @param component - The component, as {@link readPreviewManifest} reads it.
+ * @param styling - The styling, by name; the one the preview opens on when
+ *   absent.
+ * @returns Whether the styling leaves the component out.
+ * @example
+ * ```ts
+ * const kept = readPreviewManifest('.').filter(
+ *   (component) => !excludesComponent(component, 'utility'),
+ * );
+ * ```
+ */
+export function excludesComponent(
+  component: Pick<PreviewManifestComponent, "stylings">,
+  styling?: string,
+): boolean {
+  const { stylings } = component;
+  if (stylings === undefined) return false;
+  return stylings.excludedBy.includes(styling ?? stylings.shown);
+}
 
 /**
  * Read the components of a kit's preview manifest,
  * `.preview-generated/manifest.json`, which the preview writes when it
  * starts.
+ *
+ * For a kit delivered in several stylings the manifest lists every
+ * styling's components, and each component a styling leaves out carries
+ * `stylings`, naming the stylings that do, which {@link excludesComponent}
+ * reads.
  *
  * @param kitRoot - The kit's root directory.
  * @returns The components the manifest lists.
@@ -70,8 +115,23 @@ export function readPreviewManifest(
 ): PreviewManifestComponent[] {
   const manifest = JSON.parse(
     readFileSync(join(kitRoot, ".preview-generated", "manifest.json"), "utf8"),
-  ) as { components: PreviewManifestComponent[] };
-  return manifest.components;
+  ) as {
+    components: PreviewManifestComponent[];
+    stylings?: Pick<
+      NonNullable<Manifest["stylings"]>,
+      "names" | "shown" | "excluded"
+    >;
+  };
+  const { stylings } = manifest;
+  if (stylings === undefined) return manifest.components;
+  return manifest.components.map((component) => {
+    const excludedBy = stylings.names.filter(
+      (name) => stylings.excluded?.[name]?.[component.name] !== undefined,
+    );
+    return excludedBy.length === 0
+      ? component
+      : { ...component, stylings: { excludedBy, shown: stylings.shown } };
+  });
 }
 
 /** The window property a story page sets to what its story threw; see
@@ -111,7 +171,8 @@ export interface PreviewLocationOptions {
   baseUrl?: string;
   /** For a kit delivered in several stylings, the styling whose components
    *  the page loads, by name. Omit it for the styling the preview opens on:
-   *  the kit's default, unless the preview was started with another. */
+   *  the kit's default, unless the preview was started with another. A
+   *  name the kit lacks throws. */
   styling?: string;
 }
 
@@ -151,7 +212,8 @@ async function withinDeadline(
  * @param target - The target whose preview page to load.
  * @param options - Where the preview is served.
  * @throws When the target has no story page, the message naming those that
- *   do, or when the page never starts listening, such as after an import
+ *   do; when `styling` names a styling the kit lacks, the message naming the
+ *   kit's; or when the page never starts listening, such as after an import
  *   fails to load.
  * @example
  * ```ts
@@ -175,12 +237,30 @@ export async function gotoPreview(
   await page.goto(url, { waitUntil: "load" });
   await withinDeadline(
     page.waitForFunction(
-      (flag) => (window as unknown as Record<string, unknown>)[flag] === true,
-      PREVIEW_READY_FLAG,
+      (flags) => {
+        const read = window as unknown as Record<string, unknown>;
+        return (
+          read[flags.ready] === true || typeof read[flags.error] === "string"
+        );
+      },
+      { ready: PREVIEW_READY_FLAG, error: PREVIEW_STYLING_ERROR_FLAG },
     ),
     READY_TIMEOUT_MILLISECONDS,
     `gotoPreview: the preview page at ${url} never announced itself: look for a page error (an import that fails to load) in the browser console or the web server log.`,
   );
+  const read = (name: string) =>
+    (window as unknown as Record<string, unknown>)[name];
+  const refused = await page.evaluate(read, PREVIEW_STYLING_ERROR_FLAG);
+  if (typeof refused === "string") throw new Error(`gotoPreview: ${refused}`);
+  if (options.styling === undefined) return;
+  // A kit with one styling shows it whatever the address names, so the
+  // name is checked against the stylings the page lists.
+  const stylings = await page.evaluate(read, PREVIEW_STYLINGS_FLAG);
+  if (Array.isArray(stylings) && !stylings.includes(options.styling)) {
+    throw new Error(
+      `gotoPreview: the preview has no styling '${options.styling}'. The kit's stylings: ${stylings.join(", ") || "none named (it has one styling, which a page loads without naming it)"}.`,
+    );
+  }
 }
 
 /** Post a preview message to the page's own window, where the preview listens. */

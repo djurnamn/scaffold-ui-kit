@@ -18,6 +18,7 @@ import {
   DEFAULT_STATE,
   KEYBOARD_RULE,
   RENDER_RULE,
+  excludesComponent,
   formatViolation,
   readPreviewManifest,
   scanAccessibility,
@@ -108,6 +109,20 @@ function fakePage(): KeyboardPage & { visits: string[]; options: unknown[] } {
       }
       if (argument === "__previewRenderError") {
         return renderErrorFor(mountedProps) as Result;
+      }
+      if (argument === "__previewStylings") {
+        return ["semantic", "utility"] as Result;
+      }
+      if (argument === "__previewStylingError") {
+        // The page refuses a styling its address names and the kit lacks.
+        const named = new URLSearchParams(
+          visits.at(-1)?.split("?")[1] ?? "",
+        ).get("styling");
+        return (
+          named && !["semantic", "utility"].includes(named)
+            ? `The preview has no styling '${named}'. The kit's stylings: semantic, utility.`
+            : undefined
+        ) as Result;
       }
       if (argument === "app") return mountHoldsElements as Result;
       if (
@@ -624,6 +639,127 @@ describe("a state that renders nothing", () => {
   });
 });
 
+describe("a story whose only content is a modal on the body", () => {
+  beforeEach(() => {
+    renderErrorFor = () => undefined;
+    violationsFor = () => [];
+    mountHoldsElements = false;
+    storyRendered = true;
+  });
+
+  /** A fake page whose mount is empty while a modal with nothing tabbable in
+   *  it holds focus, recording each walk it prepares. */
+  function modalPage(modalOpen: boolean) {
+    const page = fakePage();
+    const answer = page.evaluate.bind(page);
+    const walks: string[] = [];
+    page.evaluate = (async (
+      pageFunction: (argument: unknown) => unknown,
+      argument: unknown,
+    ) => {
+      switch (pageFunction.name) {
+        case "holdsOpenModal":
+          return modalOpen;
+        case "prepareWalk":
+          walks.push("modal");
+          return { scope: "modal", stops: [], segmented: [], composites: [] };
+        case "settledFocusPosition":
+          return "scope";
+        case "finishWalk":
+          return undefined;
+      }
+      // The walk's own count of the mount's elements.
+      if (argument === "app" && pageFunction.name !== "holdsElements") return 0;
+      return answer(pageFunction, argument);
+    }) as KeyboardPage["evaluate"];
+    return { page, walks };
+  }
+
+  it("walks the open modal, though the mount is empty", async () => {
+    const { page, walks } = modalPage(true);
+    const sweep = await sweepComponent(
+      page,
+      { ...button, scenarios: [] },
+      { target: "vue" },
+    );
+    expect(walks).toEqual(["modal"]);
+    expect(sweep.failures).toEqual([]);
+    expect(sweep.empty).toEqual([]);
+  });
+
+  it("walks nothing when no modal is open", async () => {
+    const { page, walks } = modalPage(false);
+    const sweep = await sweepComponent(
+      page,
+      { ...button, scenarios: [] },
+      { target: "vue" },
+    );
+    expect(walks).toEqual([]);
+    expect(sweep.failures).toEqual([]);
+  });
+
+  it("lets walkKeyboard walk the modal over an empty mount", async () => {
+    const { page, walks } = modalPage(true);
+    const walk = await walkKeyboard(page);
+    expect(walk.scope).toBe("modal");
+    expect(walk.failures).toEqual([]);
+    expect(walks).toEqual(["modal"]);
+  });
+});
+
+describe("a sweep in a styling", () => {
+  beforeEach(() => {
+    renderErrorFor = () => undefined;
+    violationsFor = () => [];
+  });
+
+  it("loads every pass's page in the styling", async () => {
+    const page = fakePage();
+    await sweepComponent(page, button, {
+      target: "vue",
+      keyboard: false,
+      styling: "utility",
+      passes: [{ label: "dark", options: { mode: "dark" } }],
+    });
+    expect(page.visits).toEqual([
+      "/preview/vue/preview.html?styling=utility",
+      "/preview/vue/preview.html?styling=utility",
+    ]);
+  });
+
+  it("fails on a styling the kit lacks, naming the kit's", async () => {
+    const page = fakePage();
+    await expect(
+      sweepComponent(page, button, {
+        target: "vue",
+        keyboard: false,
+        styling: "utilty",
+      }),
+    ).rejects.toThrow(
+      "gotoPreview: The preview has no styling 'utilty'. The kit's stylings: semantic, utility.",
+    );
+    expect(page.options).toEqual([]);
+  });
+
+  it("loads the preview's own styling when none is given", async () => {
+    const page = fakePage();
+    await sweepComponent(page, button, { target: "vue", keyboard: false });
+    expect(page.visits).toEqual(["/preview/vue/preview.html"]);
+  });
+
+  it("points a pass that names a styling as an option at the sweep's key", async () => {
+    await expect(
+      sweepComponent(fakePage(), button, {
+        target: "vue",
+        keyboard: false,
+        passes: [{ label: "utility", options: { styling: "utility" } }],
+      }),
+    ).rejects.toThrow(
+      `setOptions: this preview defines no option 'styling'. Its options: mode, density. The pass 'utility' names a styling, which is no preview option: give it as the sweep's own 'styling' key, such as { target, styling: "utility" }, and sweep each styling in a sweep of its own.`,
+    );
+  });
+});
+
 describe("a check with nothing to check", () => {
   beforeEach(() => {
     scanRanNothing = false;
@@ -666,7 +802,7 @@ describe("a check with nothing to check", () => {
     const page = fakePage();
     page.evaluate = (async () => 0) as KeyboardPage["evaluate"];
     await expect(walkKeyboard(page)).rejects.toThrow(
-      "the element #app holds no elements, so a walk would check nothing. Mount a story first, or pass the `mountId`",
+      "the element #app holds no elements and no modal is open, so a walk would check nothing. Mount a story first, or pass the `mountId`",
     );
   });
 
@@ -1016,5 +1152,74 @@ describe("readPreviewManifest", () => {
       JSON.stringify({ kitName: "kit", components: [button] }),
     );
     expect(readPreviewManifest(kitRoot)).toEqual([button]);
+  });
+
+  it("keeps which stylings leave a component out, for a kit delivered in several", () => {
+    const menu = { id: "components-menu", name: "Menu", defaultProps: {} };
+    writeFileSync(
+      join(kitRoot, ".preview-generated", "manifest.json"),
+      JSON.stringify({
+        kitName: "kit",
+        components: [button, menu],
+        stylings: {
+          names: ["semantic", "utility"],
+          default: "semantic",
+          shown: "semantic",
+          excluded: {
+            utility: {
+              Menu: "the 'utility' styling leaves out Menu, as stylings.utility.exclude says",
+            },
+          },
+          modules: {},
+          themes: {},
+        },
+      }),
+    );
+    const components = readPreviewManifest(kitRoot);
+    expect(components).toEqual([
+      button,
+      { ...menu, stylings: { excludedBy: ["utility"], shown: "semantic" } },
+    ]);
+    expect(excludesComponent(components[1], "utility")).toBe(true);
+    expect(excludesComponent(components[1], "semantic")).toBe(false);
+    expect(excludesComponent(components[1])).toBe(false);
+    expect(excludesComponent(components[0], "utility")).toBe(false);
+  });
+});
+
+describe("a sweep of a styling that leaves components out", () => {
+  beforeEach(() => {
+    renderErrorFor = () => undefined;
+    violationsFor = () => [];
+  });
+
+  const menu: PreviewManifestComponent = {
+    id: "components-menu",
+    name: "Menu",
+    defaultProps: {},
+    stylings: { excludedBy: ["utility"], shown: "semantic" },
+  };
+
+  it("skips a component the styling swept leaves out, as it skips one of another target", async () => {
+    const result = await sweepPreview(fakePage(), [button, menu], {
+      target: "vue",
+      keyboard: false,
+      styling: "utility",
+    });
+    expect(result.sweeps.map((sweep) => sweep.component)).toEqual([
+      "components-button",
+    ]);
+    expect(result.failures).toEqual([]);
+    expect(sweepsComponent(menu, "vue", "utility")).toBe(false);
+    expect(sweepsComponent(menu, "vue", "semantic")).toBe(true);
+  });
+
+  it("skips a component the styling the preview opens on leaves out, when the sweep names none", () => {
+    const shownLeavesOut: PreviewManifestComponent = {
+      ...menu,
+      stylings: { excludedBy: ["semantic"], shown: "semantic" },
+    };
+    expect(sweepsComponent(shownLeavesOut, "vue")).toBe(false);
+    expect(sweepsComponent(shownLeavesOut, "vue", "utility")).toBe(true);
   });
 });

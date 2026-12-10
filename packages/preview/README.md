@@ -450,6 +450,17 @@ component shows it again.
   skipped only when every styling excludes its component. `check --styling
   <name>` checks that styling alone, in about the time a kit with one
   styling takes. `build` checks every styling before it builds.
+- **A layered styling with Tailwind utilities.** When a styling wraps its
+  stylesheets in a cascade layer (`stylingLayer`) and its components carry
+  Tailwind utility classes, `check` reads the stylesheets of that
+  styling's preview themes, following their imports of the kit's own
+  files, for the order the layers take. A layer takes its place where a
+  statement first names it, so a theme opening with
+  `@layer theme, base, kit.theme, kit.components, components, utilities;`
+  orders them, and `check` stays quiet. When no theme declares Tailwind's
+  `base` ahead of the kit's layers, or the styling has no theme, it warns:
+  preflight in `base` would override the kit's rules. The warning names
+  the order to state.
 - **The option's id.** A kit with several stylings keeps the id `styling`
   free in its own `options`; `check` reports it and generation stops with
   the same error otherwise. A scenario's `options` cannot set it.

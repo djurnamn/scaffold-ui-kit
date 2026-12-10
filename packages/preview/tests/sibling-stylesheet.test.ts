@@ -66,7 +66,7 @@ describe("a stylesheet beside a template", () => {
   it("fails the load with the rule it cannot attach", async () => {
     write("src/components/note.styles.css", ".nope { padding: 1rem }\n");
     await expect(loadKit(loadPreviewContext(kitRoot))).rejects.toThrow(
-      "No node of the component carries a class of the rule '.nope' (line 1)",
+      /No node of the component carries a class of the rule '\.nope' \(line 1 of \S*src\/components\/note\.styles\.css\)/,
     );
   });
 });

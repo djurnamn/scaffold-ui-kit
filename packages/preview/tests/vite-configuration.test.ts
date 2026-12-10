@@ -404,6 +404,8 @@ export default {
         'export const themes = [{"id":"light","label":"Light","css":"light.css"}];',
         "export const mount = undefined;",
         "export const viewCanvas = undefined;",
+        // The kit's stylings, listed for a test helper: one, unnamed.
+        'globalThis["__previewStylings"] = [];',
       ].join("\n"),
     );
     // Neither the configuration's imports nor its Node-only hooks reach it.

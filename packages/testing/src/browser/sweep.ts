@@ -2,6 +2,7 @@
 // each scenario, scanned with axe and walked with the keyboard in one target.
 
 import {
+  excludesComponent,
   gotoPreview,
   mountStory,
   PREVIEW_MOUNT_ELEMENT_ID,
@@ -16,7 +17,7 @@ import {
 } from "@scaffold-ui-kit/preview/testing";
 
 import { formatViolation, scanAccessibility, type ScanOptions } from "./axe.js";
-import { walkKeyboard, type KeyboardPage } from "./keyboard.js";
+import { hasOpenModal, walkKeyboard, type KeyboardPage } from "./keyboard.js";
 
 /** One state of a component a sweep mounts. */
 export interface SweepState {
@@ -80,15 +81,26 @@ export function sweepStates(component: PreviewManifestComponent): SweepState[] {
   ];
 }
 
-/** Whether a sweep covers a component in a target: one with a story of its
- *  own that renders in the target. */
+/**
+ * Whether a sweep covers a component in a target: one with a story of its
+ * own that renders in the target, in a styling that keeps it.
+ *
+ * @param component - The component, as `readPreviewManifest` reads it.
+ * @param target - The target swept.
+ * @param styling - The styling swept, by name; the one the preview opens on
+ *   when absent. A styling that leaves the component out has no story of
+ *   it to sweep.
+ * @returns Whether the sweep covers the component.
+ */
 export function sweepsComponent(
   component: PreviewManifestComponent,
   target: PreviewScriptedTarget,
+  styling?: string,
 ): boolean {
   return (
     component.standalone !== false &&
-    (!component.targets || component.targets.includes(target))
+    (!component.targets || component.targets.includes(target)) &&
+    !excludesComponent(component, styling)
   );
 }
 
@@ -150,6 +162,10 @@ export interface SweepOptions {
   keyboard?: boolean;
   /** Where the preview is served, when not at the test runner's base URL. */
   baseUrl?: string;
+  /** For a kit delivered in several stylings, the styling whose components
+   *  every pass loads, by name; the styling the preview opens on when absent.
+   *  A name the kit lacks fails the sweep, naming the kit's. A styling is no preview option, so each styling is a sweep of its own. */
+  styling?: string;
 }
 
 /** A known violation that occurred in a sweep. */
@@ -271,12 +287,38 @@ function holdsElements(mountId: string): boolean {
   return (document.getElementById(mountId)?.childElementCount ?? 0) > 0;
 }
 
+/** Apply a pass's option values, saying where a styling goes when a pass
+ *  names one as an option the preview does not define. */
+async function setPassOptions(
+  page: KeyboardPage,
+  pass: SweepPass,
+): Promise<void> {
+  try {
+    await setOptions(page, pass.options);
+  } catch (error) {
+    if (
+      "styling" in pass.options &&
+      error instanceof Error &&
+      error.message.includes("defines no option") &&
+      error.message.includes("'styling'")
+    ) {
+      throw new Error(
+        `${error.message} The pass '${pass.label}' names a styling, which is no preview option: give it as the sweep's own 'styling' key, such as { target, styling: ${JSON.stringify(pass.options.styling)} }, and sweep each styling in a sweep of its own.`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
 /**
  * Sweep one component in one target: load the target's preview page, then
  * mount each state fresh (the default props, then every scenario), scan the
  * page with axe and walk the mount with the keyboard. Each further pass
  * loads the page again, applies its own option values to the defaults and
- * scans every state again, so no pass inherits another's values. A state
+ * scans every state again, so no pass inherits another's values. Every pass
+ * loads the page in `styling`, when given. A story whose only content is an
+ * open modal on the body, outside the mount, is walked around that modal. A state
  * whose story throws as it renders fails under {@link RENDER_RULE}, with the
  * checks skipped, as there is nothing of it to check. A state that renders
  * nothing is not a failure: it is reported in `empty`, unscanned and unwalked.
@@ -353,8 +395,11 @@ export async function sweepComponent(
   ];
   for (const pass of passes) {
     const passLabel = pass?.label ?? BASE_PASS;
-    await gotoPreview(page, target, { baseUrl: options.baseUrl });
-    if (pass) await setOptions(page, pass.options);
+    await gotoPreview(page, target, {
+      baseUrl: options.baseUrl,
+      styling: options.styling,
+    });
+    if (pass) await setPassOptions(page, pass);
     for (const state of states) {
       const story = state.story ?? component.id;
       await mountStory(page, story, state.props);
@@ -386,12 +431,14 @@ export async function sweepComponent(
           record(violation.id, state, formatViolation(violation), passLabel);
         }
         // A story that renders only on the body, such as a toast region,
-        // leaves the walk nothing to walk.
+        // leaves the walk nothing to walk, unless what it renders there is
+        // an open modal, which the walk goes around wherever it sits.
         if (
           keyboard &&
           !pass &&
           (await readRenderError(page)) === undefined &&
-          (await page.evaluate(holdsElements, PREVIEW_MOUNT_ELEMENT_ID))
+          ((await page.evaluate(holdsElements, PREVIEW_MOUNT_ELEMENT_ID)) ||
+            (await hasOpenModal(page)))
         ) {
           const walk = await walkKeyboard(page);
           // A story that threw while it was walked has lost its elements, so
@@ -548,8 +595,9 @@ export interface PreviewSweep {
 
 /**
  * Sweep components in one target, each with {@link sweepComponent}, skipping
- * those that have no story of their own or do not render in the target, and
- * judge the known violations once all have run.
+ * those that have no story of their own, do not render in the target or are
+ * left out by the styling swept, and judge the known violations once all
+ * have run.
  *
  * @param page - A Playwright page.
  * @param components - The components, such as {@link readPreviewManifest} returns.
@@ -575,7 +623,7 @@ export async function sweepPreview(
 ): Promise<PreviewSweep> {
   assertKnownViolations(options.known ?? []);
   const covered = components.filter((component) =>
-    sweepsComponent(component, options.target),
+    sweepsComponent(component, options.target, options.styling),
   );
   if (covered.length === 0) {
     const targets = [

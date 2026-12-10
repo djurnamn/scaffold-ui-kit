@@ -56,6 +56,10 @@ import {
   type BuildRecord,
 } from "../build-record";
 import { createDiagnosticLog, type DiagnosticLog } from "../diagnostics";
+import {
+  driverOfStylesheet,
+  writeDriverStylesheet,
+} from "../driver-stylesheet";
 import { kitSassImporters, type KitSassImporters } from "../package-importer";
 import {
   buildExtensions,
@@ -85,6 +89,14 @@ import {
   type KitLayout,
   type KitPackage,
 } from "../kit-packages";
+import {
+  isNamedAsNamingModule,
+  NAMING_MODULE_FILE,
+  namingModuleDependencyWarning,
+  namingModuleImportError,
+  namingModuleImportOf,
+  namingModuleOf,
+} from "../naming-module";
 import { importOf } from "../package-exports";
 import {
   attachSiblingStylesheet,
@@ -568,6 +580,13 @@ async function buildKit(
     TargetName,
     (name: string) => string[]
   >();
+  // The module drivers spell the kit's classes with, written under a naming
+  // convention into each scripted target's directory whose drivers import it.
+  const namingModule = namingModuleOf(configuration);
+  const stylingLabel =
+    styling === undefined
+      ? `the kit's styling (${configuration.styling.join(", ") || "none"})`
+      : `the styling '${styling.delivery.name}'`;
   // Each component's files per target, for the kit manifest.
   const builtComponents = new Map<
     string,
@@ -645,6 +664,10 @@ async function buildKit(
         linksInRender,
       });
       stylesheetDependenciesByTarget.set(target, renders.dependenciesOf);
+      // Each generated component's import of the naming module, which its
+      // template declares among the target's imports, by template.
+      const templateNamingImports: Array<{ label: string; specifier: string }> =
+        [];
 
       for (const { templatePath, label, template } of templates) {
         try {
@@ -701,6 +724,14 @@ async function buildKit(
             }
             if (extname(file.path) === ".html") {
               pagePaths.push(normalizeRelativePath(file.path));
+            } else if (!isStylesheetFile(file.path)) {
+              const namingImport = namingModuleImportOf(
+                normalizeRelativePath(file.path),
+                importsOf(filePath),
+              );
+              if (namingImport !== undefined) {
+                templateNamingImports.push({ label, specifier: namingImport });
+              }
             }
             console.log(`wrote ${relative(kitDirectory, filePath)}`);
           }
@@ -755,16 +786,124 @@ async function buildKit(
           (stylesheetPaths.some((path) => extname(path) === extension) ||
             (failedComponents.size > 0 &&
               `.${configuration.stylingLanguage ?? "css"}` === extension));
-        for (const driver of listDriverFiles(kitDirectory, target)) {
+        const namingModulePath = join(targetDirectory, NAMING_MODULE_FILE);
+        const namingModuleLabel = normalizeRelativePath(
+          relative(kitDirectory, namingModulePath),
+        );
+        const listedDrivers = listDriverFiles(kitDirectory, target);
+        // The drivers of the target, by name, whose stylesheets beside them
+        // are theirs.
+        const driverModuleNames = new Set(
+          listedDrivers
+            .map((driver) => normalizeRelativePath(driver.relativePath))
+            .filter((relativePath) => isDriverModule(target, relativePath))
+            .map((relativePath) =>
+              basename(relativePath, extname(relativePath)),
+            ),
+        );
+        // A driver by name, with what its module imports, which says the
+        // component its own stylesheet's tokens are written for.
+        const stylesheetDriverOf = (name: string) => {
+          const module = `${name}${componentFileExtensions[target]}`;
+          return {
+            name,
+            label: `drivers/${target}/${module}`,
+            // A type-only or commented-out import renders nothing.
+            imports: importsOf(
+              join(kitDirectory, "src", "drivers", target, module),
+              { runtimeOnly: true },
+            ),
+          };
+        };
+        // A hand-written component the styling leaves out is not copied,
+        // nor is its own stylesheet.
+        const drivers = listedDrivers.filter((driver) => {
           const relativePath = normalizeRelativePath(driver.relativePath);
-          // A hand-written component the styling leaves out is not copied.
-          if (
+          const owner =
+            isDriverModule(target, relativePath) ||
+            driverOfStylesheet(relativePath, driverModuleNames) !== undefined
+              ? basename(relativePath, extname(relativePath))
+              : undefined;
+          return !(
             styling !== undefined &&
-            isDriverModule(target, relativePath) &&
-            styling.excludes(basename(relativePath, extname(relativePath)))
-          ) {
-            continue;
+            owner !== undefined &&
+            styling.excludes(owner)
+          );
+        });
+        // Each driver's import of the naming module, by driver.
+        const namingImports = new Map(
+          drivers.map((driver) => [
+            driver,
+            namingModuleImportOf(
+              normalizeRelativePath(driver.relativePath),
+              importsOf(driver.absolutePath),
+            ),
+          ]),
+        );
+        // The module imports use-bem or use-suit, so it is written only
+        // where a driver, or a generated component its template has import
+        // it, does: a kit that never does gets no file that needs the
+        // package.
+        const writesNamingModule =
+          namingModule.content !== undefined &&
+          (templateNamingImports.length > 0 ||
+            [...namingImports.values()].some(
+              (specifier) => specifier !== undefined,
+            ));
+        if (writesNamingModule) {
+          // './naming' has to lead to the module, so no component may share
+          // its name.
+          const colliding = [...generatedPaths].filter(isNamedAsNamingModule);
+          for (const path of colliding) {
+            failed = true;
+            console.error(
+              `${normalizeRelativePath(relative(kitDirectory, join(targetDirectory, path)))}: error: shares its name with the naming module the build writes at ${namingModuleLabel}, which drivers import as './naming'; rename the component`,
+            );
           }
+          if (colliding.length === 0) {
+            mkdirSync(targetDirectory, { recursive: true });
+            writeFileSync(namingModulePath, namingModule.content!);
+            writtenPaths.add(namingModulePath);
+            console.log(`wrote ${namingModuleLabel}`);
+          }
+          // A kit built into packages fails where its target packages are
+          // written; a single-package kit is told here.
+          const missingDependency =
+            layout === undefined
+              ? namingModuleDependencyWarning(
+                  kitDirectory,
+                  namingModule.packageName!,
+                )
+              : undefined;
+          if (missingDependency !== undefined) {
+            diagnostics.record("package.json", "warning", missingDependency);
+          }
+        }
+        // A kit that keeps a naming module of its own among a target's
+        // drivers, under a styling the build writes none for, has the
+        // import lead to that one.
+        const ownsNamingModule = drivers.some((driver) =>
+          isNamedAsNamingModule(normalizeRelativePath(driver.relativePath)),
+        );
+        // A generated component whose template imports the naming module,
+        // under a styling the build writes none for, would import a file
+        // that is not there.
+        if (namingModule.content === undefined && !ownsNamingModule) {
+          for (const { label, specifier } of templateNamingImports) {
+            failed = true;
+            console.error(
+              namingModuleImportError(
+                label,
+                specifier,
+                stylingLabel,
+                namingModule.absence,
+                "component",
+              ),
+            );
+          }
+        }
+        for (const driver of drivers) {
+          const relativePath = normalizeRelativePath(driver.relativePath);
           if (generatedPaths.has(relativePath)) {
             failed = true;
             console.error(
@@ -785,8 +924,65 @@ async function buildKit(
             );
             continue;
           }
+          if (writesNamingModule && isNamedAsNamingModule(relativePath)) {
+            failed = true;
+            console.error(
+              `drivers/${target}/${driver.relativePath}: error: shares its name with the naming module the build writes at ${namingModuleLabel}, which drivers import as './naming'; rename the driver`,
+            );
+            continue;
+          }
+          const namingImport = namingImports.get(driver);
+          if (
+            namingImport !== undefined &&
+            namingModule.content === undefined &&
+            !ownsNamingModule
+          ) {
+            failed = true;
+            console.error(
+              namingModuleImportError(
+                `drivers/${target}/${driver.relativePath}`,
+                namingImport,
+                stylingLabel,
+                namingModule.absence,
+              ),
+            );
+            continue;
+          }
+          // A driver's own stylesheet is written with its naming tokens
+          // spelled in the styling's convention; any other file is copied.
+          const stylesheetDriver = driverOfStylesheet(
+            relativePath,
+            driverModuleNames,
+          );
+          let content: string | undefined;
+          if (stylesheetDriver !== undefined) {
+            const written = writeDriverStylesheet(
+              `drivers/${target}/${driver.relativePath}`,
+              readFileSync(driver.absolutePath, "utf8"),
+              stylesheetDriverOf(stylesheetDriver),
+              namingModule,
+              stylingLabel,
+              [...templatesByName].map(([componentName, entry]) => ({
+                template: entry.template,
+                componentName,
+              })),
+              stylesheets.extensions,
+            );
+            if (written.errors.length > 0) {
+              failed = true;
+              for (const error of written.errors) {
+                console.error(error);
+              }
+              continue;
+            }
+            content = written.text;
+          }
           mkdirSync(dirname(destinationPath), { recursive: true });
-          copyFileSync(driver.absolutePath, destinationPath);
+          if (content === undefined) {
+            copyFileSync(driver.absolutePath, destinationPath);
+          } else {
+            writeFileSync(destinationPath, content);
+          }
           writtenPaths.add(destinationPath);
           console.log(`wrote ${relative(kitDirectory, destinationPath)}`);
 
@@ -1657,7 +1853,7 @@ function renderTemplate(
         : ` (at ${warning.nodePath})`;
     diagnostics.record(
       label,
-      "warning",
+      warning.kind === "note" ? "note" : "warning",
       `${warning.message}${location}`,
       target,
     );
@@ -1943,10 +2139,13 @@ export async function diagnoseKit(
   const loading = createDiagnosticLog();
   const authored = await loadTemplates(kitDirectory, templatePaths, loading);
   const found: KitDiagnostics = { errors: [], warnings: [] };
+  // A note asks nothing of the author, so a check leaves it out.
   for (const entry of loading.entries(resolvedConfiguration.targets)) {
-    (entry.severity === "error" ? found.errors : found.warnings).push(
-      entry.line,
-    );
+    if (entry.severity !== "note") {
+      (entry.severity === "error" ? found.errors : found.warnings).push(
+        entry.line,
+      );
+    }
   }
   if (deliveries.length === 0) {
     const whole = await diagnoseStyling(

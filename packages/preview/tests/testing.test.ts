@@ -97,6 +97,8 @@ beforeEach(() => {
   delete (window as unknown as Record<string, unknown>).__previewOptions;
   delete (window as unknown as Record<string, unknown>).__previewMountedStory;
   delete (window as unknown as Record<string, unknown>).__previewRenderError;
+  delete (window as unknown as Record<string, unknown>).__previewStylings;
+  delete (window as unknown as Record<string, unknown>).__previewStylingError;
   vi.spyOn(window, "postMessage").mockImplementation(((message: unknown) => {
     page.steps.push({ kind: "post", message });
     // An iframe mounts a story by id; the empty id has none and unmounts.
@@ -350,6 +352,41 @@ describe("gotoPreview", () => {
       kind: "goto",
       url: "/preview/react/preview.html?styling=utility",
     });
+  });
+
+  it("fails on a styling the page refused, with the page's reason", async () => {
+    const goto = page.goto.bind(page);
+    page.goto = async (url) => {
+      await goto(url);
+      // The page's import threw: it never announces itself.
+      delete (window as unknown as Record<string, unknown>).__previewReady;
+      (window as unknown as Record<string, unknown>).__previewStylingError =
+        "The preview has no styling 'utilty'. The kit's stylings: semantic, utility.";
+    };
+    await expect(
+      gotoPreview(page, "react", { styling: "utilty" }),
+    ).rejects.toThrow(
+      "gotoPreview: The preview has no styling 'utilty'. The kit's stylings: semantic, utility.",
+    );
+  });
+
+  it("fails on a styling a kit with one does not have, naming its own", async () => {
+    const goto = page.goto.bind(page);
+    page.goto = async (url) => {
+      await goto(url);
+      (window as unknown as Record<string, unknown>).__previewStylings = [
+        "semantic",
+      ];
+    };
+    await expect(
+      gotoPreview(page, "react", { styling: "utility" }),
+    ).rejects.toThrow(
+      "gotoPreview: the preview has no styling 'utility'. The kit's stylings: semantic.",
+    );
+    await expect(
+      gotoPreview(page, "react", { styling: "semantic" }),
+    ).resolves.toBeUndefined();
+    await expect(gotoPreview(page, "react")).resolves.toBeUndefined();
   });
 
   it("does not resolve until the page sets the ready flag", async () => {

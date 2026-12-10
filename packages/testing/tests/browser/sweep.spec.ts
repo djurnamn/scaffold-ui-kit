@@ -922,6 +922,77 @@ test("reads a story that renders only on the body as rendered, inside a mount wr
   expect(result.empty).toEqual([]);
 });
 
+/** Stand in for a story whose only content is a modal portalled onto the
+ *  body: for as long as the story is mounted, an open `aria-modal` sheet on
+ *  the body holds focus, the mount itself left empty. A sheet that wraps
+ *  keeps Tab inside it; one that does not lets focus out to a button behind
+ *  it. */
+async function portalModal(page: Page, wraps: boolean): Promise<void> {
+  await page.addInitScript(
+    (argument) => {
+      window.addEventListener("message", (event) => {
+        if (event.data?.type !== "preview:set-story") return;
+        for (const id of ["portalled-modal", "portalled-behind"]) {
+          document.getElementById(id)?.remove();
+        }
+        if (event.data.id !== argument.storyId) return;
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          '<button id="portalled-behind">Behind</button>' +
+            '<div id="portalled-modal" role="dialog" aria-modal="true" aria-label="Sheet">' +
+            '<button class="First">a</button><button class="Last">b</button></div>',
+        );
+        const modal = document.getElementById("portalled-modal")!;
+        const first = modal.querySelector<HTMLElement>(".First")!;
+        const last = modal.querySelector<HTMLElement>(".Last")!;
+        if (argument.wraps) {
+          modal.addEventListener("keydown", (keyEvent) => {
+            if (keyEvent.key !== "Tab") return;
+            const edge = keyEvent.shiftKey ? first : last;
+            if (document.activeElement !== edge) return;
+            keyEvent.preventDefault();
+            (keyEvent.shiftKey ? last : first).focus();
+          });
+        }
+        first.focus();
+      });
+    },
+    { storyId: VACANT, wraps },
+  );
+}
+
+test("walks a story whose only content is a portalled modal", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(30_000);
+  const target = testInfo.project.name as PreviewScriptedTarget;
+  await portalModal(page, true);
+  const result = await sweepPreview(page, [{ id: VACANT, name: "Vacant" }], {
+    target,
+  });
+  expect(result.failures).toEqual([]);
+  expect(result.empty).toEqual([]);
+});
+
+test("fails a story whose only content is a portalled modal that lets focus out", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(30_000);
+  const target = testInfo.project.name as PreviewScriptedTarget;
+  await portalModal(page, false);
+  const result = await sweepPreview(page, [{ id: VACANT, name: "Vacant" }], {
+    target,
+  });
+  expect(result.empty).toEqual([]);
+  expect(result.failures.length).toBeGreaterThan(0);
+  for (const failure of result.failures) {
+    expect(failure).toContain(`${VACANT} [default] keyboard - `);
+  }
+  expect(result.failures.join("\n")).toContain(
+    "outside:button#portalled-behind",
+  );
+});
+
 test("fails a story that throws inside a mount wrapper, and does not list it", async ({
   page,
 }, testInfo) => {

@@ -85,9 +85,25 @@ export default defineKit({
   warned of, and neither is anything in a kit with one styling. A
   pseudo-class (`':not(:first-child)'`) or a variant arm's own style names
   the node in every styling.
+- A styling with a naming convention gives a class only to the nodes a
+  `naming` names. A node with styles and no name is reached through a
+  generated marker, `data-jte-node="Card-1"`, numbered among the unnamed
+  nodes of its component, so naming one node renumbers the others. For a
+  semantic styling to give more than markers, name the nodes it styles.
+- A styling with a naming convention (`bem` or `suit`) and global classes
+  gets its own [`naming.ts`](https://github.com/djurnamn/scaffold-ui-kit/blob/main/packages/core/README.md#spelling-classes-in-a-driver)
+  in each scripted target's directory whose drivers import it,
+  `dist/<styling>/<target>/naming.ts`, spelling that styling's classes. A driver that imports `./naming` fails
+  the build of a styling that writes none, naming the styling; exclude it
+  from that styling, or give it its classes another way there. A script
+  the drivers share takes the naming from the driver that calls it, so it
+  is the same in every styling.
 - `notes` are printed by `add` for that styling, after the kit's
   `add.notes`. The line telling a consumer to have Tailwind scan their
-  copies belongs to the styling that carries utility classes.
+  copies belongs to the styling that carries utility classes. A kit with a
+  `stylingLayer` also tells an app that uses Tailwind which layer order to
+  state, with Tailwind's `base` ahead of the kit's layers (see
+  [`stylingLayer`](kit-configuration.md)).
 - `shared` lists the styling's shared modules, in place of the kit's
   `add.shared`: a styling that sets it gives its consumers that list alone,
   an empty one none, and a styling that leaves it out takes the kit's. A
@@ -98,6 +114,9 @@ export default defineKit({
   for itself, each in place of the kit's when the preview shows that
   styling. It takes `themes`, so each styling loads the stylesheets it is
   built with, such as its compiled `tailwind-theme.css`.
+- Stories, and the slot fills they pass, are the kit's and shared by every
+  styling. Style a fill with CSS that every styling's theme loads, not with
+  one styling's classes or utilities.
 - A styling that sets `tailwind.compiler` loads its own compiler and writes
   its compiled theme into its own directory.
 - A styling with `tailwind.output: 'apply'` is checked against the kit's

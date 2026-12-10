@@ -6,7 +6,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -315,15 +315,23 @@ describe("a stylesheet beside a template", () => {
 
     await buildCommand(kitDirectory);
 
+    // The stylesheet is named as the build reads it, from where it runs.
+    const stylesheet = relative(
+      process.cwd(),
+      join(componentsDirectory, "card.styles.css"),
+    );
     expect(process.exitCode).toBe(1);
     expect(errorLines().filter((line) => line.includes("card.json"))).toEqual([
       expect.stringMatching(
-        /^src\/components\/card\.json: error: The node at children\[0\] has styles in the template, and the stylesheet styles it too with the rule '\.card' \(line 1\)/,
+        /^src\/components\/card\.json: error: The node at children\[0\] has styles in the template, and the stylesheet styles it too with the rule '\.card' \(line 1 of /,
       ),
       expect.stringMatching(
-        /^src\/components\/card\.json: error: No node of the component carries a class of the rule '\.card__footer' \(line 2\)/,
+        /^src\/components\/card\.json: error: No node of the component carries a class of the rule '\.card__footer' \(line 2 of /,
       ),
     ]);
+    expect(errorLines().join("\n")).toContain(
+      `the rule '.card__footer' (line 2 of ${stylesheet})`,
+    );
     expect(existsSync(join(kitDirectory, "dist", "react", "Card.tsx"))).toBe(
       false,
     );
@@ -331,7 +339,9 @@ describe("a stylesheet beside a template", () => {
       expect.stringContaining(
         "The node at children[0] has styles in the template",
       ),
-      expect.stringContaining("the rule '.card__footer' (line 2)"),
+      expect.stringContaining(
+        `the rule '.card__footer' (line 2 of ${stylesheet})`,
+      ),
     ]);
   });
 

@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -448,6 +448,344 @@ describe("building a kit delivered in several stylings", () => {
     ]);
   });
 
+  it("writes the naming module into each styling with a naming convention, and names the styling a driver needs it in", async () => {
+    write(
+      inKit("src", "drivers", "react", "Gamma.tsx"),
+      "import { naming } from './naming';\n\nconst gamma = naming('Gamma');\n\nexport function Gamma() {\n  return <div className={gamma()} />;\n}\n",
+    );
+    configure();
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(
+      readFileSync(inKit("dist", "semantic", "react", "naming.ts"), "utf8"),
+    ).toContain("import { createBemNaming } from 'use-bem';");
+    expect(existsSync(inKit("dist", "semantic", "html", "naming.ts"))).toBe(
+      false,
+    );
+    expect(existsSync(inKit("dist", "utility", "react", "naming.ts"))).toBe(
+      false,
+    );
+    expect(errorLines).toContain(
+      "drivers/react/Gamma.tsx: error: imports './naming', the naming module the build writes only under a naming convention (bem or suit), which the styling 'utility' does not apply; under this styling the driver takes its classes some other way, such as from a prop or a constant of its own",
+    );
+
+    // Left out of the styling that has no naming convention, it builds.
+    configure({
+      stylings: {
+        ...stylings,
+        utility: { styling: ["tailwind"], exclude: ["Gamma"] },
+      },
+    });
+    errorLines = [];
+    process.exitCode = undefined;
+    await buildCommand(kitDirectory);
+    expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+    expect(process.exitCode).toBeUndefined();
+    const manifest = readJson(inKit("dist", "scaffold-ui-kit-manifest.json"));
+    expect(manifest.components.Gamma.files.react.helpers).toEqual([
+      { path: "dist/semantic/react/naming.ts", imports: ["use-bem"] },
+    ]);
+  });
+
+  describe("a driver's own stylesheet", () => {
+    /** Select's markup: its root named for the driver, with a part. */
+    const selectVisual = `export default {
+  type: 'component',
+  name: 'SelectVisual',
+  children: [
+    {
+      type: 'element',
+      tag: 'div',
+      naming: {
+        component: 'Select',
+        modifiers: ['compact'],
+        setElsewhere: { states: ['open'] },
+      },
+      extensions: { tailwind: { classes: ['flex'] } },
+      children: [{ type: 'element', tag: 'button', naming: { part: 'trigger' } }],
+    },
+  ],
+};
+`;
+    const tokenStylesheet = `.app :--modifier(compact) > :--part(trigger) {
+  padding: 0;
+}
+
+:--state(open) {
+  & > :--part(trigger) {
+    outline: 1px solid;
+  }
+}
+`;
+    const namingStylings = {
+      semantic: { styling: ["bem"] },
+      component: { styling: ["suit"] },
+    };
+
+    beforeEach(() => {
+      write(inKit("src", "components", "select-visual.ts"), selectVisual);
+      write(
+        inKit("src", "drivers", "react", "Select.tsx"),
+        "import './Select.css';\nimport { SelectVisual } from './SelectVisual';\n\nexport function Select() {\n  return <SelectVisual />;\n}\n",
+      );
+    });
+
+    it("is written in each styling's naming convention, and recorded beside the driver", async () => {
+      write(inKit("src", "drivers", "react", "Select.css"), tokenStylesheet);
+      configure({ stylings: namingStylings });
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      expect(process.exitCode).toBeUndefined();
+      expect(
+        readFileSync(inKit("dist", "semantic", "react", "Select.css"), "utf8"),
+      ).toBe(`.app .select--compact > .select__trigger {
+  padding: 0;
+}
+
+.select--open {
+  & > .select__trigger {
+    outline: 1px solid;
+  }
+}
+`);
+      expect(
+        readFileSync(inKit("dist", "component", "react", "Select.css"), "utf8"),
+      ).toBe(`.app .Select--compact > .Select-trigger {
+  padding: 0;
+}
+
+:where(.Select).is-open {
+  & > .Select-trigger {
+    outline: 1px solid;
+  }
+}
+`);
+      // The source is left as it is.
+      expect(
+        readFileSync(inKit("src", "drivers", "react", "Select.css"), "utf8"),
+      ).toBe(tokenStylesheet);
+      const manifest = readJson(inKit("dist", "scaffold-ui-kit-manifest.json"));
+      expect(manifest.components.Select.files.react.helpers).toEqual([
+        { path: "dist/semantic/react/Select.css", imports: [] },
+      ]);
+      expect(
+        manifest.stylings.component.components.Select.files.react.helpers,
+      ).toEqual([{ path: "dist/component/react/Select.css", imports: [] }]);
+    });
+
+    it("is copied as it is when it holds no token, under any styling", async () => {
+      const literal = ".select__trigger {\n  padding: 0;\n}\n";
+      write(inKit("src", "drivers", "react", "Select.css"), literal);
+      configure({
+        stylings: { ...namingStylings, utility: { styling: ["tailwind"] } },
+      });
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      for (const styling of ["semantic", "component", "utility"]) {
+        expect(
+          readFileSync(inKit("dist", styling, "react", "Select.css"), "utf8"),
+        ).toBe(literal);
+      }
+    });
+
+    it("is copied as it is when its only token is in a comment or a string, under any styling", async () => {
+      const commented =
+        '/* Was :--part(trigger). */\n.select__trigger::after {\n  content: ":--part(trigger)";\n}\n';
+      write(inKit("src", "drivers", "react", "Select.css"), commented);
+      configure({
+        stylings: { ...namingStylings, utility: { styling: ["tailwind"] } },
+      });
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      for (const styling of ["semantic", "component", "utility"]) {
+        expect(
+          readFileSync(inKit("dist", styling, "react", "Select.css"), "utf8"),
+        ).toBe(commented);
+      }
+    });
+
+    it("counts only the imports that load a generated component when finding the owner", async () => {
+      // A type-only import and commented-out imports of Alpha leave
+      // SelectVisual the one Visual the driver renders.
+      write(
+        inKit("src", "drivers", "react", "Select.tsx"),
+        "import './Select.css';\nimport type { AlphaProps } from './Alpha';\n// import { Alpha } from './Alpha';\n/*\nimport { Alpha } from './Alpha';\n*/\nimport { SelectVisual } from './SelectVisual';\n\nexport function Select() {\n  return <SelectVisual />;\n}\n",
+      );
+      write(
+        inKit("src", "drivers", "react", "Select.css"),
+        ":--part(trigger) {\n  padding: 0;\n}\n",
+      );
+      configure({ stylings: namingStylings });
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      expect(
+        readFileSync(inKit("dist", "semantic", "react", "Select.css"), "utf8"),
+      ).toBe(".select__trigger {\n  padding: 0;\n}\n");
+    });
+
+    it("names a part, modifier or state the component does not declare, with its line", async () => {
+      write(
+        inKit("src", "drivers", "react", "Select.css"),
+        ".app {\n  color: red;\n}\n\n:--part(trigger):--modifier(huge) {\n  gap: 0;\n}\n",
+      );
+      configure({ stylings: namingStylings });
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBe(1);
+      // Each styling's error names it, the component and how it was found.
+      expect(errorLines).toContain(
+        "drivers/react/Select.css: error: Under the styling 'semantic', its naming tokens are written for the component 'Select', which 'SelectVisual' names at its root, the generated component drivers/react/Select.tsx imports. The rule ':--part(trigger):--modifier(huge)' (line 5) holds a naming token that cannot be written: the naming token ':--modifier(huge)' names a modifier that is not declared for '.select__trigger'; no modifier is declared there",
+      );
+      expect(errorLines).toContain(
+        "drivers/react/Select.css: error: Under the styling 'component', its naming tokens are written for the component 'Select', which 'SelectVisual' names at its root, the generated component drivers/react/Select.tsx imports. The rule ':--part(trigger):--modifier(huge)' (line 5) holds a naming token that cannot be written: the naming token ':--modifier(huge)' names a modifier that is not declared for '.Select-trigger'; no modifier is declared there",
+      );
+      expect(existsSync(inKit("dist", "semantic", "react", "Select.css"))).toBe(
+        false,
+      );
+    });
+
+    it("is written for the component the driver imports, whatever the driver is named", async () => {
+      write(
+        inKit("src", "components", "scroll-area-visual.ts"),
+        `export default {
+  type: 'component',
+  name: 'ScrollAreaVisual',
+  children: [
+    {
+      type: 'element',
+      tag: 'div',
+      naming: { component: 'ScrollArea', setElsewhere: { states: ['scrolling'] } },
+      children: [{ type: 'element', tag: 'span', naming: { part: 'grip' } }],
+    },
+  ],
+};
+`,
+      );
+      write(
+        inKit("src", "drivers", "react", "ScrollAreaDriver.tsx"),
+        "import { ScrollAreaVisual } from './ScrollAreaVisual';\nimport './ScrollAreaDriver.css';\n\nexport function ScrollAreaDriver() {\n  return <ScrollAreaVisual />;\n}\n",
+      );
+      write(
+        inKit("src", "drivers", "react", "ScrollAreaDriver.css"),
+        ":--state(scrolling) :--part(grip) {\n  opacity: 1;\n}\n",
+      );
+      configure({ stylings: namingStylings });
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      expect(
+        readFileSync(
+          inKit("dist", "semantic", "react", "ScrollAreaDriver.css"),
+          "utf8",
+        ),
+      ).toBe(
+        ".scroll-area--scrolling .scroll-area__grip {\n  opacity: 1;\n}\n",
+      );
+      expect(
+        readFileSync(
+          inKit("dist", "component", "react", "ScrollAreaDriver.css"),
+          "utf8",
+        ),
+      ).toBe(
+        ":where(.ScrollArea).is-scrolling .ScrollArea-grip {\n  opacity: 1;\n}\n",
+      );
+    });
+
+    it("falls back to the driver's own name when it imports no generated component", async () => {
+      // Select imports no Visual, so its own name is the component, which
+      // SelectVisual's root names.
+      write(
+        inKit("src", "drivers", "react", "Select.tsx"),
+        "import './Select.css';\n\nexport function Select() {\n  return <div />;\n}\n",
+      );
+      write(
+        inKit("src", "drivers", "react", "Select.css"),
+        ":--part(trigger) {\n  padding: 0;\n}\n",
+      );
+      // Gamma's name names no template's root.
+      write(
+        inKit("src", "drivers", "react", "Gamma.tsx"),
+        "import './Gamma.css';\nimport { Alpha } from './Alpha';\nimport { Beta } from './Beta';\n\nexport function Gamma() {\n  return <Alpha><Beta /></Alpha>;\n}\n",
+      );
+      write(
+        inKit("src", "drivers", "react", "Gamma.css"),
+        ":--part(icon) {\n  margin: 0;\n}\n",
+      );
+      configure({ stylings: namingStylings });
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBe(1);
+      expect(
+        readFileSync(inKit("dist", "semantic", "react", "Select.css"), "utf8"),
+      ).toBe(".select__trigger {\n  padding: 0;\n}\n");
+      expect(errorLines).toContain(
+        "drivers/react/Gamma.css: error: holds naming tokens, and under the styling 'semantic' drivers/react/Gamma.tsx imports several components the kit builds from templates ('Alpha', 'Beta'), so they are written for the component the driver's own name gives, 'Gamma', which no template names at its root; import the one generated component whose names the tokens use, or give a template's root 'naming: { component: 'Gamma' }'",
+      );
+    });
+
+    it("names the driver's own name as the component where a token fails under the fallback", async () => {
+      write(
+        inKit("src", "drivers", "react", "Select.tsx"),
+        "import './Select.css';\n\nexport function Select() {\n  return <div />;\n}\n",
+      );
+      write(
+        inKit("src", "drivers", "react", "Select.css"),
+        ":--part(icon) {\n  margin: 0;\n}\n",
+      );
+      configure({ stylings: namingStylings });
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBe(1);
+      expect(errorLines).toContain(
+        "drivers/react/Select.css: error: Under the styling 'semantic', its naming tokens are written for the component 'Select', the driver's own name, since drivers/react/Select.tsx imports no component the kit builds from a template. The rule ':--part(icon)' (line 1) holds a naming token that cannot be written: the naming token ':--part(icon)' names a part that no node of '.select' has; its parts are 'trigger'",
+      );
+    });
+
+    it("writes a part no node of the imported Visual has once its root names it set elsewhere", async () => {
+      write(
+        inKit("src", "drivers", "react", "Select.css"),
+        ":--part(icon) {\n  margin: 0;\n}\n",
+      );
+      configure({ stylings: namingStylings });
+      write(
+        inKit("src", "components", "select-visual.ts"),
+        selectVisual.replace(
+          "setElsewhere: { states: ['open'] }",
+          "setElsewhere: { states: ['open'], parts: { icon: {} } }",
+        ),
+      );
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      expect(
+        readFileSync(inKit("dist", "semantic", "react", "Select.css"), "utf8"),
+      ).toBe(".select__icon {\n  margin: 0;\n}\n");
+    });
+
+    it("names the file and the styling where a token has no naming convention to be written in", async () => {
+      write(inKit("src", "drivers", "react", "Select.css"), tokenStylesheet);
+      configure({
+        stylings: { ...namingStylings, utility: { styling: ["tailwind"] } },
+      });
+      await buildCommand(kitDirectory);
+      expect(process.exitCode).toBe(1);
+      expect(errorLines).toContain(
+        "drivers/react/Select.css: error: holds naming tokens, which the build writes as classes only under a naming convention (bem or suit), and the styling 'utility' does not apply one; write the classes in the stylesheet itself, or keep the driver out of this styling",
+      );
+
+      // Left out of that styling with its driver, it builds.
+      configure({
+        stylings: {
+          ...namingStylings,
+          utility: { styling: ["tailwind"], exclude: ["Select"] },
+        },
+      });
+      errorLines = [];
+      process.exitCode = undefined;
+      await buildCommand(kitDirectory);
+      expect(errorLines.filter((line) => line.includes("error"))).toEqual([]);
+      expect(process.exitCode).toBeUndefined();
+      expect(existsSync(inKit("dist", "utility", "react", "Select.css"))).toBe(
+        false,
+      );
+    });
+  });
+
   it("fails on an exclusion that names no component, empties the kit of one, or breaks an import", async () => {
     write(
       inKit("src", "drivers", "react", "Gamma.tsx"),
@@ -804,7 +1142,7 @@ describe("building a kit delivered in several stylings", () => {
       expect(errors).toHaveLength(1);
       expect(errors[0]).toMatch(/^plain: src\/components\/beta\.ts: error: /);
       expect(errors[0]).toContain(
-        "The rule '.beta--large' (line 4) names '.beta--large', which the stylesheet's styling (bem) gives Beta and this build's styling (tailwind) gives no class for",
+        `The rule '.beta--large' (line 4 of ${relative(process.cwd(), inKit("src", "components", "beta.styles.css"))}) names '.beta--large', which the stylesheet's styling (bem) gives Beta and this build's styling (tailwind) gives no class for`,
       );
       expect(existsSync(inKit("dist", "plain", "react", "Beta.tsx"))).toBe(
         false,

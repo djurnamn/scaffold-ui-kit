@@ -103,7 +103,7 @@ attribute the arm sets while it holds.
 
 Each scripted target's framework goes under `peerDependencies`, at the range
 its generated components need: `"react": "^19.0.0"`, `"vue": "^3.5.0"`,
-`"svelte": "^5.0.0"`. Each is optional when the kit has several scripted
+`"svelte": "^5.16.0"`. Each is optional when the kit has several scripted
 targets, through `peerDependenciesMeta`, since a consumer uses one of them.
 The same ranges go under `devDependencies`, for the kit's own build. `add`
 prints the range to a consumer whose `package.json` doesn't list the
@@ -161,7 +161,7 @@ framework yet.
    build, naming the export to add; `scaffold-ui-kit-preview check` reports
    a scripted target without its barrel.
 3. Add its framework under `peerDependencies` and `devDependencies`:
-   `"react": "^19.0.0"`, `"vue": "^3.5.0"` or `"svelte": "^5.0.0"`
+   `"react": "^19.0.0"`, `"vue": "^3.5.0"` or `"svelte": "^5.16.0"`
    (`"^5.20.0"` in runes mode). Mark each peer optional under
    `peerDependenciesMeta` when the kit has several scripted targets.
 4. Run `npm run build`, which writes `dist/<target>/`.
@@ -262,6 +262,24 @@ goes to the variant arm or conditional class that adds `card--large`,
 first, against the kit's `loadPaths`, and a Sass file resolves the kit's
 own `pkg:` URLs as a template's styles do; Less needs the `less` package
 installed in the kit.
+
+The file can name the classes with naming tokens in place of their
+spelling, so it reads the same under `bem` and `suit`:
+`:--part(title)` is the title's class and `:--modifier(large)` a modifier's.
+The root has no token of its own: a top-level `&` is the root, and a bare
+`:--modifier(large)` the root's modifier.
+
+```css
+& {
+  padding: 1rem;
+}
+:--modifier(large) {
+  padding: 2rem;
+}
+:--part(title) {
+  margin: 0;
+}
+```
 
 In a kit with `stylingLanguage: 'scss'` a `.styles.scss` file is read as
 SCSS instead, so the SCSS the kit delivers keeps its `@include`s, its
@@ -462,6 +480,118 @@ itself - `index.ts`, `_index.scss` for a target with SCSS sheets and
 index goes to the styles package), and under
 `stylesheetLink: 'both'` `unlinked/index.ts` and anything in `linked/` -
 fails the build rather than overwriting it.
+
+### Spelling classes in a driver
+
+A driver that toggles a state, reads a part with `querySelector` or hands a
+class to a script needs the classes the build gives the component. Under a
+styling with a naming convention (`bem` or `suit`), a driver imports
+`./naming`, as it imports its Visual, and `build` writes `naming.ts` beside
+the components of each scripted target whose drivers (or their helper
+modules) import it, or whose generated components import it through their
+template's `extensions.<target>.imports`: a `use-bem` or `use-suit`
+instance configured as the kit is (its separators, state form, casing and namespace), exported as
+`naming`. A target whose drivers never import it gets no file, so a kit
+that does not use it needs neither package. `naming(component)` returns the
+component's class name generator:
+
+```tsx
+// src/drivers/react/ScrollArea.tsx
+import { naming } from './naming';
+import { ScrollAreaVisual } from './ScrollAreaVisual';
+
+const scrollArea = naming('ScrollArea');
+
+scrollArea(undefined, { scrolling: true }); // 'scroll-area scroll-area--scrolling'
+scrollArea('grip', undefined, { dragging: true }); // 'scroll-area__grip scroll-area__grip--dragging'
+root.querySelector(scrollArea.selector('grip')); // '.scroll-area__grip'
+```
+
+The generator writes what the build writes, so a modifier or state family
+computed at runtime (`columns-${count}`) is spelled the same way. A
+consumer who copies the driver copies `naming.ts` with it, and the copy
+imports `use-bem` or `use-suit`: list it in the kit's `dependencies` or
+`peerDependencies` (`devDependencies` do not reach the consumer). Until it
+does, the build warns, naming the package, and a kit built into packages
+fails the build.
+
+A script the kit shares across stylings, such as one in `src/scripts/`,
+stays the same under every styling: it takes the naming, or the classes it
+needs, from the driver that calls it, as an argument.
+
+Under a styling with no naming convention (Tailwind alone) or with classes
+scoped to their stylesheet (`stylingClassScope: 'module'` or
+`stylingLanguage: 'vanilla-extract'`), no `naming.ts` is written, and a
+driver that imports it fails the build, naming the driver and the styling;
+a generated component whose template imports it fails the same way, naming
+the template:
+
+```
+drivers/react/ScrollArea.tsx: error: imports './naming', the naming module the build writes only under a naming convention (bem or suit), which the kit's styling (tailwind) does not apply; under this styling the driver takes its classes some other way, such as from a prop or a constant of its own
+```
+
+Where the build writes the module, a driver or a generated component named
+`naming` fails the build, since `./naming` has to lead to the module;
+elsewhere such a name builds as any other. A kit whose styling has no naming
+convention may keep a `naming.ts` of its own among a target's drivers, and
+the build copies it as any other.
+
+A driver's own stylesheet spells its classes the same way. A `.css`,
+`.scss` or `.less` file beside the driver and named as it is
+(`src/drivers/react/Select.css` beside `Select.tsx`) is read for naming
+tokens, as a template's stylesheet source is: `:--part(trigger)`,
+`:--modifier(compact)` and `:--state(open)` are written as the classes the
+styling's convention gives the component the driver renders, and the rest of the file
+stays as written, in its own language. So one stylesheet serves every
+styling of the kit:
+
+```css
+/* src/drivers/react/Select.css */
+:--state(open) > :--part(trigger) {
+  outline: 1px solid;
+}
+```
+
+Under `bem` the build writes `.select--open > .select__trigger`, and under
+`suit` `:where(.Select).is-open > .Select-trigger`. The component is the
+one the driver imports from the kit's templates, its Visual: a driver
+`SelectDriver.tsx` importing `./SelectVisual`, whose root names its
+component `Select` (`naming: { component: 'Select' }`), writes its tokens for
+`Select`, whatever the driver itself is called. A driver that imports no
+generated component, or more than one, writes them for the component its
+own name gives; an import of types alone (`import type { SelectProps }`),
+or one in a comment, does not count. A token in a comment or a string is
+no token, so a stylesheet whose only token is in a comment is copied as it
+is. The names come from the templates whose root names that
+component: their parts, modifiers and states, `setElsewhere` included. A
+name they do not declare fails the build with the same error a template's
+stylesheet source gives, naming the rule and its line, and a component no
+template names fails it too. Each error also names the styling, the
+component the tokens were written for, and whether that is the Visual the
+driver imports or the driver's own name:
+
+```
+drivers/react/Select.css: error: Under the styling 'semantic', its naming tokens are written for the component 'Select', which 'SelectVisual' names at its root, the generated component drivers/react/Select.tsx imports. The rule ':--part(icon)' (line 1) holds a naming token that cannot be written: the naming token ':--part(icon)' names a part that no node of '.select' has; its parts are 'trigger'
+```
+
+A part that another template declares is not one of the imported Visual's
+names. Import the Visual that declares it, or list it on the root of the
+Visual the driver imports, as a part the driver puts in the markup:
+`naming: { component: 'Select', setElsewhere: { parts: { icon: {} } } }`.
+A driver with no Visual of its own can declare its names the same way, on
+a small template whose root names its component. A stylesheet without
+tokens is copied as it is, and one whose driver a styling leaves out is
+left out with it.
+
+Under a styling with no naming convention, or with classes scoped to their
+stylesheet, a token fails the build, naming the file and the styling:
+
+```
+drivers/react/Select.css: error: holds naming tokens, which the build writes as classes only under a naming convention (bem or suit), and the styling 'utility' does not apply one; write the classes in the stylesheet itself, or keep the driver out of this styling
+```
+
+The written file is the one the kit manifest records beside the driver, so
+a consumer who copies the driver copies it as that styling spells it.
 
 A driver that is a compound's root, with parts of its own, has no template to
 list them in; the kit configuration's `parts` lists them instead (see

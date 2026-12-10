@@ -18,7 +18,8 @@ component module (or the html page), the stylesheet the build emitted, that
 stylesheet compiled to CSS, under `stylesheetLink: 'both'` its linked
 module, the helper modules it reaches through relative imports (a
 hand-written driver's), each with the imports it makes and the specifier
-the kit's `exports` publish it under, and `stylesheetDependencies`, the
+the kit's `exports` publish it under (the `naming.ts` a driver imports to
+spell the kit's classes among them; see below), and `stylesheetDependencies`, the
 components whose sheets the face or page links ahead of its own after the
 base stylesheet, in that order. It also lists the shared modules with their
 files, the excluded ones left out, and names the base stylesheet in
@@ -109,6 +110,28 @@ moves to `stylingLanguage: 'scss'` also exports what the build compiles, as
 the build's error names.
 
 The html target always copies whole, as a page has no module to import.
+
+Under a styling with a naming convention (`bem` or `suit`) and global
+classes, `build` writes `naming.ts` into each scripted target's directory
+whose drivers import it: a `use-bem` or `use-suit` instance configured with the options the manifest
+records in its `bem` or `suit` block and `naming` (the separators, the state
+form, the casing and the namespace), exported as `naming`. A driver that
+imports it as `./naming` lists it among its helpers, recorded with the
+package it imports:
+
+```json
+"helpers": [{ "path": "dist/react/naming.ts", "imports": ["use-bem"] }]
+```
+
+so a consumer who copies the driver copies the module beside it, and `add`
+names `use-bem` among the packages to install, with the range the kit's
+`package.json` lists. A kit built into packages adds the package to the
+`dependencies` of each target package the module is written into, and
+fails the build when neither the target's entry nor the kit root lists it.
+Under a styling with no naming
+convention, or with classes scoped to their stylesheet (CSS Modules,
+vanilla-extract), the build writes no `naming.ts`, and a driver that
+imports it fails the build, naming the driver and the styling.
 
 A template's style preamble can load a stylesheet the kit itself publishes
 by its `pkg:` URL, the URL a consumer's copy of the stylesheet loads it by

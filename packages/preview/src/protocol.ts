@@ -718,6 +718,15 @@ export const PREVIEW_RENDER_ERROR_FLAG = "__previewRenderError";
  *  rendered nothing from one still mounting. */
 export const PREVIEW_MOUNTED_STORY_FLAG = "__previewMountedStory";
 
+/** The window property a preview page sets to the names of the kit's
+ *  stylings, empty for a kit with one unnamed styling, for a test helper to
+ *  reject a styling the page would not show. */
+export const PREVIEW_STYLINGS_FLAG = "__previewStylings";
+
+/** The window property a preview page sets to why it refused to load, when
+ *  its address names a styling the kit lacks, ahead of failing its import. */
+export const PREVIEW_STYLING_ERROR_FLAG = "__previewStylingError";
+
 /** The id of the element each preview iframe mounts its story or view in. */
 export const PREVIEW_MOUNT_ELEMENT_ID = "app";
 

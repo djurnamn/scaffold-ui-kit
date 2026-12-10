@@ -76,10 +76,30 @@ export function updateCommand(project, requests, commandName) {
       otherParts.get(entry.settings?.target)?.has(entry.component) &&
       !entries.some(([, covered]) => covered === entry),
   );
-  const skippedShared =
+  // The shared files an update without names would change: those the kit
+  // now writes differently from both the copy and its stored base. One that
+  // already holds what the kit writes, or that you edited where the kit has
+  // not changed, is not counted.
+  const sharedEntries =
     wanted.size === 0
-      ? 0
-      : all.filter(([, entry]) => entry.layer !== undefined).length;
+      ? []
+      : all.filter(([, entry]) => entry.layer !== undefined);
+  const { expected: sharedExpected } = recheck(
+    kit,
+    ledger,
+    sharedEntries,
+    project.settings?.layout?.shared,
+  );
+  const skippedShared = sharedEntries.filter(([path, entry]) => {
+    const now = sharedExpected.get(path);
+    if (now === undefined) return false;
+    const disk = project.readFile(path);
+    const base = ledger.base(entry.hash);
+    return (
+      (disk === undefined || !sameContent(disk, now)) &&
+      (base === undefined || !sameContent(base, now))
+    );
+  }).length;
   if (entries.length === 0) {
     console.log(`No copies of ${kit.name} recorded here.`);
     return;
@@ -202,7 +222,7 @@ export function updateCommand(project, requests, commandName) {
   }
   if (actions.some((action) => action.kind === "merge") && !hasGit()) {
     throw new Error(
-      "update merges edited files with git merge-file, and git is not on the path. Install git and run update again, or take the kit's version with add <component> --force, or remove a shared file and run add <component> again.",
+      "update merges edited files with git merge-file, and git is not on the path. Install git and run update again, or take the kit's version with add <component> --force --target <its target>, or remove a shared file and run add <component> again.",
     );
   }
   for (const action of actions) {
@@ -333,7 +353,7 @@ export function updateCommand(project, requests, commandName) {
         case "binary":
           conflicted += 1;
           say(
-            `conflict ${display} (${action.kind === "binary" ? "an edited binary file" : "edited, and its stored base is missing"}; kept yours; ${takeTheKitsVersion(action.entry, commandName)})`,
+            `conflict ${display} (${action.kind === "binary" ? "an edited binary file" : "edited, and its stored base is missing"}; kept yours; ${takeTheKitsVersion(kit, action.entry, commandName)})`,
             true,
           );
           break;
@@ -344,14 +364,14 @@ export function updateCommand(project, requests, commandName) {
         case "unresolved":
           conflicted += 1;
           say(
-            `conflict ${display} (still holds conflict markers; resolve them and run update again)`,
+            `conflict ${display} (still holds conflict markers; resolve them and run update again, or ${takeTheKitsVersion(kit, action.entry, commandName)})`,
             true,
           );
           break;
         case "foreign-markers":
           conflicted += 1;
           say(
-            `conflict ${display} (holds conflict markers update did not write; resolve them, or ${takeTheKitsVersion(action.entry, commandName)})`,
+            `conflict ${display} (holds conflict markers update did not write; resolve them, or ${takeTheKitsVersion(kit, action.entry, commandName)})`,
             true,
           );
           break;
@@ -370,7 +390,7 @@ export function updateCommand(project, requests, commandName) {
               ledger.base(entry.hash),
             );
             say(
-              `conflict ${display} (${action.conflicts} conflict${action.conflicts === 1 ? "" : "s"} marked in the file; resolve ${action.conflicts === 1 ? "it" : "them"} and run update again)`,
+              `conflict ${display} (${action.conflicts} conflict${action.conflicts === 1 ? "" : "s"} marked in the file; resolve ${action.conflicts === 1 ? "it" : "them"} and run update again, or ${takeTheKitsVersion(kit, action.entry, commandName)})`,
               true,
             );
           } else {
@@ -438,13 +458,35 @@ export function updateCommand(project, requests, commandName) {
 
 /**
  * How a consumer takes the kit's version of a copy `update` could not
- * merge: `--force` replaces a component's files by name, and a shared file
- * belongs to no component, so it is copied again.
+ * merge: `--force` replaces a component's files by name, every file of its
+ * copy, the one that conflicted and the others, so the line says so; a shared
+ * file belongs to no component, so it is copied again. The command names the
+ * target and the styling the copy was made in whenever the kit has more
+ * than one, since `add` otherwise copies for the ones the settings name and
+ * would write a new copy beside this one.
  */
-function takeTheKitsVersion(entry, commandName) {
+function takeTheKitsVersion(kit, entry, commandName) {
   if (entry.layer !== undefined) {
     return "remove it and run add <component> again to take the kit's";
   }
   const owners = entry.components ?? [entry.component];
-  return `take the kit's version with \`${commandName} add ${owners.join(" or ")} --force\``;
+  const target = entry.settings?.target;
+  const styling = kit.stylingOf(entry);
+  const options = [
+    ...((kit.manifest.targets ?? []).length > 1 && target !== undefined
+      ? [`--target ${target}`]
+      : []),
+    ...(kit.stylings.length > 1 && kit.stylings.includes(styling)
+      ? [`--styling ${styling}`]
+      : []),
+  ];
+  const commands = owners.map(
+    (owner) =>
+      `\`${[commandName, "add", owner, "--force", ...options].join(" ")}\``,
+  );
+  // A helper several copies use is replaced by naming any one of them,
+  // with every file of that one's copy.
+  return owners.length === 1
+    ? `take the kit's version of every file of the ${owners[0]} copy, this one and any other you edited, with ${commands[0]}`
+    : `take the kit's version with ${commands.join(" or ")}: each replaces this file and every file of the copy it names, any you edited included`;
 }

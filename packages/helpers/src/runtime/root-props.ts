@@ -66,6 +66,11 @@ export function mergeRootProps<Props extends object>(
       merged[key] = behaviorValue;
     }
   }
+  for (const key of Object.getOwnPropertySymbols(behavior)) {
+    const value = (behavior as Record<symbol, unknown>)[key];
+    (merged as Record<symbol, unknown>)[key] =
+      typeof value === "function" ? rerunEachMerge(value as Handler) : value;
+  }
   return merged as Props;
 }
 
@@ -116,6 +121,23 @@ export function withoutClass(
 }
 
 type Handler = (...parameters: unknown[]) => unknown;
+
+/**
+ * A behavior's Svelte attachment, under a symbol key, as a new function on
+ * every merge, so Svelte runs it again whenever the merged record changes.
+ * Zag's Svelte binding applies the machine's styles through one: when the
+ * consumer's `style` changes, Svelte rewrites the whole `style` attribute and
+ * drops those styles, and running the attachment again after it restores
+ * them, the behavior's declarations winning as they do for `style`. The
+ * function keeps the attachment's own properties, which Zag reads its style
+ * back from, and returns its cleanup.
+ */
+function rerunEachMerge(attachment: Handler): Handler {
+  return Object.assign(
+    (...parameters: unknown[]) => attachment(...parameters),
+    attachment,
+  );
+}
 
 const isHandlerKey = (key: string) => /^on[A-Za-z]/.test(key);
 

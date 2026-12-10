@@ -77,11 +77,14 @@ which parts derive from it.
   prefix for `aria-controls` and `aria-labelledby`. Accordion's
   `ids: { groupName: { prefix: 'accordion', prop: 'name' } }` names the
   sections' shared `name` unless the consumer passes one.
-- **A consumer's class on the root.** A root that spreads its leftover
-  attributes itself puts the consumer's `class` or `className` after its own
-  classes with `consumerClass` and `withoutClass` from
-  `@scaffold-ui-kit/helpers/runtime`, the same way on every target. See
-  `button.ts` and `tabs.ts`.
+- **A consumer's class on the root.** Button, Badge and most other roots
+  are `passthrough` roots: the consumer's other attributes, `class` and
+  `style` land on the element, and React types `<Button as="a" href="#">`
+  by the anchor. Tabs renders a context around its element, so its element
+  spreads the leftover attributes itself and puts the consumer's `class` or
+  `className` after its own classes with `consumerClass` and
+  `withoutClass` from `@scaffold-ui-kit/helpers/runtime`, the same way on
+  every target. See `tabs.ts`.
 - **The later class wins a collision.** The `utility` styling sets
   `tailwind.classMerge` to `tailwind-merge`'s `twMerge`. A node whose
   utilities meet a class decided at run time passes them through it, in
@@ -170,9 +173,11 @@ shortened here):
 
 ```tsx
 <RootTag
-  {...withoutClass(rest)}
-  className={twMerge("inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ...", variant === 'default' ? 'bg-primary text-primary-foreground' : '', ..., variant === 'outline' ? 'border bg-background' : '', ..., size === 'sm' ? 'gap-1.5 h-8 px-3' : '', size === 'lg' ? 'h-10 px-6' : '', size === 'icon' ? 'size-9' : '', consumerClass(rest))}
+  {...rest}
+  className={twMerge("inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ...", variant === 'default' ? 'bg-primary text-primary-foreground' : '', ..., variant === 'outline' ? 'border bg-background' : '', ..., size === 'sm' ? 'gap-1.5 h-8 px-3' : '', size === 'lg' ? 'h-10 px-6' : '', size === 'icon' ? 'size-9' : '', className)}
   data-slot="button"
+  style={style}
+  ref={ref}
 >
 ```
 
@@ -180,9 +185,11 @@ and from `dist/semantic/react/Button.tsx`, which imports `./Button.css`:
 
 ```tsx
 <RootTag
-  {...withoutClass(rest)}
-  className={['button', variant === 'default' ? 'button--default' : '', variant === 'destructive' ? 'button--destructive' : '', variant === 'outline' ? 'button--outline' : '', variant === 'secondary' ? 'button--secondary' : '', variant === 'ghost' ? 'button--ghost' : '', variant === 'link' ? 'button--link' : '', size === 'default' ? 'button--size-default' : '', size === 'sm' ? 'button--size-sm' : '', size === 'lg' ? 'button--size-lg' : '', size === 'icon' ? 'button--size-icon' : '', consumerClass(rest)].filter(Boolean).join(' ')}
+  {...rest}
+  className={'button' + (variant === 'default' ? ' button--default' : '') + (variant === 'destructive' ? ' button--destructive' : '') + ... + (size === 'icon' ? ' button--size-icon' : '') + (className ? ' ' + className : '')}
   data-slot="button"
+  style={style}
+  ref={ref}
 >
 ```
 
@@ -257,7 +264,7 @@ The kit needs scaffold-ui-kit 2.4.0 or later, the first version with
 npm install
 npm run build          # render every template into dist/<styling>/react, vue, svelte and html
 npm run typecheck      # tsc on the templates, then tsc, vue-tsc and svelte-check on dist/
-npm run check          # scaffold-ui-kit-preview check --strict: stories against components, in each styling
+npm run check          # scaffold-ui-kit-preview check --strict: stories against components, in every styling
 npm test               # vitest: every target renders the same markup, in each styling
 npm run test:browser   # Playwright: axe and the keyboard over every story, in each target
 ```
@@ -284,15 +291,17 @@ in `scaffold-ui-kit.ts` to build runes components instead.
 
 ```bash
 npm run preview           # build, compile the Tailwind stylesheet, serve the preview
-npm run preview:semantic  # the same, showing the semantic styling
-npm run preview:build     # the utility styling as a static site in .preview-static/
+npm run preview:semantic  # the same, opening on the semantic styling
+npm run preview:build     # both stylings as a static site in .preview-static/
 ```
 
 The preview shows each story in the React, Vue, Svelte and HTML panes side by
-side, with the printed source for each target. It shows one styling per run.
-Both runs load the preview's Tailwind stylesheet, since the stories' own
+side, with the printed source for each target. Both stylings are in one
+run: a `styling` option in the top bar switches every pane between them,
+and `--styling semantic` only picks the one it opens on.
+Both stylings load the preview's Tailwind stylesheet, since the stories' own
 content (a layout around a component, an icon's size) is written in
-utilities; in the `semantic` run the components themselves are styled by
+utilities; under `semantic` the components themselves are styled by
 their own stylesheets.
 
 ## Use the components in an app

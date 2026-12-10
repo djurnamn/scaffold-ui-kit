@@ -227,6 +227,10 @@ export interface KitStyling {
    *  them from `class`: `true`, or the theme stylesheet's kit-relative path
    *  and whether the components carry a reset from Tailwind's preflight. */
   tailwindCompiler?: true | { theme?: string; preflightReset?: boolean };
+  /** The cascade layer the kit configuration's `stylingLayer` wraps each
+   *  stylesheet's rules in, and the layer order it declares, when it sets
+   *  one. */
+  layer?: { name: string; order?: string[] };
 }
 
 /** The component names a styling's `exclude` lists, in a kit configuration's
@@ -828,7 +832,28 @@ type KitConfigurationRead = Pick<KitStyling, "bem" | "suit" | "naming"> & {
   stylings?: unknown;
   defaultStyling?: unknown;
   stylesheetStyling?: unknown;
+  stylingLayer?: unknown;
 };
+
+/** A kit configuration's `stylingLayer`, as the preview reads it: the
+ *  layer's name and its declared order, or none when it sets no layer. */
+function stylingLayerOf(
+  stylingLayer: unknown,
+): KitStyling["layer"] | undefined {
+  if (typeof stylingLayer === "string" && stylingLayer !== "")
+    return { name: stylingLayer };
+  if (!isPlainObject(stylingLayer) || typeof stylingLayer.name !== "string")
+    return undefined;
+  const order = Array.isArray(stylingLayer.order)
+    ? stylingLayer.order.filter(
+        (layer): layer is string => typeof layer === "string",
+      )
+    : undefined;
+  return {
+    name: stylingLayer.name,
+    ...(order === undefined ? {} : { order }),
+  };
+}
 
 /** The styling keys of a kit configuration, or of one entry of its `stylings`. */
 function kitStylingOf(
@@ -870,6 +895,9 @@ function kitStylingOf(
     tailwindCompilerOf(configuration.tailwind) !== undefined
       ? { tailwindCompiler: tailwindCompilerOf(configuration.tailwind) }
       : {}),
+    ...(stylingLayerOf(configuration.stylingLayer) === undefined
+      ? {}
+      : { layer: stylingLayerOf(configuration.stylingLayer) }),
   };
 }
 
@@ -1168,9 +1196,23 @@ export function loadPreviewContext(
       "preview.canvas must be { namePrefix, pageBackground?, extraCss? }: namePrefix the prefix for the names the preview sets in each frame, such as 'my-ui-kit'",
     );
   }
+  // A key the styling shown sets in its own preview block is named there,
+  // so a kit with several stylings says whose block it is.
+  const stylingEntry =
+    resolved.styling !== undefined && isPlainObject(kitConfiguration.stylings)
+      ? (kitConfiguration.stylings as Record<string, unknown>)[resolved.styling]
+      : undefined;
+  const stylingPreview =
+    isPlainObject(stylingEntry) && isPlainObject(stylingEntry.preview)
+      ? stylingEntry.preview
+      : undefined;
+  const keyPath = (key: string): string =>
+    stylingPreview?.[key] !== undefined
+      ? `stylings.${resolved.styling}.preview.${key}`
+      : `preview.${key}`;
   for (const key of ["options", "themes"] as const) {
     if (authored[key] !== undefined && !Array.isArray(authored[key]))
-      fail(`preview.${key} must be a list`);
+      fail(`${keyPath(key)} must be a list`);
   }
   for (const key of [
     "mount",
@@ -1184,7 +1226,7 @@ export function loadPreviewContext(
   // What the preview's pages read reaches them as JSON, so it must be JSON.
   const unsendable = PREVIEW_BROWSER_KEYS.filter(
     (key) => authored[key] !== undefined,
-  ).flatMap((key) => jsonProblems(authored[key], `preview.${key}`));
+  ).flatMap((key) => jsonProblems(authored[key], keyPath(key)));
   if (unsendable.length > 0) fail(unsendable.join("\n[preview] "));
   const colorTokens = authored.controlHints?.colorTokens;
   if (colorTokens !== undefined && !Array.isArray(colorTokens))

@@ -2,7 +2,8 @@
 // fill's string prop holding an apostrophe, which the single-quoted bound
 // attribute must not end at, and text fills holding what a template would
 // read as a tag, a character reference or an interpolation, which render as
-// the text the story gives, also where two text fills meet.
+// the text the story gives, also where two text fills meet, and text with
+// whitespace at an edge or a run of it, which renders as written.
 
 import { describe, expect, it } from "vitest";
 import { createSSRApp, defineComponent, h } from "vue";
@@ -94,8 +95,11 @@ describe("emitVueRegistry - what Vue compiles and renders", () => {
       [model({ slots: { default: text } })],
       kit,
     );
+    // A text ending in a space is held in a string interpolation, which Vue
+    // does not condense, with its `&` escaped, as Vue decodes a character
+    // reference there too; the rendered text is the same.
     expect(templateOf(registry)).toBe(
-      '<Card v-bind="props">Use &lt;Tab> to move; Tom &amp;amp; Jerry; Type {{ "{{" }} name }} here</Card>',
+      '<Card v-bind="props">{{ "Use <Tab> to move; " }}{{ "Tom \\u0026amp; Jerry; " }}Type {{ "{{" }} name }} here</Card>',
     );
     const html = await rendered(model({ slots: { default: text } }));
     expect(html).toBe(
@@ -119,5 +123,17 @@ describe("emitVueRegistry - what Vue compiles and renders", () => {
     );
     const html = await rendered(model({ slots: { default: text } }));
     expect(html).toBe("<section>Price: {{ amount }} each</section>");
+  });
+  it("renders a text fill's edge whitespace and runs of spaces as written", async () => {
+    const text: SlotFill = { kind: "text", value: " 1 ben  throttle " };
+    const registry = emitVueRegistry(
+      [model({ slots: { default: text } })],
+      kit,
+    );
+    expect(templateOf(registry)).toBe(
+      '<Card v-bind="props">{{ " 1 ben  throttle " }}</Card>',
+    );
+    const html = await rendered(model({ slots: { default: text } }));
+    expect(html).toBe("<section> 1 ben  throttle </section>");
   });
 });

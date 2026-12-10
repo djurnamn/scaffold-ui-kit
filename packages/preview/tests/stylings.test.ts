@@ -144,6 +144,24 @@ describe("a styling's own preview themes", () => {
     expect(loadPreviewContext(kit()).configuration.themes).toEqual([]);
   });
 
+  it("checks a styling's themes, naming the styling, the theme and the key", async () => {
+    const kitRoot = kitWithThemes((stylings) => {
+      stylings.semantic.preview = {
+        themes: [
+          {
+            id: "default",
+            label: "Default",
+            css: ["dist/semantic/a.css", "dist/semantic/b.css"],
+          },
+        ],
+      };
+    });
+    const { errors } = await checkPreview(kitRoot);
+    expect(errors).toContain(
+      "preview.themes[0] ('default'): css must be the path of one stylesheet, relative to the kit root; it is a list (in the 'semantic' styling)",
+    );
+  });
+
   it("reads a styling's themes as the kit's are read, and refuses another key", () => {
     expect(() =>
       loadPreviewContext(
@@ -151,7 +169,28 @@ describe("a styling's own preview themes", () => {
           stylings.semantic.preview = { themes: "dist/theme.css" };
         }),
       ),
-    ).toThrow("preview.themes must be a list");
+    ).toThrow("[preview] stylings.semantic.preview.themes must be a list");
+  });
+
+  it("names the styling whose own themes have the wrong shape, where a check stops on them", async () => {
+    const kitRoot = kitWithThemes((stylings) => {
+      stylings.utility.preview = { themes: "dist/theme.css" };
+    });
+    // The default styling loads; the check stops at the other, naming it.
+    expect(() => loadPreviewContext(kitRoot)).not.toThrow();
+    await expect(checkPreview(kitRoot)).rejects.toThrow(
+      "[preview] stylings.utility.preview.themes must be a list",
+    );
+    // The kit's own themes are named as the kit's.
+    const configurationPath = join(kitRoot, "scaffold-ui-kit.json");
+    const configuration = JSON.parse(readFileSync(configurationPath, "utf8"));
+    delete configuration.stylings.utility.preview;
+    delete configuration.stylings.semantic.preview;
+    configuration.preview.themes = "dist/theme.css";
+    writeFileSync(configurationPath, JSON.stringify(configuration));
+    expect(() => loadPreviewContext(kitRoot)).toThrow(
+      /\[preview\] preview\.themes must be a list$/,
+    );
     expect(() =>
       loadPreviewContext(
         kitWithThemes((stylings) => {
@@ -365,5 +404,151 @@ describe("a stylesheet written for another styling", () => {
     );
     // The styling the stylesheets are written for reads them as they are.
     expect(loadPreviewContext(kitRoot).stylesheetStyling).toBeUndefined();
+  });
+});
+
+describe("a layered styling that carries Tailwind utilities", () => {
+  function kitWithLayer(
+    stylingLayer: unknown,
+    change: (
+      stylings: Record<string, Record<string, unknown>>,
+    ) => void = () => {},
+  ): string {
+    const kitRoot = kit();
+    const configurationPath = join(kitRoot, "scaffold-ui-kit.json");
+    const configuration = JSON.parse(readFileSync(configurationPath, "utf8"));
+    configuration.stylingLayer = stylingLayer;
+    change(configuration.stylings);
+    writeFileSync(configurationPath, JSON.stringify(configuration));
+    return kitRoot;
+  }
+
+  const layerWarnings = (warnings: string[]) =>
+    warnings.filter((line) => line.startsWith("stylingLayer wraps"));
+
+  const layered = {
+    name: "acme.components",
+    order: ["acme.theme", "acme.components", "acme.owned"],
+    owned: "acme.owned",
+  };
+
+  /** A kit whose utility styling's preview theme is `preview/tailwind.css`,
+   *  holding `css`. */
+  function kitWithTheme(css: string, files: Record<string, string> = {}) {
+    const kitRoot = kitWithLayer(layered, (stylings) => {
+      stylings.utility.preview = {
+        themes: [{ id: "plain", label: "Plain", css: "preview/tailwind.css" }],
+      };
+    });
+    const configurationPath = join(kitRoot, "scaffold-ui-kit.json");
+    const configuration = JSON.parse(readFileSync(configurationPath, "utf8"));
+    configuration.preview.themes = [
+      { id: "plain", label: "Plain", css: "themes/semantic.css" },
+    ];
+    writeFileSync(configurationPath, JSON.stringify(configuration));
+    write(kitRoot, "themes/semantic.css", ":root {}\n");
+    write(kitRoot, "preview/tailwind.css", css);
+    for (const [path, content] of Object.entries(files))
+      write(kitRoot, path, content);
+    return kitRoot;
+  }
+
+  it("warns in the utility styling alone, naming the order to declare, when it has no theme", async () => {
+    const { warnings } = await checkPreview(kitWithLayer(layered));
+    expect(layerWarnings(warnings)).toEqual([
+      "stylingLayer wraps the components' rules in the cascade layer 'acme.components', and the components carry Tailwind utility classes, so an app compiles them with Tailwind, whose preflight sits in its 'base' layer. " +
+        "A layer declared later wins, so unless the app declares 'base' ahead of the kit's layers, preflight (such as its 'border: 0 solid') overrides the kit's rules, and no theme stylesheet of the styling's preview states that order. " +
+        "State one order ahead of the imports, Tailwind's 'base' before the kit's layers and its 'components' and 'utilities' after them, in the preview's Tailwind theme and in what the kit tells its consumers: @layer theme, base, acme.theme, acme.components, acme.owned, components, utilities; (in the 'utility' styling)",
+    ]);
+  });
+
+  it("is quiet when a theme states Tailwind's base ahead of the kit's layers", async () => {
+    const kitRoot = kitWithTheme(
+      "/* The order: @layer acme.theme, base; in a comment counts for nothing. */\n" +
+        "@layer theme, base, acme.theme, acme.components, acme.owned, components, utilities;\n" +
+        '@import "../themes/semantic.css";\n@import "tailwindcss";\n',
+    );
+    expect(layerWarnings((await checkPreview(kitRoot)).warnings)).toEqual([]);
+  });
+
+  it("follows the theme's imports within the kit to the order statement", async () => {
+    const kitRoot = kitWithTheme(
+      '@import "tailwindcss";\n@import "./layers.css";\n',
+      {
+        "preview/layers.css":
+          "@layer theme, base, acme.theme, acme.components, acme.owned, components, utilities;\n",
+      },
+    );
+    expect(layerWarnings((await checkPreview(kitRoot)).warnings)).toEqual([]);
+  });
+
+  it("warns when a theme declares the kit's layers first, or never names base", async () => {
+    // A layer takes its place where it is first named, so a later
+    // statement with the right order does not move the kit's layers.
+    const first = kitWithTheme(
+      "@layer acme.theme, acme.components, acme.owned;\n@layer theme, base, acme.components, components, utilities;\n",
+    );
+    // The kit's layers named first through an import.
+    const imported = kitWithTheme(
+      '@import "../themes/kit.css";\n@layer theme, base, components, utilities;\n',
+      {
+        "themes/kit.css":
+          "@layer acme.theme, acme.components, acme.owned;\n:root {}\n",
+      },
+    );
+    const noBase = kitWithTheme(
+      "@layer acme.theme, acme.components, acme.owned;\n@import 'tailwindcss';\n",
+    );
+    for (const kitRoot of [first, imported, noBase]) {
+      expect(
+        layerWarnings((await checkPreview(kitRoot)).warnings),
+      ).toHaveLength(1);
+    }
+  });
+
+  it("names the layer alone when the kit declares no order", async () => {
+    const { warnings } = await checkPreview(kitWithLayer("acme"), {
+      styling: "utility",
+    });
+    expect(layerWarnings(warnings)[0]).toContain(
+      "@layer theme, base, acme, components, utilities;",
+    );
+  });
+
+  it("warns of a styling built with output 'apply', whose utilities an app compiles with Tailwind too", async () => {
+    const applied = kitWithLayer("acme", (stylings) => {
+      stylings.utility.tailwind = { output: "apply" };
+      stylings.utility.stylesheetPlacement = "separate-file";
+    });
+    // An @apply statement needs a Tailwind build, which the html target's
+    // output passes through none of.
+    const configurationPath = join(applied, "scaffold-ui-kit.json");
+    const configuration = JSON.parse(readFileSync(configurationPath, "utf8"));
+    configuration.targets = ["react"];
+    writeFileSync(configurationPath, JSON.stringify(configuration));
+    const warnings = layerWarnings((await checkPreview(applied)).warnings);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(
+      "@layer theme, base, acme, components, utilities;",
+    );
+  });
+
+  it("is quiet when the theme's parent layer follows base, through an unquoted url() import of a kit file", async () => {
+    const kitRoot = kitWithTheme(
+      '@import url(./layers.css);\n@import "../themes/semantic.css";\n@import "tailwindcss";\n',
+      {
+        "preview/layers.css":
+          "@layer theme, base, acme, components, utilities;\n",
+      },
+    );
+    expect(layerWarnings((await checkPreview(kitRoot)).warnings)).toEqual([]);
+  });
+
+  it("says nothing of a styling whose utilities are converted to styles, or of a kit with no layer", async () => {
+    const converted = kitWithLayer("acme", (stylings) => {
+      stylings.utility.tailwind = { output: "styles" };
+    });
+    expect(layerWarnings((await checkPreview(converted)).warnings)).toEqual([]);
+    expect(layerWarnings((await checkPreview(kit())).warnings)).toEqual([]);
   });
 });

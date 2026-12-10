@@ -4,3 +4,4 @@ dist/
 .preview-static/
 test-results/
 playwright-report/
+preview/tailwind.generated.css

@@ -8,6 +8,135 @@ this file. The five release together at the same version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-10
+
+Built on js-template-engine 2.6.0, so a kit's components change as the
+engine's 2.6.0 output does. Read these before upgrading, each under Added,
+Changed or Fixed:
+
+- A generated component whose template imports `./naming`, built under a
+  styling with no naming convention (Tailwind alone, CSS Modules,
+  vanilla-extract), fails the build naming the template and the styling,
+  unless the kit keeps a `naming.ts` of its own among that target's
+  drivers.
+- A driver's own stylesheet that a styling excludes with its driver is
+  left out of that styling's output with it.
+- `check`, `dev` and `preview build` refuse a preview theme whose `label`
+  is not a string (a missing one included), whose `id` is missing or
+  repeated, or whose `css` or `assets` is not one non-empty path.
+- `check` warns when a styling under `stylingLayer` carries Tailwind
+  utility classes and its preview themes do not declare Tailwind's `base`
+  ahead of the kit's layers, so `check --strict` can fail where it passed.
+- `gotoPreview`, `openStory`, a sweep and a preview address that name a
+  styling the kit lacks throw, naming the kit's stylings, where they loaded
+  the default one; so does any `styling` given to `gotoPreview` for a kit
+  with one styling.
+- A sweep walks a story whose only content is a portalled modal, so a modal
+  that lets focus out fails a sweep under `keyboard` that passed.
+- `add` refuses to replace a helper whose content differs between stylings
+  while copies made in the other styling import it.
+
+### Added
+
+- **A naming module for drivers.** Under a styling with a naming
+  convention (`bem` or `suit`) and global classes, `build` writes
+  `naming.ts` into each scripted target's output wherever a driver, driver
+  helper or generated component imports it: a `use-bem` or `use-suit`
+  instance configured as the kit's convention, exported as `naming`, so
+  `naming('ScrollArea')` is the component's class generator
+  (`scrollArea('grip', undefined, { dragging: true })`). Drivers import it
+  as `./naming`, a generated component through its template's
+  `extensions.<target>.imports`. The manifest records it, so `add` copies
+  it beside the driver and names the package to install. A single-package
+  kit whose `package.json` lists the imported package in neither
+  `dependencies` nor `peerDependencies` gets a warning naming it.
+- **A driver's own stylesheet is written per styling.** A `.css`, `.scss`
+  or `.less` file named as a driver beside it (`Select.css` beside
+  `Select.tsx`) can use `:--part()`, `:--modifier()` and `:--state()`, and
+  each styling's output gets it in that styling's convention. The tokens
+  name the classes of the generated component the driver imports, so a
+  `ScrollAreaDriver` importing `ScrollAreaVisual` writes for `ScrollArea`;
+  a driver importing none or several uses its own name. A name the
+  component does not declare is an error naming the styling, the
+  component and how it was found. `add` copies the written version.
+- **A sweep takes a styling.** `SweepOptions.styling` passes the styling to
+  every pass, so a kit with several stylings sweeps each one, and a sweep
+  skips a component the styling leaves out. `excludesComponent(component,
+  styling)` tells which, and `sweepsComponent` takes the styling as a third
+  argument.
+- **`check` reads the layer order of Tailwind kits.** See the entry above.
+  The reading follows the themes' imports, takes `layer()` on an import and
+  `@import "tailwindcss"` as declaring their layers, and the warning names
+  the order to state, such as `@layer theme, base, mk.theme,
+  mk.components, mk.owned, components, utilities;`.
+
+### Changed
+
+- **`add` keeps each styling's helpers apart.** Copying from a second
+  styling could write that styling's `naming.ts` over the first one's, so
+  the first styling's drivers spelled the other convention. Such a run now
+  stops before writing anything, naming both stylings and the command that
+  copies everything in one styling, or a directory of its own with
+  `--output-directory`. A helper that is the same in both stylings is
+  shared as before.
+- **Notes print once per kit.** A build prints the engine's notes, such as
+  `preflightReset`'s dynamic-tag line, once for the kit, naming the
+  templates that reported them, and `check` leaves them out.
+- **`update`'s conflict lines say what their command replaces.** Every
+  conflict ends with the `add <component> --force` command that takes the
+  kit's version, with `--target` and `--styling` when the kit has more than
+  one, and says that it replaces every file of that component's copy. A
+  helper several components use gets one runnable command per owner.
+- **`add` lists a bare CSS package import as a package to install.** A
+  bare `@import "tw-animate-css"` in a copied `.css` file is named with the
+  packages to install, not as a Sass load path, and a bare import of a file
+  beside the kit's file (`@import "tokens.css"`) is copied with it.
+- **Clearer `--styling` lists and shared-file counts.** A Tailwind styling
+  is described from its `output`, and `update` counts as left only the
+  shared files the kit now writes differently from both the copy and its
+  base.
+- **The README gives Svelte's peer range as `^5.16.0`**, where it said
+  `^5.0.0`.
+- **The mantine example states its layers after Tailwind's base**, so the
+  kit's rules beat preflight and utilities still beat the kit's rules.
+
+### Fixed
+
+- **`mergeRootProps` keeps Zag's Svelte style attachment.** From
+  `@zag-js/svelte` 1.47.0 a machine's styles reach the element through an
+  attachment under a symbol key, which the merge dropped. Symbol keys are
+  now kept, and the behavior's declarations win a property both set.
+- **Optional option types in `@scaffold-ui-kit/helpers` accept
+  `undefined`** (`TriggerNaming`, `PreambleDefinition`, `OneOfCases`), for
+  consumers with `exactOptionalPropertyTypes`.
+- **`check` reports a Svelte snippet name that cannot compile.** A scoped
+  fill with `slot: { svelte: 'default' }` passed the check and broke the
+  whole Svelte preview. The check now reports a snippet name that is a
+  reserved word or not an identifier, at every depth of a story's fills.
+- **The mounted Vue pane keeps a text fill's whitespace**, so it matches
+  React and Svelte, and `Tom &amp; Jerry` no longer renders as `Tom &
+  Jerry`.
+- **A prop typed by an alias on the template's top-level `imports` gets its
+  preview control.**
+- **A theme whose `css` is a list no longer crashes `preview build`.**
+  `check` reports each unsound theme key, naming the theme and the styling,
+  and a broken theme in another styling no longer stops `dev`.
+- **A fresh development server shows another styling's first page without
+  reloading it.** Every styling's registries are warmed, including for a
+  kit at a path with characters such as `@` or brackets.
+- **`check` names the styling whose own `preview.themes` is not a list.**
+- **`add --force`'s found-nothing line names a remedy that works**: the
+  files the run wrote, shared files and dependencies included, and their
+  ledger entries to remove, then the rerun with `--output-directory`.
+- **`update` sends a copy to `add --force` with the target it was made
+  for**, so a copy of another target is restored rather than copied again
+  beside it.
+- **A kit configuration without a default export says so**, and a
+  misspelled key reports one error with its nearest spelling: `unknown key
+  'nmae' (did you mean 'name'?)`.
+- **The documentation covers naming tokens in stylesheet sources**, the
+  stylings stories share, and the layer order to declare beside Tailwind.
+
 ## [2.5.0] - 2026-12-04
 
 Built on js-template-engine 2.5.0. Each target can place its

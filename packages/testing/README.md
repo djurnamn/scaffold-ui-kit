@@ -464,7 +464,10 @@ Shift+Tab go around the other way; focus resting on the modal itself or on
 the body between the last element and the first is the way around. A modal
 that lets focus out to the page behind it fails, with the element named as
 `outside:`. Of several open modals the walk takes the one holding focus, or
-the last in the document. Test what the walk cannot see, such as focus
+the last in the document. A story whose only content is a modal portalled
+onto the body, its mount left empty, is walked around that modal too; any
+other story that renders only beside the mount, such as a toast region, is
+scanned and not walked. Test what the walk cannot see, such as focus
 returning to the trigger when the modal closes, with Playwright locators.
 
 A `listbox`, `grid`, `tree`, `tablist`, `menu` or `radiogroup` in what is
@@ -584,7 +587,14 @@ empty `tags` or `rules` list throws.
 
 `keyboard: false` leaves the keyboard walk out, so each state is scanned
 with axe alone. `baseUrl` names where the preview is served, when that is
-not the test runner's base URL.
+not the test runner's base URL. `styling` names the styling every pass loads,
+for a kit delivered in several, as `gotoPreview` takes it; without it the
+sweep sees the styling the preview opens on. A name the kit lacks fails the
+sweep, naming the kit's stylings. A component the styling leaves out
+(its `exclude`) has no story in it, so `sweepPreview` skips it, as it
+skips one a target does not render. A styling is not a preview
+option, so a pass's `options` cannot name one: sweep each styling with a
+sweep of its own, with a known list of its own where they differ.
 
 `tags` replaces the axe rule tags, WCAG 2.1 A and AA by default, for the first
 pass and any pass that names no `rules`; a pass with `rules` runs those alone.
@@ -621,7 +631,8 @@ and stays green.
 its failures, for a test per component; the manifest is ready when the test
 file loads, as Playwright starts the preview first. It throws for a component
 with no story of its own, so the loop filters with `sweepsComponent`, which
-also leaves out a component a target does not render:
+also leaves out a component a target does not render and, given the
+styling as a third argument, one that styling leaves out:
 
 ```ts
 for (const component of readPreviewManifest('.')) {
@@ -642,14 +653,18 @@ manifest, does list it; use it where the known list needs that check.
 `scanAccessibility(page, { rules, tags })` and `walkKeyboard(page)` are the
 two checks on their own, for a story a test has mounted itself. A scan
 checks a page as it stands, so it needs that story mounted first. A walk
-throws over an empty mount or a story that threw, as it would check nothing.
+throws over an empty mount with no modal open, or a story that threw, as it
+would check nothing.
 `walkKeyboard(page, { mountId })` walks the element with that id on a page of
 your own. A walk returns `expected`, the tabbable elements in document order,
 `forward` and `backward`, the elements Tab and Shift+Tab reached, and
 `failures`, one line each, empty when the walk held.
 `readPreviewManifest(kitRoot)`, from `@scaffold-ui-kit/preview/testing` and
 re-exported here, reads `.preview-generated/manifest.json`, which the preview
-writes when it starts.
+writes when it starts. For a kit delivered in several stylings, a component
+a styling leaves out carries `stylings`, the stylings that leave it out
+and the one the preview opens on, and `excludesComponent(component,
+styling)` says whether a styling leaves it out.
 
 ## License
 

@@ -59,7 +59,7 @@ export function mergeFile({ ours, base, theirs }, labels) {
     if (result.error !== undefined) {
       throw new Error(
         result.error.code === "ENOENT"
-          ? "update merges edited files with git merge-file, and git is not on the path. Install git, or take the kit's version with add <component> --force, or remove a shared file and run add <component> again."
+          ? "update merges edited files with git merge-file, and git is not on the path. Install git, or take the kit's version with add <component> --force --target <its target>, or remove a shared file and run add <component> again."
           : `git merge-file failed: ${result.error.message}`,
       );
     }

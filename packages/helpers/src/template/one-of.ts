@@ -4,7 +4,7 @@ export type StyleObject = Record<string, unknown>;
 /** The style of each member of an axis, keyed by member, and of `none`. */
 export interface OneOfCases {
   /** The element carrying no member of the axis. */
-  none?: StyleObject;
+  none?: StyleObject | undefined;
   [member: string]: StyleObject | undefined;
 }
 

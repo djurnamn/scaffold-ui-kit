@@ -243,8 +243,10 @@ What the templates do so that the semantic and utility stylings both build:
   ```
 
   Both values of the property are kept, the hidden one too, so no utility
-  and no rule set the same property and the result does not depend on how
-  an app orders the kit's cascade layer and Tailwind's. Where a kept rule
+  and no rule set the same property. The kept rules still meet Tailwind's
+  base layer, whose preflight resets borders and margins, so an app states
+  one layer order with Tailwind's `base` ahead of the kit's layers (see
+  [Preview](#preview)). Where a kept rule
   and a utility would set one property of an element, the build fails and
   names both. The build lists what it keeps, once per component:
 
@@ -376,7 +378,7 @@ npm run typecheck    # tsc, vue-tsc and svelte-check over the templates, dist/ a
 npm run check        # check the preview stories against the components
 npm test             # the same props render the same markup in React, Vue and Svelte
 npm run typecheck:consumer   # compile dist/ as a strict consumer would
-npm run test:browser # build, then axe and the Tab walk over the form components' stories
+npm run test:browser # build, compile the utility theme, then axe and the Tab walk over the form components' stories
 ```
 
 `npm test` renders the Button matrix and the form fields on the server and compares
@@ -397,6 +399,21 @@ npm run preview:build    # write a static preview into .preview-static/
 The preview shows each story in React, Vue, Svelte and HTML side by side,
 with a color scheme and a font option (the `preview` block in
 `scaffold-ui-kit.ts`).
+Its `styling` option switches every pane between `semantic`, `utility` and
+`suit`. The utility components need a Tailwind build, as they do in an app:
+`preview/tailwind.css` imports the theme and Tailwind and scans
+`dist/utility/`, `npm run preview:css` compiles it, and the `utility`
+styling loads the result as its theme. It opens with the layer order an app
+using the kit beside Tailwind states too:
+
+```css
+@layer theme, base, mk.theme, mk.components, mk.owned, components, utilities;
+```
+
+Tailwind's `base` comes first, so its preflight does not override the kit's
+rules, and its `components` and `utilities` come last, so a utility class
+still wins over a kit rule. `npm run preview` and
+`npm run preview:build` build the kit and compile it first.
 Each component's stories are in `preview/stories/`. The views in
 `preview/views.tsx` add a size and color matrix, a controlled form in React,
 a `v-model` form in Vue (`preview/FormVue.vue`) and a `bind:` form in Svelte

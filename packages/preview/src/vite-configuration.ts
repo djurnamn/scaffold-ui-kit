@@ -30,6 +30,7 @@ import {
 } from "./context.js";
 import { PREVIEW_BROWSER_KEYS } from "./lib/types.js";
 import { loadKit } from "./load.js";
+import { soundThemes } from "./options.js";
 import {
   missingShellPeers,
   missingShellPeersProblem,
@@ -48,7 +49,11 @@ import {
   HTML_SOURCE_ENDPOINT,
   type HtmlSourceRequest,
 } from "./controller/html-source.js";
-import { STYLING_PARAMETER } from "./protocol.js";
+import {
+  PREVIEW_STYLING_ERROR_FLAG,
+  PREVIEW_STYLINGS_FLAG,
+  STYLING_PARAMETER,
+} from "./protocol.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The application shell shipped with this package (`<package>/application`). */
@@ -232,15 +237,18 @@ export function configurationModuleSource(context: PreviewContext): string {
           : JSON.stringify(context.configuration[key])
       };`,
   );
-  if (others.length === 0) return exported.join("\n");
+  const names = stylingNames(context);
+  const recorded = `globalThis[${JSON.stringify(PREVIEW_STYLINGS_FLAG)}] = ${JSON.stringify(names)};`;
+  if (others.length === 0) return [...exported, recorded].join("\n");
   // A pane of another styling, named in its address, loads that styling's
   // themes, each from that styling's directory (`directory`, which the
   // pane puts before the theme's path); every other page the ones of the
-  // styling the preview opens on.
+  // styling the preview opens on. A styling whose themes are unsound has
+  // none to load, as its generation copies none.
   const byStyling = Object.fromEntries(
     others.map((other) => [
       other.stylingName!,
-      other.configuration.themes.map((theme) => ({
+      soundThemes(other.configuration.themes).map((theme) => ({
         ...theme,
         directory: stylingDirectory(context, other.stylingName),
       })),
@@ -248,9 +256,43 @@ export function configurationModuleSource(context: PreviewContext): string {
   );
   return [
     ...exported,
+    recorded,
     `const previewStylingThemes = ${JSON.stringify(byStyling)};`,
     `const previewStyling = new URLSearchParams(globalThis.location ? globalThis.location.search : '').get(${JSON.stringify(STYLING_PARAMETER)}) ?? '';`,
+    unknownStylingGuard("previewStyling", names),
     `export const themes = Object.hasOwn(previewStylingThemes, previewStyling) ? previewStylingThemes[previewStyling] : ${JSON.stringify(context.configuration.themes)};`,
+  ].join("\n");
+}
+
+/** The names of the kit's stylings, in the kit's order: the one the
+ *  preview opens on alone for a kit with one, none when that one is
+ *  unnamed. */
+function stylingNames(context: PreviewContext): string[] {
+  if (context.stylings) return context.stylings.names;
+  return context.stylingName === undefined ? [] : [context.stylingName];
+}
+
+/**
+ * The statement of a generated module that refuses an address naming a
+ * styling the kit lacks: it records why under
+ * {@link PREVIEW_STYLING_ERROR_FLAG}, for a test helper to report, and
+ * throws, so the page fails rather than showing another styling. An address
+ * that names no styling loads the one the preview opens on.
+ *
+ * @param variable - The module's variable holding the styling the address
+ *   names, the empty string for none.
+ * @param names - The kit's stylings.
+ * @returns The statement.
+ */
+function unknownStylingGuard(variable: string, names: string[]): string {
+  const known = JSON.stringify(names);
+  const listed = JSON.stringify(names.join(", "));
+  return [
+    `if (${variable} !== '' && !${known}.includes(${variable})) {`,
+    `  const message = "The preview has no styling '" + ${variable} + "'. The kit's stylings: " + ${listed} + ".";`,
+    `  globalThis[${JSON.stringify(PREVIEW_STYLING_ERROR_FLAG)}] = message;`,
+    "  throw new Error(message);",
+    "}",
   ].join("\n");
 }
 
@@ -281,9 +323,10 @@ const unavailableNoteModule = resolve(
  * imports in place of one generated module: it loads that module from the
  * tree of the styling the pane's address names, or of the one the preview
  * opens on when it names none, and exports what it exports. Each styling's
- * modules are imported on demand, so a pane loads, and the development
- * server compiles, the components and stylesheets of the styling it shows
- * alone.
+ * modules are imported on demand, so a pane loads the components and
+ * stylesheets of the styling it shows alone. The development server still
+ * compiles every styling's registries as it starts (`stylingWarmupFiles`),
+ * so each styling's dependencies are optimized before any pane loads.
  *
  * @param context - The preview context the preview opens on.
  * @param module - The generated module, as a pane imports it under
@@ -312,7 +355,8 @@ export function stylingModuleSource(
       : []),
     `const loaders = { ${loaders.join(", ")} };`,
     `const named = new URLSearchParams(window.location.search).get(${JSON.stringify(STYLING_PARAMETER)}) ?? '';`,
-    `const loaded = await (Object.hasOwn(loaders, named) ? loaders[named] : loaders[${JSON.stringify(context.stylingName)}])();`,
+    unknownStylingGuard("named", stylingNames(context)),
+    `const loaded = await (named === '' ? loaders[${JSON.stringify(context.stylingName)}] : loaders[named])();`,
     "export const registry = loaded.registry;",
     "export const declaredAttributes = loaded.declaredAttributes;",
     "export const reactAttributeNames = loaded.reactAttributeNames;",
@@ -380,6 +424,58 @@ function stylingChunkFileNames(
       ? "assets/[name]-[hash].js"
       : `assets/styling-${styling.name}-[name]-[hash].js`;
   };
+}
+
+/** What Vite reads as glob syntax in a warmup entry (a path holding any of
+ *  these may be globbed): a wildcard, a character class, a brace or an
+ *  extglob group. A conservative superset, so a path it passes is one Vite
+ *  takes as the file it names. */
+const GLOB_SYNTAX = /[*?[\]{}()]/;
+
+/**
+ * A generated module as Vite's warmup takes it: the file's absolute path,
+ * which Vite takes as the file it names. A path with glob syntax in it
+ * (a kit at `packages/kit (next)`) is one Vite globs instead, and a glob
+ * finds nothing under a root whose own path has glob syntax, so such a
+ * path is given relative to the preview's root where that leaves no glob
+ * syntax, which Vite resolves against the root to the file itself. The
+ * path is never escaped: an escaped path has no glob syntax left, so Vite
+ * would take the backslashes as part of the file's name and warm nothing.
+ *
+ * @param file - The module's absolute path.
+ * @returns The path to give Vite's warmup.
+ */
+function warmupPath(file: string): string {
+  if (!GLOB_SYNTAX.test(file)) return file;
+  const fromRoot = relative(applicationRoot, file);
+  return GLOB_SYNTAX.test(fromRoot) ? file : fromRoot;
+}
+
+/**
+ * The generated modules of every styling of a kit delivered in several,
+ * which the development server compiles as it starts. A pane loads its
+ * styling's modules on demand, so without this the server would find the
+ * dependencies of a styling only once a pane first shows it, after it has
+ * optimized the rest, and reload that pane to take them in. Compiled ahead,
+ * each styling's dependencies are optimized with the others, before any
+ * pane loads.
+ *
+ * @param context - The preview context the preview opens on.
+ * @returns The modules, each as Vite's warmup takes it: the absolute path,
+ *   or the path from the preview's root for one with glob syntax in it.
+ */
+export function stylingWarmupFiles(context: PreviewContext): string[] {
+  return [context, ...otherStylingContexts(context)].flatMap((styling) =>
+    Object.values(STYLING_MODULE_FILES).map((file) =>
+      warmupPath(
+        resolve(
+          context.generatedRoot,
+          stylingDirectory(context, styling.stylingName),
+          file,
+        ),
+      ),
+    ),
+  );
 }
 
 /** The module the html pane imports for the kit's own stylesheets. */
@@ -837,6 +933,9 @@ export function buildViteConfiguration(
       ],
     },
     server: {
+      ...(severalStylings
+        ? { warmup: { clientFiles: stylingWarmupFiles(context) } }
+        : {}),
       port: overrides.port ?? configuration.port ?? DEFAULT_PORT,
       // Vite's own default, the local machine only, unless asked.
       host: overrides.host ?? configuration.host,

@@ -894,6 +894,9 @@ function createContext({
         !/^[a-z][a-z0-9+.-]*:/i.test(specifier) &&
         !specifier.startsWith("/")
       ) {
+        // A CSS file's bare @import names a package, which the run names
+        // among the packages to install; only Sass reads load paths.
+        if (extname(consumerPath) === ".css") return undefined;
         warnings.push(
           `${consumerPath} loads '${specifier}' through a Sass load path, and none of ${kit.name}'s shared modules has it; your Sass load paths have to provide it`,
         );
@@ -949,7 +952,11 @@ function createContext({
             : files[role.piece];
         if (file?.import !== undefined) return file.import;
       }
-      if (isRelative(specifier)) {
+      // A CSS file's bare URL found beside it is relative too.
+      if (
+        isRelative(specifier) ||
+        (kind === "style" && extname(consumerPath) === ".css")
+      ) {
         warnings.push(
           `${consumerPath} imports '${specifier}', which is not copied and has no import in the package; copied as it is`,
         );

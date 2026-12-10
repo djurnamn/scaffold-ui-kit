@@ -125,6 +125,22 @@ describe("validateConfiguration with stylings", () => {
     ]);
   });
 
+  it("reports a styling's misspelled styling key once, with its nearest spelling", () => {
+    expect(
+      validateConfiguration({
+        ...twoStylings,
+        stylings: {
+          semantic: { stylng: ["bem"] },
+          utility: { styling: ["tailwind"] },
+        },
+      }),
+    ).toEqual([
+      expect.stringMatching(
+        /^unknown key 'stylings\.semantic\.stylng' \(did you mean 'styling'\?\); a styling takes /,
+      ),
+    ]);
+  });
+
   it("names the styling a problem belongs to, and reports a shared one once", () => {
     expect(
       validateConfiguration({

@@ -1,6 +1,6 @@
 {
   "name": "@scaffold-ui-kit/testing",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Testing for kits built with scaffold-ui-kit: render a component in React, Vue and Svelte on the server and compare the markup, type-check the built targets as a strict consumer would, and sweep the preview's scenarios in a browser with axe and the keyboard",
   "type": "module",
   "exports": {
@@ -43,7 +43,7 @@
   },
   "peerDependencies": {
     "@axe-core/playwright": "^4.14.0",
-    "@scaffold-ui-kit/preview": "^2.5.0",
+    "@scaffold-ui-kit/preview": "^2.6.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "svelte": "^5.29.0",
@@ -76,7 +76,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "1.62.1",
-    "@scaffold-ui-kit/preview": "^2.5.0",
+    "@scaffold-ui-kit/preview": "^2.6.0",
     "@types/node": "^20.17.46",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",

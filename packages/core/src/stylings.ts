@@ -3,6 +3,7 @@ import type {
   KitPreviewConfiguration,
   SharedModule,
 } from "./configuration";
+import { nearestSpelling } from "./nearest-spelling";
 
 /**
  * One styling a kit is delivered in: the styling keys a kit with a single
@@ -294,14 +295,22 @@ export function validateStylings(
       );
       continue;
     }
+    let stylingMisspelled = false;
     for (const key of Object.keys(entry)) {
       if (!STYLING_KEYS.includes(key)) {
+        const suggestion = nearestSpelling(key, STYLING_KEYS);
+        if (suggestion === "styling" && entry.styling === undefined) {
+          stylingMisspelled = true;
+        }
+        const meant =
+          suggestion === undefined ? "" : ` (did you mean '${suggestion}'?)`;
         problems.push(
-          `unknown key '${label}.${key}'; a styling takes ${STYLING_KEYS.join(", ")}`,
+          `unknown key '${label}.${key}'${meant}; a styling takes ${STYLING_KEYS.join(", ")}`,
         );
       }
     }
-    if (entry.styling === undefined) {
+    // A misspelled 'styling' is reported once, as the unknown key.
+    if (entry.styling === undefined && !stylingMisspelled) {
       problems.push(
         `'${label}.styling' is required: the styling extensions the styling applies, such as ['bem']`,
       );

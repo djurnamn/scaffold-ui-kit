@@ -4,12 +4,12 @@ export interface PreambleDefinition<ModuleName extends string> {
    * The lines every component stylesheet opens with, in order, such as the
    * `@use` of a module that declares the kit's layer order.
    */
-  always?: readonly string[];
+  always?: readonly string[] | undefined;
   /**
    * The modules a component may load, each by a name of the kit's choosing,
    * mapped to the line that loads it (`'@use "styles/color" as color;'`).
    */
-  modules?: Readonly<Record<ModuleName, string>>;
+  modules?: Readonly<Record<ModuleName, string>> | undefined;
 }
 
 /**

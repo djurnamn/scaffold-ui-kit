@@ -387,6 +387,34 @@ async function holdStartingStop(argument: {
   }
 }
 
+/** Whether a modal is open on the page, as {@link prepareWalk} finds one: a
+ *  native dialog opened with `showModal()`, or a shown element with
+ *  `aria-modal="true"` outside an inert subtree. Runs in the browser. */
+function holdsOpenModal(): boolean {
+  const shown = (element: HTMLElement) =>
+    element.getClientRects().length > 0 &&
+    getComputedStyle(element).visibility !== "hidden";
+  return [
+    ...document.querySelectorAll<HTMLElement>('dialog, [aria-modal="true"]'),
+  ].some((element) =>
+    element instanceof HTMLDialogElement &&
+    element.getAttribute("aria-modal") !== "true"
+      ? element.matches(":modal")
+      : shown(element) && !element.closest("[inert]"),
+  );
+}
+
+/**
+ * Whether a modal is open on the page, which a walk goes around wherever in
+ * the document it sits, the mount empty or not.
+ *
+ * @param page - The page.
+ * @returns Whether a modal is open.
+ */
+export async function hasOpenModal(page: PreviewPage): Promise<boolean> {
+  return (await page.evaluate(holdsOpenModal, undefined)) === true;
+}
+
 /** Remove what {@link prepareWalk} added. Runs in the browser. */
 function finishWalk(argument: {
   walkAttribute: string;
@@ -421,11 +449,11 @@ function finishWalk(argument: {
  *
  * A modal open on the page, a native dialog opened with `showModal()` or a
  * shown element with `aria-modal="true"`, keeps focus inside it, so it is
- * walked around instead, wherever in the document it sits: from where the
- * modal put focus, Tab must reach each of the modal's tabbable elements in
- * document order and come around to the first it reached, and Shift+Tab must
- * go around the other way. Focus that leaves the modal for the page behind
- * it is reported.
+ * walked around instead, wherever in the document it sits and whether or not
+ * the mount holds anything: from where the modal put focus, Tab must reach
+ * each of the modal's tabbable elements in document order and come around to
+ * the first it reached, and Shift+Tab must go around the other way. Focus
+ * that leaves the modal for the page behind it is reported.
  *
  * A `listbox`, `grid`, `tree`, `tablist`, `menu` or `radiogroup` in what is
  * walked must be a single tab stop: one whose items all take Tab is
@@ -438,8 +466,8 @@ function finishWalk(argument: {
  * @param options - The element to walk.
  * @returns What was walked, the expected order, the orders Tab and Shift+Tab
  *   took, and the failures, if any.
- * @throws When the mount is missing or holds no element, or the mounted
- *   story threw, so a walk would check nothing.
+ * @throws When the mount is missing, or holds no element while no modal is
+ *   open, or the mounted story threw, so a walk would check nothing.
  * @example
  * ```ts
  * const walk = await walkKeyboard(page);
@@ -460,11 +488,16 @@ export async function walkKeyboard(
     (id) => document.getElementById(id)?.childElementCount,
     mountId,
   );
-  if (!elementCount) {
+  // A story whose only content is a modal portalled onto the body leaves the
+  // mount empty; the modal is what is walked.
+  if (
+    typeof elementCount !== "number" ||
+    (elementCount === 0 && !(await hasOpenModal(page)))
+  ) {
     throw new Error(
-      elementCount === undefined
+      typeof elementCount !== "number"
         ? `walkKeyboard: no element has the id ${mountId}, so a walk would check nothing. Mount a story on a preview page first, or pass the \`mountId\` of an element on a page of your own.`
-        : `walkKeyboard: the element #${mountId} holds no elements, so a walk would check nothing. Mount a story first, or pass the \`mountId\` of a page of your own.`,
+        : `walkKeyboard: the element #${mountId} holds no elements and no modal is open, so a walk would check nothing. Mount a story first, or pass the \`mountId\` of a page of your own.`,
     );
   }
   const renderError = await readRenderError(page);

@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { componentNameFromFile } from "./lib/naming.js";
 import { isTemplateFile } from "./lib/template-files.js";
 import { DeclarationResolver, resolveNamedType } from "./props-from.js";
-import { partitionImports } from "@js-template-engine/core";
+import ts from "typescript";
 import type { Template } from "@js-template-engine/types";
 import type { EnumeratedComponent, ModuleImporter } from "./lib/types.js";
 
@@ -122,22 +122,84 @@ function withBranchProps(
   return props;
 }
 
-/** The import statements a template declares, from every target's
- *  `extensions.<target>.imports`: the same names, from the same modules. */
-function templateImports(extensions: unknown): string[] {
-  if (!extensions || typeof extensions !== "object") return [];
-  const entries = Object.values(extensions as Record<string, unknown>)
-    .flatMap((target) =>
-      target && typeof target === "object"
-        ? ((target as { imports?: unknown }).imports ?? [])
-        : [],
-    )
-    .filter((entry): entry is string => typeof entry === "string");
-  return [...new Set(partitionImports(entries).importStatements)];
+/** The string entries of an `imports` list. */
+function importEntries(imports: unknown): string[] {
+  return Array.isArray(imports)
+    ? imports.filter((entry): entry is string => typeof entry === "string")
+    : [];
 }
 
-/** The props with each named type expanded through the template's imports, so
- *  a prop typed by an alias from another module reads as its members. */
+/**
+ * The statements of one `imports` block that a named type resolves
+ * through: its import statements, type aliases and interfaces, each as the
+ * block's source writes it. The block is parsed as the module it lands in
+ * (TSX for React's, whose declarations may hold JSX, TypeScript for the
+ * rest), so its other declarations, such as a component written in JSX,
+ * read as that module reads them and none of them is copied on.
+ *
+ * @param entries - The block's entries.
+ * @param kind - How the block's module parses.
+ * @returns The import statements, then the type declarations.
+ */
+function typeStatementsOf(entries: string[], kind: ts.ScriptKind): string[] {
+  if (entries.length === 0) return [];
+  const source = ts.createSourceFile(
+    kind === ts.ScriptKind.TSX ? "imports.tsx" : "imports.ts",
+    entries.join("\n"),
+    ts.ScriptTarget.Latest,
+    true,
+    kind,
+  );
+  const importStatements: string[] = [];
+  const declarations: string[] = [];
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement))
+      importStatements.push(statement.getText(source));
+    else if (
+      ts.isTypeAliasDeclaration(statement) ||
+      ts.isInterfaceDeclaration(statement)
+    )
+      declarations.push(statement.getText(source));
+  }
+  return [...importStatements, ...declarations];
+}
+
+/** The module-scope lines a named type of a template resolves through, from
+ *  its top-level `imports` and every target's `extensions.<target>.imports`:
+ *  the import statements first, then the type aliases and interfaces, so a
+ *  named type resolves whether the template imports it or declares it. Each
+ *  block is read as its own target's module reads it (see
+ *  {@link typeStatementsOf}). */
+function templateImports(imports: unknown, extensions: unknown): string[] {
+  const blocks: string[][] = [
+    typeStatementsOf(importEntries(imports), ts.ScriptKind.TS),
+  ];
+  if (extensions && typeof extensions === "object") {
+    for (const [target, options] of Object.entries(
+      extensions as Record<string, unknown>,
+    )) {
+      if (!options || typeof options !== "object") continue;
+      blocks.push(
+        typeStatementsOf(
+          importEntries((options as { imports?: unknown }).imports),
+          target === "react" ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+        ),
+      );
+    }
+  }
+  const lines = blocks.flat();
+  const isImport = (line: string) => /^import\b/.test(line);
+  return [
+    ...new Set([
+      ...lines.filter(isImport),
+      ...lines.filter((line) => !isImport(line)),
+    ]),
+  ];
+}
+
+/** The props with each named type expanded through the template's imports and
+ *  declarations, so a prop typed by an alias from another module, or one the
+ *  template declares, reads as its members. */
 function withResolvedTypes(
   props: Record<string, PropDefinition>,
   templatePath: string,
@@ -179,6 +241,7 @@ export async function enumerateComponents(
           name?: string;
           description?: unknown;
           props?: Record<string, PropDefinition>;
+          imports?: unknown;
           extensions?: unknown;
           rest?: { tag?: unknown };
         }
@@ -201,7 +264,7 @@ export async function enumerateComponents(
       props: withResolvedTypes(
         withBranchProps(template.props ?? {}, template.children),
         resolve(componentsDirectory, file),
-        templateImports(template.extensions),
+        templateImports(template.imports, template.extensions),
         resolver,
       ),
       hasDefaultSlot: slots.default,

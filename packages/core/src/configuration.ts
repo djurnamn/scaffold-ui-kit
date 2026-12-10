@@ -31,6 +31,7 @@ import type {
 import { createJiti } from "jiti";
 
 import { classScopeOf, everyTargetExtension } from "./extensions";
+import { nearestSpelling } from "./nearest-spelling";
 import {
   defaultStylingOf,
   resolveStylings,
@@ -1348,10 +1349,56 @@ function unknownKeyProblems(
   const listed = allowed.filter((key) => !DEPRECATED_KEYS.has(key));
   return Object.keys(value)
     .filter((key) => !allowed.includes(key))
-    .map(
-      (key) =>
-        `unknown key '${path === "" ? key : `${path}.${key}`}'; ${description} takes ${listed.join(", ")}`,
-    );
+    .map((key) => unknownKeyProblem(key, listed, path, description));
+}
+
+/**
+ * The problem of one key an object does not take: its path, the key it was
+ * likely meant to be when one is close, and the keys the object takes.
+ *
+ * @param key - The unknown key.
+ * @param listed - The keys the object takes, deprecated ones left out.
+ * @param path - The object's path in the configuration, `''` for the root.
+ * @param description - What the object is, as in `'a shared module'`.
+ * @returns The problem.
+ */
+function unknownKeyProblem(
+  key: string,
+  listed: readonly string[],
+  path: string,
+  description: string,
+): string {
+  const suggestion = nearestSpelling(key, listed);
+  const meant =
+    suggestion === undefined ? "" : ` (did you mean '${suggestion}'?)`;
+  return `unknown key '${path === "" ? key : `${path}.${key}`}'${meant}; ${description} takes ${listed.join(", ")}`;
+}
+
+/**
+ * The key an object has written in place of a key it leaves out: an
+ * unknown key whose nearest valid spelling is that key. The unknown key's
+ * problem names the key, so a problem about the key left out would only
+ * repeat it.
+ *
+ * @param value - The object.
+ * @param key - The key it leaves out.
+ * @param allowed - The keys the object takes.
+ * @returns The misspelled key, or `undefined` when the key is set or no
+ *   unknown key is near it.
+ */
+function misspellingOf(
+  value: Record<string, unknown>,
+  key: string,
+  allowed: readonly string[],
+): string | undefined {
+  if (value[key] !== undefined) {
+    return undefined;
+  }
+  const listed = allowed.filter((entry) => !DEPRECATED_KEYS.has(entry));
+  return Object.keys(value).find(
+    (written) =>
+      !allowed.includes(written) && nearestSpelling(written, listed) === key,
+  );
 }
 
 /** Keys still accepted, with a warning, but left out of the keys a message lists. */
@@ -1421,11 +1468,33 @@ export function validateConfiguration(
   }
   const problems: string[] =
     unknownTopLevelKeys === "error" ? topLevelKeyProblems(authored) : [];
+  // A required key written misspelled is reported once, as the unknown key
+  // with its nearest spelling; where an unknown top-level key is only
+  // warned of, that problem stands in for the missing key's.
+  const misspelledRequiredKeys = new Set<string>();
+  for (const key of ["name", "targets"]) {
+    const misspelling = misspellingOf(authored, key, configurationKeys);
+    if (misspelling === undefined) continue;
+    misspelledRequiredKeys.add(key);
+    if (unknownTopLevelKeys !== "error") {
+      problems.push(
+        ...unknownKeyProblems(
+          { [misspelling]: authored[misspelling] },
+          configurationKeys,
+          "",
+          "the configuration",
+        ),
+      );
+    }
+  }
   // The rest is checked against the targets by name, each with its own
   // settings, as every reader sees them.
-  const targetProblems = validateTargets(authored.targets);
+  const targetsMisspelled = misspelledRequiredKeys.has("targets");
+  const targetProblems = targetsMisspelled
+    ? []
+    : validateTargets(authored.targets);
   const configuration: Record<string, unknown> =
-    targetProblems.length === 0
+    targetProblems.length === 0 && !targetsMisspelled
       ? {
           ...authored,
           targetSettings: undefined,
@@ -1440,7 +1509,10 @@ export function validateConfiguration(
     }
   }
 
-  if (typeof configuration.name !== "string" || configuration.name === "") {
+  if (
+    !misspelledRequiredKeys.has("name") &&
+    (typeof configuration.name !== "string" || configuration.name === "")
+  ) {
     problems.push("'name' must be a non-empty string");
   }
 
@@ -2082,7 +2154,10 @@ function validateSharedModule(
   for (const key of ["source", "destination"] as const) {
     const path = sharedModule[key];
     if (path === undefined) {
-      if (key === "source") {
+      if (
+        key === "source" &&
+        misspellingOf(sharedModule, "source", sharedModuleKeys) === undefined
+      ) {
         problems.push(`${label}.source is required`);
       }
       continue;
@@ -2777,7 +2852,10 @@ function validateStylingLayer(value: unknown): string[] {
     "stylingLayer",
     "the object form of 'stylingLayer'",
   );
-  if (typeof layer.name !== "string" || layer.name === "") {
+  if (
+    (typeof layer.name !== "string" || layer.name === "") &&
+    misspellingOf(layer, "name", stylingLayerKeys) === undefined
+  ) {
     problems.push("'stylingLayer.name' must be a non-empty string");
   }
   if (
@@ -3103,6 +3181,22 @@ function loadConfigurationModule(path: string): LoadedKitModule {
   }
 }
 
+/**
+ * Whether a loaded module is an ES module without a default export. The
+ * loader reads a default export as the module itself and answers
+ * `__esModule` for any module, so the module's own marker is read; a
+ * CommonJS module, which has none, is its `module.exports`.
+ *
+ * @param exports - The loaded module.
+ * @returns Whether it is an ES module that exports no default.
+ */
+function hasNoDefaultExport(exports: Record<string, unknown>): boolean {
+  return (
+    Object.getOwnPropertyDescriptor(exports, "__esModule")?.value === true &&
+    !("default" in exports)
+  );
+}
+
 /** A configuration file's value, unvalidated, and the kit modules it loaded. */
 interface ConfigurationFileContents {
   value: unknown;
@@ -3134,6 +3228,12 @@ function readConfigurationContents(
     // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
     throw new Error(
       `${file.name} failed to load: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (hasNoDefaultExport(loaded.exports)) {
+    const named = Object.keys(loaded.exports);
+    throw new Error(
+      `${file.name} has no default export${named.length === 0 ? "" : ` (it exports ${named.map((name) => `'${name}'`).join(", ")})`}; it must default-export the kit configuration: export default defineKit({ ... })`,
     );
   }
   const value =

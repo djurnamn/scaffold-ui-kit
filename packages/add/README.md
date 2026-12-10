@@ -38,8 +38,9 @@ package root: the kit's package name with any scope joined by a hyphen, so
 it again to change your answers; it offers your current settings as the
 defaults. The target's default, with no settings yet, is the one framework
 your `package.json` lists among the kit's targets, or the kit's first target
-when none or several match. `--yes` takes the defaults without asking, and a
-flag sets each answer for a script: `--target`, `--styling`, `--layout`,
+when none or several match. `--yes` (`-y`) takes the defaults without asking, and a
+flag sets each answer for a script: `--target`, `--styling`, `--layout`
+(`flat`, `folder`, or `custom` to give each pattern yourself),
 `--component-pattern`, `--stylesheet-pattern`, `--part-pattern`,
 `--shared <name=path>`, `--alias <prefix=alias>` and `--own`. When your package root is above the
 directory you ran it from, `initialize` prints the file's full path and says
@@ -74,7 +75,8 @@ why it went there.
   two presets: `flat`, every copy in `src/components/ui`, and `folder`, a
   folder per component under `src/components` with its parts beside it
   (`index.tsx` for React, so the folder is the import; the component's name
-  for the other targets). Left out, the layout is flat.
+  for the other targets), and `custom` asks for each pattern. Left out, the
+  layout is flat.
 - `alias` - path prefixes and the aliases your bundler resolves them by. An
   import between copies that climbs out of its own directory uses the alias
   (`@/components/Button`); one in the same directory or below stays
@@ -91,7 +93,9 @@ backslash is an error. A shared module
 the kit does not have is a warning, since another version of the kit may
 have it. A path one target's copy holds is not written for another target:
 the same content is kept as it is, still recorded for the first target, and
-other content is skipped. Give each target its own layout.
+other content is skipped. To copy another target's version too, place it
+elsewhere: pass `--output-directory`, or change `layout` first, which moves
+no recorded copy.
 
 Without settings, `add` copies everything flat into `src/components/ui`
 and suggests `initialize`. `--output-directory <path>` (`-o`) puts one run's
@@ -258,7 +262,9 @@ After each run `add` prints the packages the copies need that your
 `package.json` does not list - the target's framework, what the code
 imports, the kit itself for what stays in it, and the packages a stylesheet
 loads through `pkg:` URLs - each with the kit's version range, then the
-kit's own notes.
+kit's own notes. A CSS file's bare `@import "tokens.css"` names the file
+beside it in the kit when there is one, which is copied with it, not a
+package to install.
 
 ## Copies, edits and updates
 
@@ -349,14 +355,20 @@ old ledger entry. A kit styled with Tailwind writes an element's classes on one
 line, so a kit change and an edit of yours to the same element's classes
 conflict even when they touch different classes; resolve the markers and run `update` again, or take the kit's
 version with `add <component> --force`, naming the component the file belongs
-to. A shared file belongs to no component: remove it and run `add <component>`
+to; `update` prints that command for each file, with the `--target` and
+`--styling` the copy was made in when the kit has more than one, so the
+copy is replaced where it is. A helper several components use gets one
+command per component, any one of which replaces it. The command replaces every file of that copy,
+the one that conflicted and the others, so an edit you kept or merged in
+another of its files is replaced too; save it first, or resolve the markers
+instead. A shared file belongs to no component: remove it and run `add <component>`
 again to take the kit's. `update` exits non-zero when a file conflicted. A file
 holding conflict markers `update` did not write is left alone; resolve them, or
 take the kit's version the same way. Every merge
 runs before the first file is written, and the ledger is saved even when a write
 fails, so a failed `update` never loses track of what it wrote. `update` with
-names leaves shared files alone, and says so; run it without names to update
-them too. It needs `git` on your path only to merge.
+names leaves shared files alone, and says how many of them the kit now writes
+differently; run it without names to update them too. It needs `git` on your path only to merge.
 
 Naming a compound's root also updates the parts `add` copies with it, for
 the targets the root is copied for: every part in a kit built for full
@@ -426,6 +438,13 @@ its stylesheet, is removed, and a piece it adds is copied. While a project
 holds copies of two stylings, `add` names the ones made in the other
 styling and the command that moves them.
 
+Copies of two stylings never share a helper file whose content differs
+between the stylings, such as the `naming.ts` drivers spell their classes
+with: drivers of two naming conventions cannot share one `./naming`. When a
+run would replace such a file another styling's copies still import, `add`
+stops before writing anything, naming both stylings and the command that
+copies them all in one.
+
 ## Options
 
 - `add [component...]` - by name in any case or by kebab-case name
@@ -447,7 +466,11 @@ styling and the command that moves them.
 - `--force` - replace the named components' files, edited or not. Anything
   else that differs stays and is named in the output. A copy that is not where
   this run writes, one made with another `--output-directory` and not in the
-  ledger, stays too: pass that directory to replace it.
+  ledger, stays too: pass that directory to replace it. When `--force` finds
+  nothing to replace, it writes a new copy and records it, and later runs
+  find that one; to replace the old copy then, remove the new copy's files and
+  their entries in the ledger, as the output names them, and pass the old
+  copy's directory.
 - `--list` - the components per target, each compound with its parts; per
   styling too, for a kit delivered in several.
 

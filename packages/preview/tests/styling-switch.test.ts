@@ -13,8 +13,10 @@ import { EventEmitter } from "node:events";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -22,6 +24,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createLogger, createServer } from "vite";
 import type { Alias, Connect, Plugin, ViteDevServer } from "vite";
 import { buildPreview } from "../src/build";
 import { checkPreview } from "../src/check";
@@ -39,6 +42,7 @@ import { excludedLine, generatePreview } from "../src/generate";
 import { loadKit } from "../src/load";
 import { componentFrameUrl, standaloneFrameUrl } from "../src/protocol";
 import {
+  applicationRoot,
   buildViteConfiguration,
   configurationModuleSource,
   htmlSourcePlugin,
@@ -429,6 +433,38 @@ describe("generating a kit delivered in several stylings", () => {
     errors.mockRestore();
   });
 
+  it("reports a styling not shown whose themes hold a null entry as that styling's failure, rather than stopping on it", async () => {
+    const kitRoot = copyFixture(stylingsFixture);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const configurationPath = join(kitRoot, "scaffold-ui-kit.json");
+    const configuration = JSON.parse(readFileSync(configurationPath, "utf8"));
+    configuration.stylings.utility.preview.themes = [null];
+    writeFileSync(configurationPath, JSON.stringify(configuration));
+    const context = loadPreviewContext(kitRoot);
+    expect(context.stylingName).toBe("semantic");
+    const result = await generatePreview(context);
+    expect(Object.keys(result.failures ?? {})).toEqual(["utility"]);
+    expect(result.failures!.utility).toContain(
+      "preview.themes[0] must be an object of id, label, css and assets",
+    );
+    const manifest = JSON.parse(
+      readFileSync(join(kitRoot, ".preview-generated/manifest.json"), "utf8"),
+    ) as Manifest;
+    expect(manifest.stylings?.themes).toEqual({
+      semantic: [{ id: "plain", label: "Plain" }],
+      utility: [],
+    });
+    // A pane of that styling loads no theme in place of the null entry.
+    const source = configurationModuleSource(context);
+    const read = (search: string) =>
+      new Function(
+        "globalThis",
+        `${source.replace(/export const /g, "const ")}\nreturn themes;`,
+      )({ location: { search } }) as unknown;
+    expect(read("?styling=utility")).toEqual([]);
+    errors.mockRestore();
+  });
+
   it("notes a stylesheet beside a template that one styling's naming does not take against that styling", async () => {
     const kitRoot = copyFixture(stylingsFixture);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -513,7 +549,23 @@ describe("the Vite configuration of a kit delivered in several stylings", () => 
     );
     // An address that names none loads the styling the preview opens on.
     expect(source).toContain(
-      `Object.hasOwn(loaders, named) ? loaders[named] : loaders["semantic"]`,
+      `named === '' ? loaders["semantic"] : loaders[named]`,
+    );
+    // One that names a styling the kit lacks fails, saying which it has.
+    const guard = source.slice(
+      source.indexOf("if (named"),
+      source.indexOf("const loaded"),
+    );
+    const flags: Record<string, unknown> = {};
+    const load = (named: string) =>
+      new Function("globalThis", "named", guard)(flags, named) as unknown;
+    expect(() => load("")).not.toThrow();
+    expect(() => load("utility")).not.toThrow();
+    expect(() => load("utilty")).toThrow(
+      "The preview has no styling 'utilty'. The kit's stylings: utility, semantic.",
+    );
+    expect(flags.__previewStylingError).toBe(
+      "The preview has no styling 'utilty'. The kit's stylings: utility, semantic.",
     );
     expect(source).toContain("preview/unavailable-note.ts");
     for (const name of [
@@ -531,6 +583,81 @@ describe("the Vite configuration of a kit delivered in several stylings", () => 
     );
     expect(scratch).not.toContain("unavailable-note");
   });
+
+  it("compiles every styling's registries as the server starts, so no styling's dependencies are found after the rest are optimized", () => {
+    const { server } = buildViteConfiguration(context);
+    const files = server!.warmup!.clientFiles!;
+    for (const directory of ["", "stylings/utility/"]) {
+      for (const file of [
+        "react/registry.tsx",
+        "vue/registry.ts",
+        "svelte/registry.ts",
+        "scratch/react.tsx",
+      ]) {
+        expect(files).toContain(join(context.generatedRoot, directory, file));
+      }
+    }
+    expect(files).toHaveLength(12);
+  });
+
+  it.each(["packages/@acme/kit", "packages/@acme/kit (next)"])(
+    "warms every styling's registries of a kit at %s, giving Vite paths it does not read as escaped file names",
+    async (kitPath) => {
+      // The real path, as Vite keys its modules by it.
+      const parent = realpathSync(
+        mkdtempSync(join(tmpdir(), "preview-styling-warmup-")),
+      );
+      temporaryRoots.push(parent);
+      const kitRoot = join(parent, kitPath);
+      mkdirSync(kitRoot, { recursive: true });
+      cpSync(stylingsFixture, kitRoot, { recursive: true });
+      const kit = loadPreviewContext(kitRoot);
+      const entries = buildViteConfiguration(kit).server!.warmup!.clientFiles!;
+      expect(entries.some((entry) => entry.includes("\\"))).toBe(false);
+      const files = entries.map((entry) => resolve(applicationRoot, entry));
+      expect(files).toContain(
+        join(kit.generatedRoot, "stylings/utility/react/registry.tsx"),
+      );
+      // Stand-ins for the generated modules keep the test to the paths.
+      for (const file of files) {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, "export const registry = {};\n");
+      }
+      const errors: string[] = [];
+      const logger = createLogger("silent");
+      logger.error = (message) => {
+        errors.push(message);
+      };
+      const server = await createServer({
+        configFile: false,
+        root: applicationRoot,
+        customLogger: logger,
+        cacheDir: join(parent, "vite-cache"),
+        optimizeDeps: { noDiscovery: true, include: [] },
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          ws: false,
+          warmup: { clientFiles: entries },
+          fs: { allow: [parent] },
+        },
+      });
+      try {
+        const warmed = () =>
+          files.filter(
+            (file) => server.moduleGraph.getModulesByFile(file) !== undefined,
+          );
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (warmed().length === files.length) break;
+          await new Promise((settle) => setTimeout(settle, 50));
+        }
+        expect(warmed()).toEqual(files);
+        expect(errors).toEqual([]);
+      } finally {
+        await server.close();
+      }
+    },
+  );
 
   it("leaves the build's browser targets as they are, so nested styles are flattened, and names each styling's chunks", () => {
     const { build } = buildViteConfiguration(context);
@@ -560,11 +687,12 @@ describe("the Vite configuration of a kit delivered in several stylings", () => 
   it("serves a pane of another styling that styling's themes, from its directory", () => {
     const source = configurationModuleSource(context);
     expect(source.match(/export const themes/g)).toHaveLength(1);
+    const flags: Record<string, unknown> = {};
     const read = (search: string) =>
       new Function(
         "globalThis",
         `${source.replace(/export const /g, "const ")}\nreturn themes;`,
-      )({ location: { search } }) as unknown;
+      )(Object.assign(flags, { location: { search } })) as unknown;
     expect(read("")).toEqual([
       { id: "plain", label: "Plain", css: "themes/semantic.css" },
     ]);
@@ -576,8 +704,15 @@ describe("the Vite configuration of a kit delivered in several stylings", () => 
         directory: "stylings/utility/",
       },
     ]);
-    // A name the kit lacks reads as none.
-    expect(read("?styling=flat")).toEqual(read(""));
+    // The page lists the kit's stylings, and refuses a name the kit lacks
+    // rather than showing the one it opens on.
+    expect(flags.__previewStylings).toEqual(["utility", "semantic"]);
+    expect(() => read("?styling=flat")).toThrow(
+      "The preview has no styling 'flat'. The kit's stylings: utility, semantic.",
+    );
+    expect(flags.__previewStylingError).toBe(
+      "The preview has no styling 'flat'. The kit's stylings: utility, semantic.",
+    );
   });
 
   it("gives a kit with one styling none of it: its pages import the generated registries themselves", () => {
@@ -592,9 +727,18 @@ describe("the Vite configuration of a kit delivered in several stylings", () => 
     ).toBe(false);
     expect(configuration.build!.target).toBeUndefined();
     expect(configuration.build!.rollupOptions!.output).toBeUndefined();
+    expect(configuration.server!.warmup).toBeUndefined();
     const source = configurationModuleSource(single);
-    expect(source).not.toContain("styling");
-    expect(source.split("\n")).toHaveLength(5);
+    // It lists its stylings for a test helper, and reads no address.
+    expect(source).not.toContain("location");
+    expect(source.split("\n")).toHaveLength(6);
+    const flags: Record<string, unknown> = {};
+    new Function("globalThis", source.replace(/export const /g, "const "))(
+      flags,
+    );
+    expect(flags.__previewStylings).toEqual(
+      single.stylingName === undefined ? [] : [single.stylingName],
+    );
   });
 });
 

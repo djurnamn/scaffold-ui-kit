@@ -202,6 +202,16 @@ which checks them.
   first as well, once. `owned` names the layer a stylesheet a consumer copies
   moves its rules to, so their edited copy wins over the kit's own rules; it
   needs `order`, which has to list it after `name`.
+
+  An app that loads the kit's stylesheets beside Tailwind's states one
+  order for both sets of layers, ahead of its imports, with Tailwind's
+  `base` before the kit's layers and its `components` and `utilities` after
+  them. Otherwise the kit's layers, declared first, lose to `base`, and
+  preflight (`border: 0 solid` among it) overrides the kit's rules:
+
+  ```css
+  @layer theme, base, kit.theme, kit.components, kit.owned, components, utilities;
+  ```
 - `baseStylesheet` (a path relative to the kit root, such as
   `"src/styles/base.css"`) - the kit's base stylesheet: the rules that
   belong to no component, such as body typography or a visually-hidden

@@ -39,7 +39,7 @@
     "typecheck:react": "tsc --project tsconfig.react.json",
     "typecheck:vue": "vue-tsc --project tsconfig.vue.json",
     "typecheck:svelte": "svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings",
-    "check": "scaffold-ui-kit-preview check --strict && scaffold-ui-kit-preview check --strict --styling semantic",
+    "check": "scaffold-ui-kit-preview check --strict",
     "preview:css": "tailwindcss --input preview/tailwind.css --output preview/tailwind.generated.css",
     "preview": "npm run build && npm run preview:css && scaffold-ui-kit-preview dev",
     "preview:semantic": "npm run build && npm run preview:css && scaffold-ui-kit-preview dev --styling semantic",

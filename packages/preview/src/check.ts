@@ -2,7 +2,7 @@
 // generator would otherwise take on trust - prop names, enum values, slot names,
 // fill components, story files with no component - checked against what the
 // components actually declare, plus scenario coverage of every enum value and
-// boolean, the kit's preview options and the option values its scenarios
+// boolean, the kit's preview options and themes, the option values its scenarios
 // set, the packages the charcell shell needs installed, and what the kit's
 // own build reports for its components. Run as
 // `scaffold-ui-kit-preview check` or from a kit's own test suite.
@@ -19,6 +19,7 @@ import type {
 import {
   loadPreviewContext,
   type KitLayoutPackage,
+  type KitStyling,
   type PreviewContext,
 } from "./context.js";
 import { kitPaneWidths, loadKit } from "./load.js";
@@ -33,10 +34,12 @@ import { isStructurallyOmitted } from "./story.js";
 import {
   acceptsOptionValue,
   optionProblems,
+  themeProblems,
   type PreviewOption,
 } from "./options.js";
 import { stylingOptionProblem } from "./generate.js";
 import { isHtmlAttribute } from "./lib/html-attributes.js";
+import { baseAheadOf, declaredLayers } from "./lib/layer-order.js";
 import {
   missingShellPeers,
   missingShellPeersProblem,
@@ -108,11 +111,89 @@ const HTML_ATTRIBUTE_NAMES: ReadonlyMap<string, string> = new Map([
   ),
 ]);
 
+/** Words that cannot name a binding in a module, which is strict code, and
+ *  so cannot name a Svelte snippet. */
+const RESERVED_WORDS: ReadonlySet<string> = new Set([
+  "arguments",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "eval",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "new",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "return",
+  "static",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+]);
+
+/**
+ * What is wrong with a scoped fill's Svelte snippet name, which the Svelte
+ * preview declares as `{#snippet name(...)}`: a name that is not an
+ * identifier, or a reserved word, fails to compile, and the compile error
+ * takes down every component in the Svelte preview. A fill with no Svelte
+ * body declares no snippet, so its name is not read.
+ *
+ * @param fill - The scoped fill.
+ * @returns The problem, or `undefined` for a name Svelte takes.
+ */
+function svelteSnippetNameProblem(
+  fill: Extract<SlotFill, { kind: "scoped" }>,
+): string | undefined {
+  const snippet = fill.slot.svelte;
+  if (!fill.svelte) return undefined;
+  if (snippet === "default")
+    return `names its Svelte snippet 'default', a reserved word; the default slot's snippet is 'children'`;
+  if (RESERVED_WORDS.has(snippet))
+    return `names its Svelte snippet '${snippet}', a reserved word, which cannot name a snippet`;
+  if (!/^[A-Za-z_$][\w$]*$/.test(snippet))
+    return `names its Svelte snippet '${snippet}', which is not an identifier`;
+  return undefined;
+}
+
 /**
  * Checks the components a fill tree composes against their declarations: an
  * `element` fill's props against the component's props (its default slot's
  * `children` and, where its root forwards them, native attributes among
  * them) and its `slots` against the named slots it declares, at every depth.
+ * A scoped fill's Svelte snippet name is checked as Svelte declares it.
  * An unknown component is reported once, from the story's references.
  */
 function checkFillTree(
@@ -130,6 +211,11 @@ function checkFillTree(
   }
   if (fill.kind === "html") {
     checkFillTree(name, where, fill.children, knownComponents, errors);
+    return;
+  }
+  if (fill.kind === "scoped") {
+    const problem = svelteSnippetNameProblem(fill);
+    if (problem) errors.push(`${name}: ${where} ${problem}`);
     return;
   }
   if (fill.kind !== "element") return;
@@ -958,6 +1044,51 @@ export async function checkPreview(
   };
 }
 
+/**
+ * The warning for a styling that wraps its stylesheets in a cascade layer
+ * and leaves Tailwind to its consumers, so an app compiles its components
+ * with a Tailwind build, whose preflight sits in Tailwind's `base` layer:
+ * unless the app declares `base` ahead of the kit's layers, preflight
+ * overrides the kit's rules. That is a styling whose Tailwind output is
+ * `classes`, or `apply`, which the preview's styling reads as `classes`
+ * (`tailwindOptionsOf`). A theme stylesheet of the styling's preview
+ * that states that order, itself or through a stylesheet it imports,
+ * silences the warning ({@link declaredLayers}, {@link baseAheadOf}).
+ *
+ * @param styling - The styling checked.
+ * @param themeStylesheets - The absolute paths of the stylesheets of the
+ *   styling's preview themes.
+ * @param kitRoot - The kit's root, which a theme's bare imports name files
+ *   in.
+ * @returns The warning, or `undefined` when the styling sets no layer,
+ *   converts its utilities to styles or a theme states the order.
+ */
+function tailwindLayerOrderWarning(
+  styling: Pick<KitStyling, "extensions" | "tailwind" | "layer">,
+  themeStylesheets: string[],
+  kitRoot: string,
+): string | undefined {
+  const { layer } = styling;
+  if (layer === undefined || !styling.extensions.includes("tailwind"))
+    return undefined;
+  if ((styling.tailwind?.output ?? "classes") !== "classes") return undefined;
+  const kitLayers =
+    layer.order !== undefined && layer.order.length > 0
+      ? layer.order
+      : [layer.name];
+  if (
+    themeStylesheets.some((path) =>
+      baseAheadOf(declaredLayers(path, kitRoot), kitLayers),
+    )
+  )
+    return undefined;
+  return (
+    `stylingLayer wraps the components' rules in the cascade layer '${layer.name}', and the components carry Tailwind utility classes, so an app compiles them with Tailwind, whose preflight sits in its 'base' layer. ` +
+    `A layer declared later wins, so unless the app declares 'base' ahead of the kit's layers, preflight (such as its 'border: 0 solid') overrides the kit's rules, and no theme stylesheet of the styling's preview states that order. ` +
+    `State one order ahead of the imports, Tailwind's 'base' before the kit's layers and its 'components' and 'utilities' after them, in the preview's Tailwind theme and in what the kit tells its consumers: @layer theme, base, ${kitLayers.join(", ")}, components, utilities;`
+  );
+}
+
 /** One styling's check of a kit, or the check of a kit with one styling. */
 interface StylingCheck {
   report: PreviewCheckReport;
@@ -994,8 +1125,18 @@ async function checkStyling(
   const renderers = templateRenderers(components);
   const storyLabels = labelsOfStories(components, context.omitPattern);
   errors.push(...optionProblems(kitConfiguration.options));
+  errors.push(...themeProblems(kitConfiguration.themes));
   const reservedOption = stylingOptionProblem(context);
   if (reservedOption !== undefined) errors.push(reservedOption);
+  const layerOrder = tailwindLayerOrderWarning(
+    context.styling,
+    (Array.isArray(kitConfiguration.themes) ? kitConfiguration.themes : [])
+      .map((theme: { css?: unknown }) => theme?.css)
+      .filter((css): css is string => typeof css === "string")
+      .map((css) => resolve(kitRoot, css)),
+    resolve(kitRoot),
+  );
+  if (layerOrder !== undefined) warnings.push(layerOrder);
   errors.push(...kitPaneWidths(context).errors);
   const shellProblem = missingShellPeersProblem(missingShellPeers(context));
   if (shellProblem !== undefined) errors.push(shellProblem);

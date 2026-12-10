@@ -631,6 +631,52 @@ describe("a kit built into packages", () => {
     );
   });
 
+  it("writes the naming module into a target package whose driver imports it, its package a dependency", async () => {
+    writeConfiguration({ styling: ["bem"] });
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    // Nothing imports it yet, so no package gets it or needs use-bem.
+    expect(existsSync(at("react/dist/naming.ts"))).toBe(false);
+    expect(existsSync(at("vue/dist/naming.ts"))).toBe(false);
+    expect(readJson("react/package.json").dependencies["use-bem"]).toBe(
+      undefined,
+    );
+
+    writeFile(
+      "core/src/drivers/react/Fancy.tsx",
+      "import { naming } from './naming';\nimport { Chip } from './Chip';\n\nconst fancy = naming('Fancy');\n\nexport function Fancy() { return <Chip className={fancy()} />; }\n",
+    );
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBe(1);
+    expect(messages()).toContain(
+      "../react/dist/naming.ts: error: imports 'use-bem', which neither packages.react.dependencies nor the kit root's package.json lists; add its version range to either",
+    );
+
+    process.exitCode = undefined;
+    const kitPackage = readJson("core/package.json");
+    kitPackage.dependencies = {
+      ...kitPackage.dependencies,
+      "use-bem": "^2.2.0",
+    };
+    writeFile("core/package.json", JSON.stringify(kitPackage, null, 2));
+    await buildCommand(kitDirectory);
+    expect(process.exitCode).toBeUndefined();
+    expect(readJson("react/package.json").dependencies["use-bem"]).toBe(
+      "^2.2.0",
+    );
+    expect(readFileSync(at("react/dist/naming.ts"), "utf8")).toContain(
+      "import { createBemNaming } from 'use-bem';",
+    );
+    expect(existsSync(at("vue/dist/naming.ts"))).toBe(false);
+    expect(readJson("vue/package.json").dependencies["use-bem"]).toBe(
+      undefined,
+    );
+    const manifest = readJson("react/dist/scaffold-ui-kit-manifest.json");
+    expect(manifest.components.Fancy.files.react.helpers).toEqual([
+      { path: "dist/naming.ts", imports: ["use-bem"] },
+    ]);
+  });
+
   it("takes a target's own dependency and peer ranges over the defaults", async () => {
     writeConfiguration({
       packages: {

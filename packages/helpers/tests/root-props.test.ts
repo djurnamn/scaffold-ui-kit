@@ -252,6 +252,46 @@ describe("mergeRootProps", () => {
     mergeRootProps({ id: "root" }, record);
     expect(read.has("class") && read.has("style")).toBe(true);
   });
+
+  it("keeps the behavior's symbol keys, such as Zag's Svelte style attachment", () => {
+    const tag = Symbol("tag");
+    const attachment = Symbol("attachment");
+    const apply = () => "cleanup";
+    const merged = mergeRootProps(
+      { id: "root", [tag]: "machine", [attachment]: apply },
+      { style: "color: red" },
+    ) as Record<symbol, unknown>;
+    expect(merged[tag]).toBe("machine");
+    expect(typeof merged[attachment]).toBe("function");
+  });
+
+  it("gives a symbol-keyed attachment a new function on each merge, running it and keeping its properties", () => {
+    const key = Symbol("attachment");
+    const styles = Symbol("styles");
+    const calls: unknown[] = [];
+    const apply = Object.assign(
+      (node: unknown) => {
+        calls.push(node);
+        return "cleanup";
+      },
+      { [styles]: { color: "green" } },
+    );
+    const machine = { [key]: apply };
+    const first = mergeRootProps(machine, {}) as Record<
+      symbol,
+      (node: unknown) => unknown
+    >;
+    const second = mergeRootProps(machine, {}) as Record<
+      symbol,
+      (node: unknown) => unknown
+    >;
+    expect(first[key]).not.toBe(second[key]);
+    expect(first[key]("node")).toBe("cleanup");
+    expect(calls).toEqual(["node"]);
+    expect((first[key] as unknown as Record<symbol, unknown>)[styles]).toEqual({
+      color: "green",
+    });
+  });
 });
 
 describe("consumerClass and withoutClass", () => {

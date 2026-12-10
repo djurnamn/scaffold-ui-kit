@@ -1,8 +1,12 @@
 import { TemplateError, templateErrorDetails } from "@js-template-engine/core";
 import { StylesheetError } from "@js-template-engine/stylesheet-loader";
 
-/** How severe a reported diagnostic is. */
-export type DiagnosticSeverity = "error" | "warning";
+/**
+ * How severe a reported diagnostic is. A `note` says what the build did and
+ * asks nothing of the author: it is printed once for the kit, naming every
+ * template that reported it, and fails nothing.
+ */
+export type DiagnosticSeverity = "error" | "warning" | "note";
 
 /** One diagnostic and the targets that reported it. */
 interface Diagnostic {
@@ -16,14 +20,15 @@ interface Diagnostic {
  * The diagnostics of a build, gathered across its targets and printed once:
  * each template's diagnostics in the order first reported, one reported
  * identically by every target printed once with no target, and one only
- * some targets report labeled with them.
+ * some targets report labeled with them. Notes follow, each once for the
+ * kit.
  */
 export interface DiagnosticLog {
   /**
    * Records a diagnostic of a template.
    *
    * @param label - The template's label, its path relative to the kit.
-   * @param severity - `error` or `warning`.
+   * @param severity - `error`, `warning` or `note`.
    * @param text - The message, with its node path when it has one.
    * @param target - The target reporting it; omitted for one about the
    *   template itself, such as a validation error.
@@ -80,8 +85,18 @@ export interface DiagnosticEntry {
  */
 export function createDiagnosticLog(): DiagnosticLog {
   const byTemplate = new Map<string, Map<string, Diagnostic>>();
+  // Each note's text with the templates that reported it, in order.
+  const notes = new Map<string, string[]>();
 
   const record: DiagnosticLog["record"] = (label, severity, text, target) => {
+    if (severity === "note") {
+      const labels = notes.get(text) ?? [];
+      if (!labels.includes(label)) {
+        labels.push(label);
+      }
+      notes.set(text, labels);
+      return;
+    }
     let diagnostics = byTemplate.get(label);
     if (diagnostics === undefined) {
       diagnostics = new Map();
@@ -142,6 +157,13 @@ export function createDiagnosticLog(): DiagnosticLog {
           : `${label} (${reporting.join(", ")})`;
         labeledDiagnostics.push({ prefix, severity, text });
       }
+    }
+    for (const [text, labels] of notes) {
+      labeledDiagnostics.push({
+        prefix: labels.join(", "),
+        severity: "note",
+        text,
+      });
     }
     return labeledDiagnostics;
   }

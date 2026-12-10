@@ -6,7 +6,7 @@ import { posix } from "node:path";
 
 import { reportDependencies } from "./dependencies.mjs";
 import { isText } from "./kit.mjs";
-import { hashOf } from "./ledger.mjs";
+import { hashOf, ledgerFileName } from "./ledger.mjs";
 import { planCopies, resolveSpecifier, stylesheetLinks } from "./plan.mjs";
 import {
   findSpecifiers,
@@ -158,6 +158,7 @@ export async function addCommand(project, requests, values, commandName) {
   if (plan.owns.reason !== undefined) console.log(plan.owns.reason);
   const files = plan.build();
   for (const file of files) project.checkInside(file.path);
+  refuseHelperOfAnotherStyling(project, plan, files, target, commandName);
   const recordedSettings = {
     target,
     ...(kit.styling === undefined ? {} : { styling: kit.styling }),
@@ -252,7 +253,11 @@ export async function addCommand(project, requests, values, commandName) {
           ),
           file.content,
         );
-        written.push({ path: file.path, content: file.content });
+        written.push({
+          path: file.path,
+          source: file.source,
+          content: file.content,
+        });
       }
     }
     for (const path of removals.remove) {
@@ -387,20 +392,43 @@ export async function addCommand(project, requests, values, commandName) {
   }
   // --force replaces at the paths this run writes; it cannot see a copy
   // made elsewhere without the ledger, so it says when it found nothing.
+  // The new copy is recorded now, and later runs find it through the
+  // ledger whatever --output-directory says, so replacing the other copy
+  // means removing the new one and its entries first.
   const nothingReplaced = force
-    ? decisions
-        .filter(
-          (decision) =>
-            decision.state === "added" &&
-            decision.file.requested &&
-            decision.file.piece === "component",
-        )
-        .map((decision) => project.display(decision.file.path))
+    ? decisions.filter(
+        (decision) =>
+          decision.state === "added" &&
+          decision.file.requested &&
+          decision.file.piece === "component",
+      )
     : [];
   if (nothingReplaced.length > 0) {
+    const components = new Set(
+      nothingReplaced.map((decision) => decision.file.component),
+    );
+    // Every file the run wrote new, the shared ones it reached included.
+    const added = decisions
+      .filter((decision) => decision.state === "added")
+      .map((decision) => project.display(decision.file.path));
+    const options = [
+      ...(targets.length > 1 ? [`--target ${target}`] : []),
+      ...(kit.stylings.length > 1 && kit.styling !== undefined
+        ? [`--styling ${kit.styling}`]
+        : []),
+    ];
+    const rerun = [
+      commandName,
+      "add",
+      ...components,
+      "--force",
+      ...options,
+      "--output-directory <its directory>",
+    ].join(" ");
+    const one = added.length === 1;
     console.log("");
     console.log(
-      `--force found nothing at ${nothingReplaced.join(", ")}, so it replaced nothing there; a copy you keep in another directory stays, and --output-directory with that directory replaces it.`,
+      `--force found nothing at ${nothingReplaced.map((decision) => project.display(decision.file.path)).join(", ")}, so it replaced nothing there and wrote a new copy; a copy you keep in another directory stays as it was. To replace that one instead, remove ${added.join(", ")} and ${one ? "its entry" : "their entries"} under "files" in ${project.display(ledgerFileName(kit.consumerStem))}, then run \`${rerun}\`.`,
     );
   }
   if (settings === undefined) {
@@ -410,6 +438,90 @@ export async function addCommand(project, requests, values, commandName) {
     );
   }
   if (failed) process.exitCode = 1;
+}
+
+/**
+ * Stops a run that would write a helper over one another styling wrote,
+ * where the two stylings' files differ: the copies made in the other
+ * styling import that helper and would get this styling's instead, such as
+ * a `naming.ts` that spells another naming convention. A helper every
+ * remaining owner of which this run copies again moves with them, and one
+ * whose content is the same in both stylings is shared as it is.
+ *
+ * @param {ReturnType<import('./project.mjs').openProject>} project
+ * @param {ReturnType<import('./plan.mjs').planCopies>} plan
+ * @param {object[]} files - The planned files, built.
+ * @param {string} target
+ * @param {string} commandName
+ * @throws When such a helper would be replaced.
+ */
+function refuseHelperOfAnotherStyling(
+  project,
+  plan,
+  files,
+  target,
+  commandName,
+) {
+  const { kit, ledger } = project;
+  if (kit.styling === undefined) return;
+  // The components with a copy or a re-export module for the target.
+  const present = new Set(
+    ledger
+      .entries()
+      .filter(
+        ([, entry]) =>
+          ["component", "re-export"].includes(entry.piece) &&
+          entry.settings?.target === target,
+      )
+      .map(([, entry]) => entry.component),
+  );
+  for (const file of files) {
+    if (file.piece !== "helper") continue;
+    const entry = ledger.get(file.path);
+    if (entry === undefined || entry.settings?.target !== target) continue;
+    const recorded = kit.stylingOf(entry);
+    if (recorded === kit.styling) continue;
+    const reading = kit.readingOf(recorded);
+    if (reading === undefined) continue;
+    let theirs;
+    try {
+      theirs = reading.read(entry.source);
+    } catch {
+      continue;
+    }
+    if (sameContent(theirs, kit.read(file.source))) continue;
+    const left = (entry.components ?? [entry.component]).filter(
+      (owner) => present.has(owner) && !plan.named.has(owner),
+    );
+    const incoming = [...file.components].filter(
+      (owner) => !left.includes(owner),
+    );
+    if (left.length === 0 || incoming.length === 0) continue;
+    const why = file.source.endsWith("/naming.ts")
+      ? "Drivers of two naming conventions cannot share one ./naming"
+      : "Copies of two stylings cannot share one file that differs between them";
+    // The way out: every one of them copied again in a styling that
+    // offers them all, the one already copied in first.
+    const all = [...left, ...incoming];
+    const styling = [recorded, kit.styling].find((name) =>
+      all.every(
+        (owner) => kit.readingOf(name)?.filesOf(owner, target) !== undefined,
+      ),
+    );
+    const options = [
+      ...((kit.manifest.targets ?? []).length > 1
+        ? [`--target ${target}`]
+        : []),
+      `--styling ${styling}`,
+    ];
+    const remedy =
+      styling === undefined
+        ? ` No styling of ${kit.name} offers them all; copy ${incoming.join(", ")} into a directory of ${incoming.length === 1 ? "its" : "their"} own with --output-directory, where ${incoming.length === 1 ? "it gets" : "they get"} a ${posix.basename(file.path)} of ${incoming.length === 1 ? "its" : "their"} styling.`
+        : ` Copy them all in one styling: \`${[commandName, "add", ...all, ...options].join(" ")}\`.`;
+    throw new Error(
+      `${project.display(file.path)} was copied in the '${recorded}' styling, and your ${left.join(", ")} ${left.length === 1 ? "copy imports" : "copies import"} it; copying ${incoming.join(", ")} in the '${kit.styling}' styling would replace it with that styling's. ${why}, so add stops without writing anything.${remedy}`,
+    );
+  }
 }
 
 /** Whether a root-relative path lies in a root-relative directory. */
@@ -674,7 +786,7 @@ async function decide(project, file, target, force, named) {
       file,
       action: "skip",
       failed: true,
-      message: `skipped ${display} (already holds ${entry.component ?? entry.components?.join(", ")} for ${entry.settings.target}; give ${target} another layout)`,
+      message: `skipped ${display} (already holds ${entry.component ?? entry.components?.join(", ")} for ${entry.settings.target}; copy ${target}'s elsewhere with --output-directory, or with another "layout" in ${kit.consumerConfiguration}, which leaves recorded copies where they are)`,
     };
   }
   if (sameContent(disk, file.content)) {

@@ -288,7 +288,7 @@ describe("validateConfiguration", () => {
         svelte: { mode: "classic" },
       }),
     ).toEqual([
-      "unknown key 'bem.modes'; the 'bem' block takes elementSeparator, modifierSeparator, mode, importSource, state, statePrefix, casing",
+      "unknown key 'bem.modes' (did you mean 'mode'?); the 'bem' block takes elementSeparator, modifierSeparator, mode, importSource, state, statePrefix, casing",
       "'tailwind' must be an object of the tailwind extension's options: output, darkSelector, convertStyles, compiler, reference, unconvertible, unconvertedStyles, classMerge, plainComposition, classSource",
       "'bem.mode' must be one of literal, runtime",
       "'svelte.mode' must be one of legacy, runes",
@@ -713,9 +713,53 @@ describe("validateConfiguration", () => {
         stylingLayer: { name: "kit", orders: ["kit"] },
       }),
     ).toEqual([
-      "unknown key 'stylingLayer.orders'; the object form of 'stylingLayer' takes name, order, owned",
-      "unknown key 'add.note'; the 'add' block takes shared, notes, consumerConfiguration, ownership",
+      "unknown key 'stylingLayer.orders' (did you mean 'order'?); the object form of 'stylingLayer' takes name, order, owned",
+      "unknown key 'add.note' (did you mean 'notes'?); the 'add' block takes shared, notes, consumerConfiguration, ownership",
       "unknown key 'add.shared[0].specifer'; a shared module takes name, source, copy, exclude",
+    ]);
+  });
+
+  it("reports a misspelled required key once, with its nearest spelling", () => {
+    const { name, targets, ...rest } = validConfiguration;
+    expect(validateConfiguration({ ...rest, nmae: name, targets })).toEqual([
+      expect.stringMatching(
+        /^unknown key 'nmae' \(did you mean 'name'\?\); the configuration takes name, targets, /,
+      ),
+    ]);
+    expect(validateConfiguration({ ...rest, name, Targets: targets })).toEqual([
+      expect.stringMatching(
+        /^unknown key 'Targets' \(did you mean 'targets'\?\); /,
+      ),
+    ]);
+    expect(
+      validateConfiguration({
+        ...validConfiguration,
+        stylingLayer: { nam: "kit" },
+        add: { shared: [{ sorce: "src/scripts" }] },
+      }),
+    ).toEqual([
+      "unknown key 'stylingLayer.nam' (did you mean 'name'?); the object form of 'stylingLayer' takes name, order, owned",
+      "unknown key 'add.shared[0].sorce' (did you mean 'source'?); a shared module takes name, source, copy, exclude",
+    ]);
+  });
+
+  it("still reports a missing required key when no unknown key is near it", () => {
+    const { name: _name, ...rest } = validConfiguration;
+    expect(validateConfiguration({ ...rest, title: "my-ui-kit" })).toEqual([
+      expect.stringMatching(/^unknown key 'title'; /),
+      "'name' must be a non-empty string",
+    ]);
+  });
+
+  it("reports a misspelled required key in place of the missing key where unknown top-level keys are only warned of", () => {
+    const { name, ...rest } = validConfiguration;
+    expect(
+      validateConfiguration(
+        { ...rest, nmae: name },
+        { unknownTopLevelKeys: "warning" },
+      ),
+    ).toEqual([
+      expect.stringMatching(/^unknown key 'nmae' \(did you mean 'name'\?\); /),
     ]);
   });
 
@@ -1648,11 +1692,29 @@ describe("resolveKitConfiguration", () => {
     expect(loadConfiguration(kit).name).toBe("renamed");
   });
 
-  it("reports a module with no configuration as its default export", () => {
-    const kit = kitWith({ "scaffold-ui-kit.ts": "export const name = 1;\n" });
+  it("reports a module with no default export as having none, naming what it exports", () => {
+    const kit = kitWith({
+      "scaffold-ui-kit.ts": `export const kit = ${JSON.stringify(validConfiguration)};\n`,
+    });
     expect(() => loadConfiguration(kit)).toThrow(
-      /scaffold-ui-kit\.ts is invalid|must default-export the kit configuration/,
+      "scaffold-ui-kit.ts has no default export (it exports 'kit'); it must default-export the kit configuration: export default defineKit({ ... })",
     );
+    const empty = kitWith({ "scaffold-ui-kit.ts": "export {};\n" });
+    expect(() => loadConfiguration(empty)).toThrow(
+      "scaffold-ui-kit.ts has no default export; it must default-export",
+    );
+  });
+
+  it("reads a CommonJS module's exports as its configuration", () => {
+    const kit = kitWith({
+      "kit.config.cjs": `module.exports = ${JSON.stringify(validConfiguration)};\n`,
+    });
+    expect(
+      resolveKitConfiguration(kit, {
+        configuration: "kit.config.cjs",
+        workingDirectory: kit,
+      }).configuration.name,
+    ).toBe("my-ui-kit");
   });
 
   it("refuses two configuration files in the kit root", () => {

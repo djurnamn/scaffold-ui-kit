@@ -10,6 +10,7 @@ import {
   optionGroup,
   optionKind,
   optionProblems,
+  themeProblems,
   type PreviewOption,
 } from "../src/options";
 
@@ -121,5 +122,50 @@ describe("optionProblems", () => {
 
   it("wants a list", () => {
     expect(optionProblems({})).toEqual(["preview.options must be an array"]);
+  });
+});
+
+describe("themeProblems", () => {
+  const light = { id: "light", label: "Light", css: "dist/light.css" };
+
+  it("finds nothing wrong with sound themes", () => {
+    expect(
+      themeProblems([light, { ...light, id: "dark", assets: "dist/fonts" }]),
+    ).toEqual([]);
+  });
+
+  it("names the theme and the key whose value is not a single path", () => {
+    expect(
+      themeProblems([
+        { ...light, css: ["dist/light.css", "dist/extra.css"] },
+        { ...light, id: "dark", css: undefined, assets: { fonts: "x" } },
+        { ...light, id: "dim", css: "" },
+      ]),
+    ).toEqual([
+      "preview.themes[0] ('light'): css must be the path of one stylesheet, relative to the kit root; it is a list",
+      "preview.themes[1] ('dark'): css must be the path of one stylesheet, relative to the kit root; it is missing",
+      "preview.themes[1] ('dark'): assets must be the path of one file or directory, relative to the kit root; it is an object",
+      "preview.themes[2] ('dim'): css must be the path of one stylesheet, relative to the kit root; it is empty",
+    ]);
+  });
+
+  it("names an entry that is not an object, a missing or repeated id and a label that is not a string", () => {
+    expect(
+      themeProblems([
+        "dist/light.css",
+        light,
+        { ...light, label: 3 },
+        { ...light, id: "" },
+      ]),
+    ).toEqual([
+      "preview.themes[0] must be an object of id, label, css and assets",
+      "preview.themes[2] ('light'): another theme has the id 'light'",
+      "preview.themes[2] ('light'): label must be a string",
+      "preview.themes[3]: id must be a non-empty string",
+    ]);
+  });
+
+  it("wants a list", () => {
+    expect(themeProblems({})).toEqual(["preview.themes must be a list"]);
   });
 });

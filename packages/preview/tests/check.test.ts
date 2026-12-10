@@ -1262,6 +1262,87 @@ describe("checkPreview - a slot whose content must take its scope", () => {
   });
 });
 
+describe("checkPreview - a scoped fill's Svelte snippet name", () => {
+  let snippetKitRoot: string;
+  const put = (path: string, content: string) => {
+    mkdirSync(join(snippetKitRoot, path, ".."), { recursive: true });
+    writeFileSync(join(snippetKitRoot, path), content);
+  };
+  const scoped = (svelteName: string, svelte = "<b>{item}</b>") =>
+    `{ kind: 'scoped', slot: { react: 'children', vue: 'default', svelte: '${svelteName}' }, parameters: ['item'], react: '<b>{item}</b>', vue: '<b>{{ item }}</b>', svelte: '${svelte}' }`;
+
+  beforeAll(() => {
+    snippetKitRoot = mkdtempSync(join(tmpdir(), "preview-check-snippet-"));
+    put(
+      "scaffold-ui-kit.json",
+      JSON.stringify({
+        name: "snippet-kit",
+        targets: ["react", "vue", "svelte"],
+        preview: {
+          shell: "preview/shell.ts",
+          sources: [
+            {
+              id: "kit",
+              label: "kit",
+              order: 0,
+              moduleBase: "snippet-kit",
+              templatesDirectory: "src/components",
+              storiesDirectory: "preview/stories",
+            },
+          ],
+        },
+      }),
+    );
+    put("preview/shell.ts", "export {};\n");
+    for (const name of ["List", "Menu", "Table", "Grid", "Tree"]) {
+      put(
+        `src/components/${name.toLowerCase()}.ts`,
+        `export default {
+  type: 'component',
+  name: '${name}',
+  children: [{ type: 'element', tag: 'ul', children: [{ type: 'slot', exposes: { item: 'item' } }] }],
+};
+`,
+      );
+    }
+    // The default slot's snippet is `children`; `default` and other
+    // reserved words, or a name that is no identifier, fail to compile.
+    put(
+      "preview/stories/List.story.ts",
+      `export default { slots: { default: ${scoped("default")} } };\n`,
+    );
+    put(
+      "preview/stories/Menu.story.ts",
+      `export default { slots: { default: ${scoped("class")} } };\n`,
+    );
+    put(
+      "preview/stories/Table.story.ts",
+      `export default { slots: { default: ${scoped("render-row")} } };\n`,
+    );
+    put(
+      "preview/stories/Grid.story.ts",
+      `export default { slots: { default: ${scoped("children")} } };\n`,
+    );
+    // With no Svelte body there is no snippet, so its name is not read.
+    put(
+      "preview/stories/Tree.story.ts",
+      `export default { slots: { default: ${scoped("default", "")} } };\n`,
+    );
+  });
+
+  afterAll(() => {
+    rmSync(snippetKitRoot, { recursive: true, force: true });
+  });
+
+  it("reports a reserved word or a name that is no identifier, naming children for the default slot", async () => {
+    expect([...(await checkPreview(snippetKitRoot)).errors].sort()).toEqual([
+      "List: slots.default names its Svelte snippet 'default', a reserved word; the default slot's snippet is 'children'",
+      "Menu: slots.default names its Svelte snippet 'class', a reserved word, which cannot name a snippet",
+      "Table: slots.default names its Svelte snippet 'render-row', which is not an identifier",
+    ]);
+  });
+});
+
 describe("checkPreview - a scenario prop set to undefined", () => {
   let undefinedKitRoot: string;
   const put = (path: string, content: string) => {

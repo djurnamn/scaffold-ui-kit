@@ -34,7 +34,12 @@ import {
   type ManifestStylings,
 } from "./emit/manifest.js";
 import { writeScratchStubs, type ScratchModules } from "./emit/scratch.js";
-import { optionProblems, STYLING_OPTION_ID } from "./options.js";
+import {
+  optionProblems,
+  soundThemes,
+  STYLING_OPTION_ID,
+  themeProblems,
+} from "./options.js";
 import {
   htmlWarningLine,
   printHtmlSource,
@@ -505,10 +510,15 @@ async function renderStyling(
       shown: context.stylingName,
       excluded: excludedBy,
       modules: modulesBy,
+      // A styling whose themes are unsound lists none; its own generation
+      // says why.
       themes: Object.fromEntries(
         [context, ...others].map((styling) => [
           styling.stylingName!,
-          styling.configuration.themes.map(({ id, label }) => ({ id, label })),
+          soundThemes(styling.configuration.themes).map(({ id, label }) => ({
+            id,
+            label,
+          })),
         ]),
       ),
     };
@@ -547,7 +557,17 @@ async function renderStyling(
   // Themes: copy each theme's compiled stylesheet (+ optional asset dir) into
   // the served tree - `<generatedRoot>/public` is the Vite publicDir, so the iframes
   // link `themes/<id>/theme.css` (under the URL the preview is served from) by convention in dev and static build alike.
-  for (const theme of context.configuration.themes) {
+  // A theme whose keys are not the paths they name copies nothing.
+  const unsoundThemes = themeProblems(context.configuration.themes);
+  if (unsoundThemes.length > 0) {
+    failed(
+      new Error(
+        `[preview] ${context.configurationPath} gives unsound preview.themes: ${unsoundThemes.join("; ")}`,
+      ),
+    );
+  }
+  const themes = unsoundThemes.length > 0 ? [] : context.configuration.themes;
+  for (const theme of themes) {
     const themeDirectory = resolve(publicRoot, "themes", theme.id);
     const cssSource = resolve(context.kitRoot, theme.css);
     if (!existsSync(cssSource)) {
